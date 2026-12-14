@@ -12,7 +12,8 @@ const Chevron = ({ className = 'w-3.5 h-3.5' }) => (
 /**
  * 상단 메뉴 (모든 역할 공용).
  * - 로고를 누르면 역할별 홈(대시보드)으로 간다.
- * - 대표 메뉴에 마우스를 올리면(또는 키보드로 이동·탭하면) 헤더 아래로 세부 메뉴가 넓게 펼쳐진다.
+ * - 대표 메뉴에 마우스를 올리면(또는 키보드로 이동하면) 헤더 아래로 세부 메뉴가 넓게 펼쳐진다.
+ * - 대표 메뉴를 누르면 그 묶음의 첫 번째 세부 메뉴 화면으로 간다.
  * - 휴대폰·태블릿(lg 미만)에서는 햄버거 버튼으로 메뉴 패널을 연다.
  *
  * utility: 맨 위 얇은 줄에 놓을 정보(지점·예치금·이름 등)
@@ -81,16 +82,17 @@ export default function TopNav({ menu, utility, actions, mobileActions }) {
           <nav className="hidden lg:flex items-stretch self-stretch gap-1" aria-label="주 메뉴">
             {menu.groups.map((g) => {
               const highlighted = openKey === g.key || (!openKey && activeKey === g.key);
+              // 대표 메뉴를 누르면 그 묶음의 첫 번째 세부 메뉴 화면으로 간다 (올리기만 하면 세부 메뉴가 펼쳐진다)
               return (
-                <button key={g.key} type="button"
+                <Link key={g.key} to={g.items[0].path}
                   onMouseEnter={() => open(g.key)}
                   onFocus={() => open(g.key)}
-                  onClick={() => (openKey === g.key ? setOpenKey(null) : open(g.key))}
-                  aria-expanded={openKey === g.key}
-                  className={`relative px-4 text-[17px] transition-colors ${highlighted ? 'text-slate-900 font-semibold' : 'text-slate-700 hover:text-slate-900'}`}>
+                  onClick={() => setOpenKey(null)}
+                  aria-current={activeKey === g.key ? 'page' : undefined}
+                  className={`relative flex items-center px-4 text-[17px] transition-colors ${highlighted ? 'text-slate-900 font-semibold' : 'text-slate-700 hover:text-slate-900'}`}>
                   {g.label}
                   <span className={`absolute left-4 right-4 -bottom-px h-[3px] bg-indigo-600 transition-opacity ${highlighted ? 'opacity-100' : 'opacity-0'}`} />
-                </button>
+                </Link>
               );
             })}
           </nav>
@@ -106,10 +108,10 @@ export default function TopNav({ menu, utility, actions, mobileActions }) {
       {openGroup && (
         <div className="hidden lg:block absolute left-0 right-0 top-full bg-white border-b border-slate-200 shadow-lg"
           onMouseEnter={() => open(openGroup.key)}>
-          <div className="max-w-7xl mx-auto px-8 py-9 flex gap-10">
-            <div className="flex-1 grid grid-cols-3 gap-x-10 gap-y-7">
+          <div className="max-w-7xl mx-auto px-8 py-9">
+            <div className="grid grid-cols-4 gap-x-10 gap-y-7">
               {openGroup.items.map((item) => (
-                <NavLink key={item.path} to={item.path} onClick={() => setOpenKey(null)} className="group block">
+                <NavLink key={item.path} to={item.path} end={item.end} onClick={() => setOpenKey(null)} className="group block">
                   {({ isActive }) => (
                     <>
                       <span className={`flex items-center gap-1 text-[15px] font-semibold ${isActive ? 'text-indigo-600' : 'text-slate-900'} group-hover:underline underline-offset-4`}>
@@ -119,15 +121,6 @@ export default function TopNav({ menu, utility, actions, mobileActions }) {
                     </>
                   )}
                 </NavLink>
-              ))}
-            </div>
-            <div className="w-64 shrink-0 space-y-3">
-              {menu.quick.map((q) => (
-                <Link key={q.path} to={q.path} onClick={() => setOpenKey(null)}
-                  className="block rounded-xl bg-indigo-50 px-5 py-4 hover:bg-indigo-100 transition-colors">
-                  <span className="flex items-center gap-1 text-sm font-semibold text-slate-900">{q.label} <Chevron /></span>
-                  <span className="block mt-1 text-xs text-slate-500">{q.desc}</span>
-                </Link>
               ))}
             </div>
           </div>
@@ -157,7 +150,7 @@ export default function TopNav({ menu, utility, actions, mobileActions }) {
                   <ul className="space-y-0.5">
                     {g.items.map((item) => (
                       <li key={item.path}>
-                        <NavLink to={item.path} onClick={() => setDrawerOpen(false)}
+                        <NavLink to={item.path} end={item.end} onClick={() => setDrawerOpen(false)}
                           className={({ isActive }) => `flex items-center justify-between py-2.5 text-[15px] ${isActive ? 'text-indigo-600 font-semibold' : 'text-slate-900'}`}>
                           {item.label} <Chevron className="w-4 h-4 text-slate-300" />
                         </NavLink>

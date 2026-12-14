@@ -15,7 +15,9 @@ import {
   formatWon,
   parseJwtPayload,
 } from '../../utils/headerSync';
+import { clearSession } from '../../utils/session';
 import { confirmDialog } from '../../utils/dialog';
+import { clearAuthImageCache } from '../../utils/authImageCache';
 
 function ChargeModal({ open, onClose, onSuccess }) {
   const [amount, setAmount] = useState('');
@@ -109,8 +111,8 @@ export default function OwnerLayout() {
     } catch {
       /* ignore */
     } finally {
-      localStorage.removeItem('accessToken');
-      localStorage.removeItem('refreshToken');
+      clearSession();
+      clearAuthImageCache(); // 다음에 같은 탭으로 로그인하는 사람에게 사진 임시 주소가 남지 않게
       navigate('/login', { replace: true });
     }
   };
@@ -126,7 +128,7 @@ export default function OwnerLayout() {
         예치금 <b className="font-semibold text-slate-900 tabular-nums">{formatWon(depositBalance)}</b>
         <button type="button" onClick={() => setChargeOpen(true)}
           className="px-2 py-0.5 text-[11px] rounded-full border border-indigo-600 text-indigo-600 hover:bg-indigo-50">
-          충전 신청
+          충전하기
         </button>
       </span>
       <span className="text-slate-900">{ownerName} 점주님</span>
@@ -147,7 +149,7 @@ export default function OwnerLayout() {
         utility={utility}
         actions={<><NotificationBell basePath="/owner" />{logoutButton}</>}
       />
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-8 lg:flex lg:gap-10">
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 sm:pt-8 pb-24 lg:flex lg:gap-10">
         <SideNav menu={OWNER_MENU} />
         <div className="min-w-0 flex-1">
           <InstallAppBanner />
@@ -156,6 +158,7 @@ export default function OwnerLayout() {
       </main>
 
       <ChargeModal
+        key={chargeOpen ? 'open' : 'closed'}
         open={chargeOpen}
         onClose={() => setChargeOpen(false)}
         onSuccess={() => {

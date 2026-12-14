@@ -1,29 +1,35 @@
-const DURATION = 4000;
+/**
+ * 화면 알림(토스트). 모양은 확인 창(ModalFrame)과 맞춘다 — 흰 카드, 둥근 모서리, 남색 제목, 오른쪽 위 X.
+ * 화면을 막지 않고 오른쪽 위(휴대폰은 위쪽 가로 전체)에 떴다가 10초 뒤 사라진다.
+ * 아래 얇은 막대가 남은 시간을 보여 주고, 마우스를 올리거나 손가락으로 누르고 있으면 멈춘다.
+ */
+const DURATION = 10_000;
+const MAX_VISIBLE = 3; // 한꺼번에 너무 많이 쌓이지 않게, 넘치면 가장 오래된 것부터 닫는다
 
 const typeConfig = {
   success: {
-    bg: 'bg-white',
+    title: '완료',
+    tint: 'bg-emerald-50 text-emerald-600',
     bar: 'bg-emerald-500',
-    icon: '<svg class="w-5 h-5 text-emerald-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>',
-    label: '완료',
+    path: 'M4.5 12.75l6 6 9-13.5',
   },
   error: {
-    bg: 'bg-white',
+    title: '오류',
+    tint: 'bg-rose-50 text-rose-600',
     bar: 'bg-rose-500',
-    icon: '<svg class="w-5 h-5 text-rose-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z"/></svg>',
-    label: '오류',
+    path: 'M12 9v3.75m0 3.75h.008v.008H12v-.008z',
   },
   warning: {
-    bg: 'bg-white',
+    title: '확인해 주세요',
+    tint: 'bg-amber-50 text-amber-600',
     bar: 'bg-amber-400',
-    icon: '<svg class="w-5 h-5 text-amber-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z"/></svg>',
-    label: '주의',
+    path: 'M12 9v3.75m0 3.75h.008v.008H12v-.008z',
   },
   info: {
-    bg: 'bg-white',
-    bar: 'bg-blue-500',
-    icon: '<svg class="w-5 h-5 text-blue-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M11.25 11.25l.041-.02a.75.75 0 011.063.852l-.708 2.836a.75.75 0 001.063.853l.041-.021M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-9-3.75h.008v.008H12V8.25z"/></svg>',
-    label: '안내',
+    title: '안내',
+    tint: 'bg-indigo-50 text-indigo-600',
+    bar: 'bg-indigo-500',
+    path: 'M11.25 11.25l.041-.02a.75.75 0 011.063.852l-.708 2.836a.75.75 0 001.063.853l.041-.021M12 8.25h.008v.008H12V8.25z',
   },
 };
 
@@ -32,6 +38,9 @@ function getContainer() {
 }
 
 function dismiss(el) {
+  if (!el || el.dataset.leaving) return;
+  el.dataset.leaving = '1';
+  el._stopTimer?.();
   el.classList.remove('toast-enter');
   el.classList.add('toast-leave');
   setTimeout(() => {
@@ -45,71 +54,93 @@ function show(message, type = 'info', duration = DURATION, action) {
   if (!container) return;
 
   const cfg = typeConfig[type] || typeConfig.info;
+  const ms = duration ?? DURATION;
 
-  const wrapper = document.createElement('div');
-  wrapper.className = [
-    'pointer-events-auto',
-    'flex flex-col overflow-hidden',
-    'rounded-xl shadow-lg shadow-slate-200/80',
-    'border border-slate-100',
-    cfg.bg,
-    'toast-enter',
-  ].join(' ');
+  // 너무 많이 쌓이면 가장 오래된 것부터 닫는다
+  const alive = [...container.children].filter((c) => !c.dataset.leaving);
+  alive.slice(0, Math.max(0, alive.length - (MAX_VISIBLE - 1))).forEach(dismiss);
 
-  const bar = document.createElement('div');
-  bar.className = 'h-1 ' + cfg.bar;
-  wrapper.appendChild(bar);
+  const card = document.createElement('div');
+  card.className = 'toast-enter pointer-events-auto relative overflow-hidden bg-white rounded-2xl shadow-2xl border border-slate-200';
+  card.setAttribute('role', type === 'error' ? 'alert' : 'status');
 
   const body = document.createElement('div');
-  body.className = 'flex items-start gap-3 px-4 py-3';
+  body.className = 'flex items-start gap-3 pl-5 pr-12 pt-5 pb-5';
 
-  const iconWrap = document.createElement('div');
-  iconWrap.className = 'mt-0.5';
-  iconWrap.innerHTML = cfg.icon;
+  const icon = document.createElement('div');
+  icon.className = `shrink-0 w-9 h-9 rounded-full flex items-center justify-center ${cfg.tint}`;
+  icon.innerHTML = `<svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke-width="2.2" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="${cfg.path}"/></svg>`;
 
-  const textWrap = document.createElement('div');
-  textWrap.className = 'flex-1 min-w-0';
+  const text = document.createElement('div');
+  text.className = 'flex-1 min-w-0 pt-0.5';
 
-  const labelEl = document.createElement('p');
-  labelEl.className = 'text-xs font-semibold text-slate-500 uppercase tracking-wider mb-0.5';
-  labelEl.textContent = cfg.label;
+  const titleEl = document.createElement('p');
+  titleEl.className = 'text-lg font-normal text-indigo-950 leading-snug';
+  titleEl.textContent = cfg.title;
 
   const msgEl = document.createElement('p');
-  msgEl.className = 'text-sm text-slate-700 break-words';
+  msgEl.className = 'mt-1 text-[15px] text-slate-700 leading-relaxed break-keep break-words whitespace-pre-line';
   msgEl.textContent = message;
 
-  textWrap.appendChild(labelEl);
-  textWrap.appendChild(msgEl);
+  text.appendChild(titleEl);
+  text.appendChild(msgEl);
 
   if (action?.label) {
     const actionBtn = document.createElement('button');
     actionBtn.type = 'button';
-    actionBtn.className = 'mt-2 text-xs font-semibold text-indigo-600 hover:text-indigo-800 hover:underline';
+    actionBtn.className = 'mt-3 inline-flex items-center h-9 px-4 rounded-full border border-indigo-600 text-sm font-semibold text-indigo-600 hover:bg-indigo-50';
     actionBtn.textContent = action.label;
     actionBtn.onclick = () => {
       action.onClick?.();
-      dismiss(wrapper);
+      dismiss(card);
     };
-    textWrap.appendChild(actionBtn);
+    text.appendChild(actionBtn);
   }
 
+  // 확인 창과 같은 오른쪽 위 X
   const closeBtn = document.createElement('button');
-  closeBtn.className = 'text-slate-300 hover:text-slate-600 transition-colors mt-0.5 shrink-0';
-  closeBtn.innerHTML = '<svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke-width="2.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>';
-  closeBtn.onclick = () => dismiss(wrapper);
+  closeBtn.type = 'button';
+  closeBtn.setAttribute('aria-label', '알림 닫기');
+  closeBtn.className = 'absolute top-4 right-4 p-1 text-indigo-600 hover:text-indigo-800';
+  closeBtn.innerHTML = '<svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>';
+  closeBtn.onclick = () => dismiss(card);
 
-  body.appendChild(iconWrap);
-  body.appendChild(textWrap);
-  body.appendChild(closeBtn);
-  wrapper.appendChild(body);
+  // 남은 시간 막대 (아래쪽, 오른쪽에서 왼쪽으로 줄어든다)
+  const track = document.createElement('div');
+  track.className = 'absolute left-0 right-0 bottom-0 h-1 bg-slate-100';
+  const bar = document.createElement('div');
+  bar.className = `h-full ${cfg.bar}`;
+  bar.style.transformOrigin = 'left';
+  bar.style.animation = `toast-progress ${ms}ms linear forwards`;
+  track.appendChild(bar);
 
-  container.appendChild(wrapper);
+  body.appendChild(icon);
+  body.appendChild(text);
+  card.appendChild(body);
+  card.appendChild(closeBtn);
+  card.appendChild(track);
+  container.appendChild(card);
 
-  let timer = setTimeout(() => dismiss(wrapper), duration);
-  wrapper.addEventListener('mouseenter', () => clearTimeout(timer));
-  wrapper.addEventListener('mouseleave', () => {
-    timer = setTimeout(() => dismiss(wrapper), 1500);
-  });
+  // 남은 시간을 기억해, 마우스를 올리거나 누르고 있으면 멈췄다가 떼면 남은 만큼 이어 간다
+  let remaining = ms;
+  let startedAt = Date.now();
+  let timer = setTimeout(() => dismiss(card), remaining);
+  const pause = () => {
+    clearTimeout(timer);
+    remaining -= Date.now() - startedAt;
+    bar.style.animationPlayState = 'paused';
+  };
+  const resume = () => {
+    if (card.dataset.leaving) return;
+    startedAt = Date.now();
+    bar.style.animationPlayState = 'running';
+    timer = setTimeout(() => dismiss(card), Math.max(remaining, 800));
+  };
+  card._stopTimer = () => clearTimeout(timer);
+  card.addEventListener('mouseenter', pause);
+  card.addEventListener('mouseleave', resume);
+  card.addEventListener('touchstart', pause, { passive: true });
+  card.addEventListener('touchend', resume);
 }
 
 export const Toast = {

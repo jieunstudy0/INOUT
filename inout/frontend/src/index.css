@@ -111,6 +111,22 @@
   }
 }
 
+/* ───────────────────────────────────────────────────────────────
+ * 셀렉트 박스 공통 모양 (본사·점주·직원)
+ * 브라우저 기본 화살표는 테두리에 붙고 여백을 바꿀 수 없어, 화살표를 직접 그린다.
+ * 글자 왼쪽 여백 = 화살표 오른쪽 여백 = 14px, 글자와 화살표 사이 = 16px 이상.
+ * @layer 밖에 두어 화면마다 적힌 px-3·px-4보다 먼저 적용된다.
+ * ─────────────────────────────────────────────────────────────── */
+select:not([multiple]) {
+  appearance: none;
+  padding-left: 14px;
+  padding-right: 40px; /* 화살표 앞 16 + 화살표 10 + 14 */
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%235e6784' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 6l5 5 5-5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 11px center; /* 그림 안쪽 빈 칸 3px을 더해 14px */
+  background-size: 16px 16px;
+}
+
 @keyframes toast-in {
   from { opacity: 0; transform: translateX(100%); }
   to   { opacity: 1; transform: translateX(0); }
@@ -121,6 +137,8 @@
 }
 .toast-enter { animation: toast-in  0.3s ease forwards; }
 .toast-leave { animation: toast-out 0.3s ease forwards; }
+/* 토스트 아래 남은 시간 막대: 가득 → 0 */
+@keyframes toast-progress { from { transform: scaleX(1); } to { transform: scaleX(0); } }
 
 .nav-active {
   background-color: #eaf4fe;

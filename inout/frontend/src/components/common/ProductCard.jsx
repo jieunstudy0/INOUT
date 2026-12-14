@@ -14,9 +14,12 @@ const STOCK_TONES = { normal: 'text-slate-900', low: 'text-amber-600', out: 'tex
 
 export default function ProductCard({ imageUrl, name, sub, description, badges = [], stock, stockLabel = '재고', onClick, children, dimmed = false }) {
   const Clickable = onClick ? 'button' : 'div';
+  // 누를 수 있는 카드에만 마우스를 올렸을 때의 표시(사진 확대·이름 밑줄)를 준다.
+  // 누를 수 없는 카드가 눌릴 것처럼 보이면 "눌리지 않는 오류"로 보인다 (직원 매장 재고 화면에서 있었던 일).
+  const hover = !!onClick;
   return (
     <div className={`flex flex-col ${dimmed ? 'opacity-50' : ''}`}>
-      <Clickable type={onClick ? 'button' : undefined} onClick={onClick} className="group text-left">
+      <Clickable type={onClick ? 'button' : undefined} onClick={onClick} className={`text-left ${hover ? 'group cursor-pointer' : ''}`}>
         <div className="aspect-[4/3] rounded-[10px] border border-slate-200 bg-slate-50 overflow-hidden">
           <AuthImage src={imageUrl} fallback={DEFAULT_ITEM_IMAGE} alt={name} loading="lazy"
             className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]" />

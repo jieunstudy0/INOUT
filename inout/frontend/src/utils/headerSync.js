@@ -33,18 +33,3 @@ export function resolveRoleFromPayload(payload) {
   if (s.includes('OWNER')) return 'OWNER';
   return 'EMPLOYEE';
 }
-
-/** 승인된 연차 일수를 차감해 잔여 연차를 추정 (기본 부여 15일).
- *  @deprecated 서버 `remainingLeaveDays` / `GET /emp/vacation/remaining` 사용 */
-export function estimateRemainingLeaveDays(leaves = [], defaultQuota = 15) {
-  const used = leaves
-    .filter((l) => (l.status || l.leaveStatus) === 'APPROVED')
-    .reduce((sum, leave) => {
-      if (!leave.startDate || !leave.endDate) return sum;
-      const start = new Date(leave.startDate);
-      const end = new Date(leave.endDate);
-      const days = Math.floor((end - start) / (1000 * 60 * 60 * 24)) + 1;
-      return sum + Math.max(days, 0);
-    }, 0);
-  return Math.max(0, defaultQuota - used);
-}

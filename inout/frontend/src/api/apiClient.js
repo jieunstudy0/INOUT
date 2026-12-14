@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { Toast } from '../utils/toast';
 import { navigateTo } from '../utils/navigation';
+import { clearSession, renewAccessToken } from '../utils/session';
 
 const sharedConfig = {
   baseURL: '/api',
@@ -46,7 +47,7 @@ const RESULT_CODE_ACTIONS = {
 };
 
 /**
- * 인증 필요 API — Authorization 주입 + 401 시 로그인 리다이렉트.
+ * 인증 필요 API — Authorization 주입. 401이면 로그인을 이어 받아 같은 요청을 한 번 다시 보내고, 안 되면 로그인 화면으로 간다.
  * 실패 토스트는 이 인터셉터가 한 번만 띄운다. 화면의 catch에서는 토스트를 다시 띄우지 않고
  * 화면 상태 정리(목록 비우기, 모달 닫기, 입력칸 오류 표시)만 한다.
  */
@@ -69,8 +70,20 @@ client.interceptors.response.use(
     const { status, message, errors, resultCode } = await parseApiError(error);
 
     if (status === 401 && window.location.pathname !== '/login') {
-      localStorage.removeItem('accessToken');
-      localStorage.removeItem('refreshToken');
+      const config = error.config;
+      // AUTH_401은 서버가 요청을 처리하기 전에 막은 것이라, 저장 요청도 다시 보내면 한 번만 처리된다
+      if (resultCode === 'AUTH_401' && !config.retriedAfterRenew) {
+        let token;
+        try {
+          token = await renewAccessToken(String(config.headers?.Authorization || '').replace('Bearer ', ''));
+        } catch {
+          const offline = '서버에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.';
+          if (!config.silent) Toast.error(offline);
+          return Promise.reject({ status: null, message: offline, errors: [], resultCode: null });
+        }
+        if (token) return client({ ...config, retriedAfterRenew: true });
+      }
+      clearSession();
       Toast.warning('세션이 만료되었습니다. 다시 로그인해 주세요.');
       window.location.href = '/login';
     } else if (status === 403) {
