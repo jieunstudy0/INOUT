@@ -304,9 +304,10 @@ public class DemoDataGenerator {
                     .deleted(false).build();
             suppliers.assignTo(item, pr.category());
             itemRepository.save(item);
+            supplySetup.ensureCosts(item, pr);
             StockReceivingHistory first = receivingHistoryRepository.save(StockReceivingHistory.builder()
                     .item(item).user(admin).receivingQuantity(pr.hqStock() + reserve)
-                    .resultStock(pr.hqStock() + reserve).memo("협력사 정기 입고").build());
+                    .resultStock(pr.hqStock() + reserve).unitCost(item.stockUnitCost()).memo("협력사 정기 입고").build());
             backdateStock("stock_receiving_history", first.getHistoryId(), daysAgo(28, 9));
             firstReceiptIdByItem.put(item.getItemId(), first.getHistoryId());
             items.put(pr.key(), item);
@@ -375,7 +376,9 @@ public class DemoDataGenerator {
             for (Map.Entry<Item, Integer> line : lines.entrySet()) {
                 OrderDetail detail = orderDetailRepository.save(OrderDetail.builder()
                         .orderRequest(order).item(line.getKey()).requestQuantity(line.getValue())
-                        .itemPriceSnapshot(line.getKey().getUnitPrice()).status(detailStatus).build());
+                        .itemPriceSnapshot(line.getKey().getUnitPrice()).status(detailStatus)
+                        .unitCost(detailStatus == OrderDetailStatus.APPROVED ? line.getKey().stockUnitCost() : null)
+                        .shippedAt(detailStatus == OrderDetailStatus.APPROVED ? decidedAt : null).build());
                 // 같은 트랜잭션에서 수령 확인 서비스가 order.getOrderDetails()로 품목을 읽으므로 목록에도 넣는다
                 order.getOrderDetails().add(detail);
             }

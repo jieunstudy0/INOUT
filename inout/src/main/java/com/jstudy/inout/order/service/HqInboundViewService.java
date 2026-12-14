@@ -78,21 +78,15 @@ public class HqInboundViewService {
     private static boolean matches(OrderRequest o, SearchKeyword search) {
         return o.getId().equals(search.id()) || search.in(o.vendorName())
                 || (!isAi(o) && search.in(UserDisplayNames.displayName(o.getRequestUser())))
-                || shownLines(o).stream().anyMatch(d -> search.in(d.getItem().getName()));
-    }
-
-    /** 반려한 품목은 보내지 않으므로 뺀다 (모두 반려해 닫힌 요청은 원래 품목을 보여 준다) */
-    private static List<OrderDetail> shownLines(OrderRequest o) {
-        List<OrderDetail> live = o.getOrderDetails().stream().filter(d -> d.getStatus() != OrderDetailStatus.REJECTED).toList();
-        return live.isEmpty() ? o.getOrderDetails() : live;
+                || o.purchaseLines().stream().anyMatch(d -> search.in(d.getItem().getName()));
     }
 
     private InboundDtos.Row toRow(OrderRequest o, LocalDateTime completedAt) {
-        List<OrderDetail> lines = shownLines(o);
+        List<OrderDetail> lines = o.purchaseLines();
         InboundStage stage = o.inboundStage();
         return new InboundDtos.Row(o.getId(), stage, OrderAdmService.hqInboundLabel(o), isAi(o), o.isProduction(), o.vendorName(),
                 lines.isEmpty() ? null : lines.get(0).getItem().getName(), lines.size(),
-                lines.stream().mapToInt(OrderDetail::getRequestQuantity).sum(), o.getTotalPrice(),
+                lines.stream().mapToInt(OrderDetail::getRequestQuantity).sum(), o.purchaseCost(), o.unknownCostLines(),
                 UserDisplayNames.displayName(o.getRequestUser()), o.getRequestDate(),
                 stage == InboundStage.REQUESTED || stage == InboundStage.ACCEPTED ? o.expectedInboundAt() : null,
                 stage == InboundStage.COMPLETED ? completedAt : null);

@@ -43,6 +43,17 @@ public class OrderDetail {
     @Column(name = "item_price_snapshot", nullable = false)
     private Long itemPriceSnapshot;
 
+    /**
+     * 한 개당 원가. 나중에 원가가 바뀌어도 지난 기록이 달라지지 않게 그때 값을 남긴다. 원가를 몰랐으면 null (0원이 아니다).
+     * 매장 발주: 본사 재고에서 빠질 때의 평균 원가. 본사 입고 요청: 요청할 때 그 공급처의 매입가·생산 원가
+     */
+    @Column(name = "unit_cost")
+    private Long unitCost;
+
+    /** 본사가 승인해 재고에서 뺀 때 (매장 발주만). 칼럼이 생기기 전에 승인한 품목은 null이고 발주의 처리 시각으로 본다 */
+    @Column(name = "shipped_at")
+    private LocalDateTime shippedAt;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
     
@@ -114,6 +125,19 @@ public class OrderDetail {
 
     public void updateStatus(OrderDetailStatus newStatus) {
         this.status = newStatus;
+    }
+
+    /** 매장 발주: 승인해 본사 재고에서 뺐다. 그때의 원가를 남긴다 (모르면 null) */
+    public void recordShipment(Long unitCost, LocalDateTime at) {
+        this.unitCost = unitCost;
+        this.shippedAt = at;
+    }
+
+    /** 본사 입고 요청: 요청할 때 원가를 몰랐으면 받을 때의 값으로 채운다. 이미 있으면 그대로 둔다 */
+    public void fillUnitCost(Long unitCost) {
+        if (this.unitCost == null) {
+            this.unitCost = unitCost;
+        }
     }
 
     /** 본사가 품목 하나를 정한다. 승인하면 앞서 대기로 두며 남긴 사유는 지운다 */

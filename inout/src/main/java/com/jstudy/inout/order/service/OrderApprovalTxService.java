@@ -121,6 +121,7 @@ public class OrderApprovalTxService {
                         .build();
                 usageHistoryRepository.save(usage);
 
+                detail.recordShipment(item.stockUnitCost(), LocalDateTime.now());
                 detail.updateStatus(OrderDetailStatus.APPROVED);
             }
 

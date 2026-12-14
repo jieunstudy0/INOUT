@@ -42,6 +42,10 @@ public interface SupplySalesRepository extends Repository<DepositHistory, Long> 
         Long getQuantity();
 
         Long getAmount();
+
+        Long getKnownAmount();
+
+        Long getCost();
     }
 
     String PAID = "COALESCE(SUM(CASE WHEN d.type = com.jstudy.inout.payment.entity.TransactionType.PAYMENT THEN d.amount ELSE 0L END), 0L)";
@@ -64,14 +68,19 @@ public interface SupplySalesRepository extends Repository<DepositHistory, Long> 
     /**
      * 본사가 승인해 매장으로 내보낸 상품. 배송 이상으로 환불한 수량은 뺀다.
      * 본사가 공장·협력사에 낸 입고 요청(HQ_PURCHASE)은 사 오는 것이라 세지 않는다.
+     * knownAmount: amount 가운데 원가를 아는 품목의 금액. 원가를 모르는 품목을 0원으로 치면 이익이 부풀려진다.
+     * cost: 본사 재고에서 나간 만큼의 원가 = 원가 × (발주 + 다시 보낸 수량 − 본사 재고로 되돌린 수량).
+     *       파손돼 환불하거나 다시 보낸 물건도 본사가 이미 쓴 돈이라 뺀다.
      */
     @Query("SELECT i.itemId AS itemId, i.name AS itemName, i.unitDescription AS unit, "
             + "SUM(l.requestQuantity - COALESCE(l.refundedQuantity, 0)) AS quantity, "
-            + "SUM((l.requestQuantity - COALESCE(l.refundedQuantity, 0)) * l.itemPriceSnapshot) AS amount "
+            + "SUM((l.requestQuantity - COALESCE(l.refundedQuantity, 0)) * l.itemPriceSnapshot) AS amount, "
+            + "SUM(CASE WHEN l.unitCost IS NULL THEN 0L ELSE (l.requestQuantity - COALESCE(l.refundedQuantity, 0)) * l.itemPriceSnapshot END) AS knownAmount, "
+            + "SUM(l.unitCost * (l.requestQuantity + COALESCE(l.resentQuantity, 0) - COALESCE(l.returnedQuantity, 0))) AS cost "
             + "FROM OrderDetail l JOIN l.orderRequest o JOIN l.item i "
             + "WHERE l.status = com.jstudy.inout.order.entity.OrderDetailStatus.APPROVED "
             + "AND (o.orderType IS NULL OR o.orderType <> com.jstudy.inout.order.entity.OrderType.HQ_PURCHASE) "
-            + "AND o.processDate >= :from AND o.processDate < :until "
+            + "AND COALESCE(l.shippedAt, o.processDate) >= :from AND COALESCE(l.shippedAt, o.processDate) < :until "
             + "GROUP BY i.itemId, i.name, i.unitDescription")
     List<ItemSales> sumShippedByItem(@Param("from") LocalDateTime from, @Param("until") LocalDateTime until);
 }

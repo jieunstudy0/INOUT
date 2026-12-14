@@ -3,6 +3,7 @@ package com.jstudy.inout.sales.service;
 import com.jstudy.inout.common.exception.ErrorCode;
 import com.jstudy.inout.common.exception.InoutException;
 import com.jstudy.inout.sales.dto.SupplySalesReport;
+import com.jstudy.inout.sales.dto.SupplySalesReport.Goods;
 import com.jstudy.inout.sales.dto.SupplySalesReport.ItemSales;
 import com.jstudy.inout.sales.dto.SupplySalesReport.Money;
 import com.jstudy.inout.sales.dto.SupplySalesReport.Month;
@@ -43,9 +44,10 @@ public class SupplySalesService {
         Period before = previousOf(start, end);
         SupplySalesRepository.Money now = sum(start, end);
         SupplySalesRepository.Money prev = sum(before.from(), before.to());
+        List<ItemSales> items = items(start, end);
         return new SupplySalesReport(start, end, Money.of(now.getPaid(), now.getRefunded()),
                 new Previous(before.from(), before.to(), Money.of(prev.getPaid(), prev.getRefunded()).net()),
-                months(today), stores(start, end), items(start, end));
+                months(today), stores(start, end), total(items), items);
     }
 
     record Period(LocalDate from, LocalDate to) {
@@ -89,10 +91,26 @@ public class SupplySalesService {
                 .toList();
     }
 
+    private static Goods total(List<ItemSales> items) {
+        long amount = 0;
+        long known = 0;
+        Long cost = null;
+        for (ItemSales i : items) {
+            Goods g = i.goods();
+            amount += g.amount();
+            known += g.amount() - g.unknownAmount();
+            if (g.cost() != null) {
+                cost = (cost == null ? 0 : cost) + g.cost();
+            }
+        }
+        return Goods.of(amount, known, cost);
+    }
+
     private List<ItemSales> items(LocalDate from, LocalDate to) {
         return repository.sumShippedByItem(from.atStartOfDay(), to.plusDays(1).atStartOfDay()).stream()
-                .map(i -> new ItemSales(i.getItemId(), i.getItemName(), i.getUnit(), i.getQuantity(), i.getAmount()))
-                .sorted(Comparator.comparingLong(ItemSales::amount).reversed().thenComparing(ItemSales::itemName))
+                .map(i -> new ItemSales(i.getItemId(), i.getItemName(), i.getUnit(), i.getQuantity(),
+                        Goods.of(i.getAmount(), i.getKnownAmount(), i.getCost())))
+                .sorted(Comparator.comparingLong((ItemSales i) -> i.goods().amount()).reversed().thenComparing(ItemSales::itemName))
                 .toList();
     }
 }

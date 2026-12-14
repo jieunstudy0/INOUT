@@ -6,17 +6,20 @@ import com.jstudy.inout.common.exception.ErrorCode;
 import com.jstudy.inout.common.exception.InoutException;
 import com.jstudy.inout.stock.entity.Item;
 import com.jstudy.inout.stock.entity.ItemCategory;
+import com.jstudy.inout.stock.entity.ItemSupplyCost;
 import com.jstudy.inout.stock.entity.StockReceivingHistory;
 import com.jstudy.inout.stock.entity.Vendor;
 import com.jstudy.inout.stock.entity.VendorType;
 import com.jstudy.inout.stock.repository.ItemCategoryRepository;
 import com.jstudy.inout.stock.repository.ItemRepository;
+import com.jstudy.inout.stock.repository.ItemSupplyCostRepository;
 import com.jstudy.inout.stock.repository.StockReceivingHistoryRepository;
 import com.jstudy.inout.stock.repository.VendorRepository;
 import jakarta.persistence.EntityManager;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
@@ -45,6 +48,7 @@ public class DemoSupplySetup {
     private final UserRepository userRepository;
     private final DemoProductImages images;
     private final EntityManager em;
+    private final ItemSupplyCostRepository costRepository;
 
     public record Result(int newSuppliers, int newItems, int updatedItems, boolean retiredVendorRemoved) {
     }
@@ -75,6 +79,7 @@ public class DemoSupplySetup {
             Item item = existing.get(pr.name());
             if (item != null) {
                 suppliers.assignTo(item, pr.category());
+                ensureCosts(item, pr);
                 updated++;
                 continue;
             }
@@ -86,6 +91,7 @@ public class DemoSupplySetup {
                     .deleted(false).build();
             suppliers.assignTo(item, pr.category());
             itemRepository.save(item);
+            ensureCosts(item, pr);
             if (pr.hqStock() > 0) {
                 receivingHistoryRepository.save(StockReceivingHistory.builder().item(item).user(admin)
                         .receivingQuantity(pr.hqStock()).resultStock(pr.hqStock()).memo("상품 등록 첫 입고").build());
@@ -95,6 +101,49 @@ public class DemoSupplySetup {
         em.flush();
         Result result = new Result(suppliers.created(), created, updated, removeRetiredVendor());
         log.info("[데모 공급처] {}", result);
+        return result;
+    }
+
+    /** 원가를 적지 않은 공급처만 데모 값으로 채운다. 재고 평균 원가도 비어 있을 때만 */
+    void ensureCosts(Item item, DemoCatalog.Product product) {
+        Set<Long> written = costRepository.findByItemIds(List.of(item.getItemId())).stream()
+                .map(c -> c.getVendor().getId()).collect(Collectors.toSet());
+        item.suppliers().stream().filter(v -> !written.contains(v.getId()))
+                .forEach(v -> costRepository.save(new ItemSupplyCost(item, v, DemoCatalog.costOf(product, v.isFactory()))));
+        if (item.getAverageCost() == null) {
+            item.correctAverageCost(DemoCatalog.costOf(product, Vendor.isFactory(item.defaultSupplier())));
+        }
+    }
+
+    public record CostResult(int items, int pastLines) {
+    }
+
+    /**
+     * 상품표에 있는 상품의 원가와, 원가 없이 이미 나간 발주 품목의 원가를 데모 값으로 채운다. 적혀 있는 원가는 바꾸지 않는다.
+     * 지난 기록의 원가는 지어낸 값이라 데모 자료에서만 쓴다. 실제 운영에서는 모르는 원가를 '원가 없음'으로 둔다.
+     */
+    @Transactional
+    public CostResult fillCosts() {
+        Map<String, DemoCatalog.Product> products = DemoCatalog.PRODUCTS.stream()
+                .collect(Collectors.toMap(DemoCatalog.Product::name, Function.identity()));
+        int items = 0;
+        int lines = 0;
+        for (Item item : itemRepository.findAll()) {
+            DemoCatalog.Product pr = products.get(item.getName());
+            if (pr == null) {
+                continue;
+            }
+            ensureCosts(item, pr);
+            em.flush();
+            items++;
+            lines += em.createQuery("UPDATE OrderDetail d SET d.unitCost = :cost WHERE d.item = :item AND d.unitCost IS NULL "
+                            + "AND d.status = com.jstudy.inout.order.entity.OrderDetailStatus.APPROVED "
+                            + "AND d.orderRequest.id IN (SELECT o.id FROM OrderRequest o WHERE o.orderType IS NULL "
+                            + "OR o.orderType <> com.jstudy.inout.order.entity.OrderType.HQ_PURCHASE)")
+                    .setParameter("cost", item.stockUnitCost()).setParameter("item", item).executeUpdate();
+        }
+        CostResult result = new CostResult(items, lines);
+        log.info("[데모 원가] {}", result);
         return result;
     }
 

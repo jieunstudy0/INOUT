@@ -23,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import com.jstudy.inout.stock.service.ItemCostService;
 
 
 @Slf4j
@@ -36,6 +37,7 @@ public class AiAutoOrderPersistenceService {
     private final OrderRequestRepository orderRequestRepository;
     private final UserRepository userRepository;
     private final DashboardService dashboardService;
+    private final ItemCostService itemCostService;
 
     /**
      * AI 추천을 공급처별 초안으로 저장한다. 공급처는 상품의 기본 공급처(자체 공장, 없거나 중단이면 주 협력사)이고,
@@ -78,6 +80,7 @@ public class AiAutoOrderPersistenceService {
         }
         User adminUser = admins.get(0);
 
+        ItemCostService.Costs costs = itemCostService.costsOf(itemMap.values());
         int saved = 0;
         for (Map.Entry<Long, List<AiAutoOrderService.AiOrderRecommendation>> group : byVendor.entrySet()) {
             Vendor vendor = vendors.get(group.getKey());
@@ -115,6 +118,7 @@ public class AiAutoOrderPersistenceService {
                         .item(item)
                         .requestQuantity(rec.recommendQty())
                         .itemPriceSnapshot(item.getUnitPrice())
+                        .unitCost(costs.of(item, vendor))
                         .status(OrderDetailStatus.WAITING)
                         .isAiSuggested(true)
                         .aiReason(rec.reason())

@@ -156,8 +156,9 @@ public class OrderAdmService {
                         .itemName(d.getItem().getName())
                         .imageUrl(d.getItem().getImageUrl())
                         .quantity(d.getRequestQuantity())
-                        .priceSnapshot(d.getItemPriceSnapshot())
-                        .subTotal(d.getItemPriceSnapshot() != null ? d.getItemPriceSnapshot() * d.getRequestQuantity() : 0L)
+                        // 입고 요청은 매장에 파는 값이 아니라 들여오는 값이다. 원가를 모르면 비워 둔다
+                        .priceSnapshot(aiSuggestedOrder ? d.getUnitCost() : d.getItemPriceSnapshot())
+                        .subTotal(lineAmount(aiSuggestedOrder ? d.getUnitCost() : d.getItemPriceSnapshot(), d, aiSuggestedOrder))
                         .status(d.getStatus())
                         .processReason(d.getProcessReason())
                         .isAiSuggested(d.isAiSuggested())
@@ -176,7 +177,8 @@ public class OrderAdmService {
                 .status(order.getStatus())
                 .storeName(UserDisplayNames.storeName(order.getRequestUser()))
                 .employeeName(UserDisplayNames.displayName(order.getRequestUser()))
-                .totalPrice(order.getTotalPrice())
+                .totalPrice(aiSuggestedOrder ? order.purchaseCost() : order.getTotalPrice())
+                .unknownCostCount(aiSuggestedOrder ? order.unknownCostLines() : 0)
                 .quantityKey(order.quantityKey())
                 .rejectReason(order.getRejectReason())
                 .deliveryDueDate(order.getDeliveryDueDate())
@@ -358,6 +360,7 @@ public class OrderAdmService {
                     + item.getName() + " (재고 " + item.getCurrentStock() + "개, 발주 " + detail.getRequestQuantity() + "개)");
         }
         item.removeStock(detail.getRequestQuantity());
+        detail.recordShipment(item.stockUnitCost(), LocalDateTime.now());
 
         StockUsageHistory usage = StockUsageHistory.builder()
                 .item(item).user(adminUser).usageQuantity(detail.getRequestQuantity())
@@ -421,6 +424,13 @@ public class OrderAdmService {
         String joined = order.getOrderDetails().stream().map(OrderDetail::getProcessReason)
                 .filter(Objects::nonNull).distinct().collect(Collectors.joining(" / "));
         return joined.length() > 255 ? joined.substring(0, 254) + "…" : joined;
+    }
+
+    private static Long lineAmount(Long unit, OrderDetail d, boolean hqPurchase) {
+        if (unit == null) {
+            return hqPurchase ? null : 0L;
+        }
+        return unit * d.getRequestQuantity();
     }
 
     private static long approvedTotal(OrderRequest order) {

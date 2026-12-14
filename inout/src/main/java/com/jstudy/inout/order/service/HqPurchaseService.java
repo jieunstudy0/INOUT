@@ -20,6 +20,7 @@ import com.jstudy.inout.stock.entity.Item;
 import com.jstudy.inout.stock.entity.Vendor;
 import com.jstudy.inout.stock.repository.ItemRepository;
 import com.jstudy.inout.stock.repository.VendorRepository;
+import com.jstudy.inout.stock.service.ItemCostService;
 import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -48,6 +49,7 @@ public class HqPurchaseService {
     private final UserRepository userRepository;
     private final OrderRequestRepository orderRequestRepository;
     private final OrderDetailRepository orderDetailRepository;
+    private final ItemCostService itemCostService;
 
     /** 입고 요청 작성 화면의 상품 고르기 목록: 활성 상품 + 협력사 + 창고 재고 + 이미 주문 중인 수량 */
     public List<ItemOption> getPurchasableItems() {
@@ -55,28 +57,32 @@ public class HqPurchaseService {
         for (Object[] row : orderDetailRepository.sumOnOrderHqPurchaseByItem()) {
             onOrder.put(((Number) row[0]).longValue(), ((Number) row[1]).intValue());
         }
-        return itemRepository.findAllActiveWithVendor().stream()
+        List<Item> all = itemRepository.findAllActiveWithVendor();
+        ItemCostService.Costs costs = itemCostService.costsOf(all);
+        return all.stream()
                 .map(item -> new ItemOption(
-                        item.getItemId(), item.getName(), item.getUnitDescription(), item.getUnitPrice(),
+                        item.getItemId(), item.getName(), item.getUnitDescription(),
                         item.getCurrentStock() == null ? 0 : item.getCurrentStock(),
                         item.getMinStockLevel() == null ? 0 : item.getMinStockLevel(),
                         Math.max(0, onOrder.getOrDefault(item.getItemId(), 0)),
-                        vendorOptions(item)))
+                        vendorOptions(item, costs)))
                 .toList();
     }
 
     /** 맨 앞이 기본 공급처: 생산 공장 → 주 협력사 → 대체 협력사(빠른 순). 생산 중단 중인 공장은 맨 끝 */
-    static List<VendorOption> vendorOptions(Item item) {
+    static List<VendorOption> vendorOptions(Item item, ItemCostService.Costs costs) {
         List<VendorOption> result = new java.util.ArrayList<>();
         Vendor primary = item.getVendor();
-        result.add(new VendorOption(primary == null ? null : primary.getId(), Vendor.nameOf(primary), Vendor.leadTimeOf(primary), true, false, false));
+        result.add(new VendorOption(primary == null ? null : primary.getId(), Vendor.nameOf(primary), Vendor.leadTimeOf(primary), true, false, false,
+                costs.of(item, primary)));
         item.getBackupVendors().stream()
                 .sorted(java.util.Comparator.comparingInt(Vendor::leadTimeOf).thenComparing(Vendor::getName))
-                .forEach(v -> result.add(new VendorOption(v.getId(), v.getName(), Vendor.leadTimeOf(v), false, false, false)));
+                .forEach(v -> result.add(new VendorOption(v.getId(), v.getName(), Vendor.leadTimeOf(v), false, false, false, costs.of(item, v))));
         Vendor factory = item.getFactory();
         if (factory != null) {
             result.add(factory.isPaused() ? result.size() : 0,
-                    new VendorOption(factory.getId(), factory.getName(), Vendor.leadTimeOf(factory), false, true, factory.isPaused()));
+                    new VendorOption(factory.getId(), factory.getName(), Vendor.leadTimeOf(factory), false, true, factory.isPaused(),
+                            costs.of(item, factory)));
         }
         return result;
     }
@@ -174,6 +180,7 @@ public class HqPurchaseService {
             total += (long) line.quantity() * items.get(line.itemId()).getUnitPrice();
         }
         LocalDateTime now = LocalDateTime.now();
+        ItemCostService.Costs costs = itemCostService.costsOf(items.values());
         OrderRequest order = OrderRequest.builder()
                 .requestUser(admin)
                 .status(OrderStatus.APPROVED)
@@ -195,6 +202,7 @@ public class HqPurchaseService {
                     .item(item)
                     .requestQuantity(line.quantity())
                     .itemPriceSnapshot(item.getUnitPrice())
+                    .unitCost(costs.of(item, vendor))
                     .status(OrderDetailStatus.APPROVED)
                     .isAiSuggested(false)
                     .lineNote(line.note() == null || line.note().isBlank() ? null : line.note().trim())

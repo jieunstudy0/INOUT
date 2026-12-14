@@ -17,6 +17,7 @@ import com.jstudy.inout.payment.entity.DepositAccount;
 import com.jstudy.inout.payment.entity.DepositHistory;
 import com.jstudy.inout.payment.entity.TransactionType;
 import com.jstudy.inout.sales.dto.SupplySalesReport;
+import com.jstudy.inout.sales.dto.SupplySalesReport.Goods;
 import com.jstudy.inout.sales.service.SupplySalesService;
 import com.jstudy.inout.stock.entity.Item;
 import com.jstudy.inout.stock.entity.ItemCategory;
@@ -33,7 +34,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.ContextConfiguration;
 
-/** 공급 매출: 무엇을 매출로 세고 무엇을 세지 않는지, 어느 날짜로 세는지 */
+/** 공급 매출: 무엇을 매출로 세고 무엇을 세지 않는지, 어느 날짜로 세는지, 원가를 모를 때 이익을 어떻게 내는지 */
 @DataJpaTest
 @ActiveProfiles("jpa-slice")
 @ContextConfiguration(classes = OrderJpaTestApplication.class)
@@ -88,27 +89,34 @@ class SupplySalesReportTest {
     }
 
     @Test
-    @DisplayName("상품별: 승인해 내보낸 매장 발주만 세고 환불 수량을 뺀다")
-    void items() {
-        OrderDetail shipped = line(beans, 10, OrderDetailStatus.APPROVED, OrderType.STORE_ORDER, DAY.atTime(9, 0));
+    @DisplayName("상품별: 승인해 내보낸 매장 발주만 세고, 환불 수량을 빼며, 나간 물건의 원가를 뺀다")
+    void itemsAndProfit() {
+        OrderDetail shipped = line(beans, 10, OrderDetailStatus.APPROVED, OrderType.STORE_ORDER, 600L, DAY.atTime(9, 0), DAY.atTime(9, 0));
         shipped.addRefunded(2);       // 2개는 못 받아 환불 → 매출 8개
-        line(beans, 50, OrderDetailStatus.REJECTED, OrderType.STORE_ORDER, DAY.atTime(9, 0));
-        line(beans, 70, OrderDetailStatus.APPROVED, OrderType.HQ_PURCHASE, DAY.atTime(9, 0));   // 사 오는 것
-        line(milk, 3, OrderDetailStatus.APPROVED, OrderType.STORE_ORDER, DAY.atTime(9, 0));
+        shipped.addReturnedToHq(1);   // 그중 1개는 창고에 남아 있었다 → 나간 것은 9개
+        line(beans, 50, OrderDetailStatus.REJECTED, OrderType.STORE_ORDER, null, null, DAY.atTime(9, 0));
+        line(beans, 70, OrderDetailStatus.APPROVED, OrderType.HQ_PURCHASE, 600L, null, DAY.atTime(9, 0));   // 사 오는 것
+        line(milk, 3, OrderDetailStatus.APPROVED, OrderType.STORE_ORDER, null, null, DAY.atTime(9, 0));     // 원가를 모른다
+        // 품목을 나눠 승인한 발주: 나중 품목을 정하며 발주 처리 시각이 다음 달로 밀려도, 이 품목은 내보낸 달에 남는다
+        line(milk, 4, OrderDetailStatus.APPROVED, OrderType.STORE_ORDER, 500L, DAY.atTime(9, 0), LocalDateTime.of(2026, 6, 2, 9, 0));
         em.flush();
 
         SupplySalesReport report = report(DAY.withDayOfMonth(1), DAY);
 
-        assertThat(report.items())
-                .extracting(SupplySalesReport.ItemSales::itemName, SupplySalesReport.ItemSales::quantity, SupplySalesReport.ItemSales::amount)
+        assertThat(report.items()).extracting(SupplySalesReport.ItemSales::itemName, SupplySalesReport.ItemSales::quantity, SupplySalesReport.ItemSales::goods)
                 .containsExactly(
-                        org.assertj.core.groups.Tuple.tuple("원두", 8L, 8_000L),
-                        org.assertj.core.groups.Tuple.tuple("우유", 3L, 3_000L));
+                        org.assertj.core.groups.Tuple.tuple("원두", 8L, new Goods(8_000L, 0L, 5_400L, 2_600L)),
+                        org.assertj.core.groups.Tuple.tuple("우유", 7L, new Goods(7_000L, 3_000L, 2_000L, 2_000L)));
+        assertThat(report.goods()).as("원가를 모르는 3,000원은 이익으로 치지 않는다").isEqualTo(new Goods(15_000L, 3_000L, 7_400L, 4_600L));
     }
 
     @Test
-    @DisplayName("거래가 없는 기간도 0으로 답한다")
-    void emptyPeriod() {
+    @DisplayName("원가를 하나도 모르면 이익은 0원이 아니라 비어 있다. 거래가 없는 기간도 0으로 답한다")
+    void unknownProfitAndEmptyPeriod() {
+        line(milk, 3, OrderDetailStatus.APPROVED, OrderType.STORE_ORDER, null, null, DAY.atTime(9, 0));
+        em.flush();
+        assertThat(report(DAY, DAY).goods()).isEqualTo(new Goods(3_000L, 3_000L, null, null));
+
         SupplySalesReport empty = report(DAY.plusYears(3), DAY.plusYears(3));
         assertThat(empty.money()).isEqualTo(new SupplySalesReport.Money(0, 0, 0));
         assertThat(empty.stores()).isEmpty();
@@ -183,13 +191,14 @@ class SupplySalesReportTest {
                 .setParameter("at", at).setParameter("id", history.getId()).executeUpdate();
     }
 
-    private OrderDetail line(Item item, int qty, OrderDetailStatus status, OrderType type, LocalDateTime processedAt) {
+    private OrderDetail line(Item item, int qty, OrderDetailStatus status, OrderType type, Long unitCost,
+                             LocalDateTime shippedAt, LocalDateTime processedAt) {
         OrderRequest order = OrderRequest.builder().requestUser(user).status(OrderStatus.APPROVED).orderType(type)
                 .totalPrice(qty * 1_000L).requestDate(processedAt).processDate(processedAt)
                 .receiverName("직원").receiverPhone("010-1").destinationAddress("서울").build();
         em.persist(order);
         OrderDetail detail = OrderDetail.builder().orderRequest(order).item(item).requestQuantity(qty)
-                .itemPriceSnapshot(1_000L).status(status).build();
+                .itemPriceSnapshot(1_000L).status(status).unitCost(unitCost).shippedAt(shippedAt).build();
         em.persist(detail);
         return detail;
     }

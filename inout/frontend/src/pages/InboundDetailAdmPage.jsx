@@ -15,9 +15,9 @@ import ProductionCancelButton from '../components/order/ProductionCancelButton';
 import ProductionStepButton from '../components/order/ProductionStepButton';
 import { DEFAULT_ITEM_IMAGE } from '../utils/images';
 import { INBOUND_STAGE } from '../utils/inboundStage';
+import { costWon } from '../utils/sales';
 import { formatDateTime } from '../utils/stockCount';
 
-const won = (v) => `${Number(v || 0).toLocaleString('ko-KR')}원`;
 const isWaiting = (i) => i.status === 'WAITING' || i.status === 'DELAYED';
 const card = 'rounded-2xl border border-slate-200 bg-white p-5';
 const primary = 'w-full py-2.5 text-sm font-semibold rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50';
@@ -65,7 +65,7 @@ function ItemTable({ d, picked, onPick }) {
             <th className={th}>본사 재고</th>
             <th className={th}>요청 수량</th>
             {received && <th className={th}>받은 수량</th>}
-            <th className={th}>단가</th>
+            <th className={th}>원가</th>
             <th className={th}>금액</th>
           </tr>
         </thead>
@@ -99,8 +99,8 @@ function ItemTable({ d, picked, onPick }) {
                       {short && <span className="block text-xs">{(i.quantity - i.receivedQuantity).toLocaleString()} 덜 옴</span>}
                     </td>
                   )}
-                  <td className={`${num} text-slate-600`}>{won(i.priceSnapshot)}</td>
-                  <td className={`${num} text-slate-800`}>{won(i.subTotal)}</td>
+                  <td className={`${num} text-slate-600`}>{costWon(i.priceSnapshot)}</td>
+                  <td className={`${num} text-slate-800`}>{i.subTotal == null ? '-' : costWon(i.subTotal)}</td>
                 </tr>
                 {(i.aiReason || i.lineNote || i.lotNo) && !rejected && (
                   <tr>
@@ -117,8 +117,8 @@ function ItemTable({ d, picked, onPick }) {
         </tbody>
         <tfoot>
           <tr className="border-t border-slate-200 bg-slate-50">
-            <td className="px-4 py-3 text-sm font-semibold text-slate-800" colSpan={cols - 1}>{d.order.production ? '생산 원가 (참고 · 대금 없음)' : '합계'}</td>
-            <td className="px-3 py-3 text-right text-sm font-bold text-slate-900 tabular-nums whitespace-nowrap">{won(d.order.totalPrice)}</td>
+            <td className="px-4 py-3 text-sm font-semibold text-slate-800" colSpan={cols - 1}>{d.order.production ? '생산 원가 (대금 없음)' : '합계'}{d.order.totalPrice != null && d.order.unknownCostCount > 0 && <span className="font-normal text-slate-500"> · 원가 없는 품목 {d.order.unknownCostCount}개 뺌</span>}</td>
+            <td className="px-3 py-3 text-right text-sm font-bold text-slate-900 tabular-nums whitespace-nowrap">{costWon(d.order.totalPrice)}</td>
           </tr>
         </tfoot>
       </table>

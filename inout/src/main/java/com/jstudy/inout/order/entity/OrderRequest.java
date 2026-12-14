@@ -186,6 +186,26 @@ public class OrderRequest {
         }
     }
 
+    /** 본사 입고 요청에서 실제로 보낸 품목. 반려한 품목은 빼고, 모두 반려해 닫힌 요청은 원래 품목을 돌려준다 */
+    public List<OrderDetail> purchaseLines() {
+        List<OrderDetail> live = orderDetails.stream().filter(d -> d.getStatus() != OrderDetailStatus.REJECTED).toList();
+        return live.isEmpty() ? orderDetails : live;
+    }
+
+    /**
+     * 본사 입고 요청의 금액 = 원가를 아는 품목의 (원가 × 요청 수량) 합계. 아는 품목이 하나도 없으면 null.
+     * totalPrice는 매장에 파는 값으로 계산한 것이라 사 오는 금액이 아니다.
+     */
+    public Long purchaseCost() {
+        List<OrderDetail> known = purchaseLines().stream().filter(d -> d.getUnitCost() != null).toList();
+        return known.isEmpty() ? null : known.stream().mapToLong(d -> d.getUnitCost() * d.getRequestQuantity()).sum();
+    }
+
+    /** 원가를 몰라 {@link #purchaseCost()}에서 빠진 품목 수 */
+    public int unknownCostLines() {
+        return (int) purchaseLines().stream().filter(d -> d.getUnitCost() == null).count();
+    }
+
     /** 자체 공장에 낸 생산 요청인가 (본사 구매 발주 중 입고처가 공장인 것). 대금이 없고, 입고 때 로트 번호를 적는다 */
     public boolean isProduction() {
         return isHqPurchase() && com.jstudy.inout.stock.entity.Vendor.isFactory(vendor);

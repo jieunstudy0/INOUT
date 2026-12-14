@@ -18,6 +18,7 @@ import com.jstudy.inout.stock.entity.Item;
 import com.jstudy.inout.stock.entity.StockReceivingHistory;
 import com.jstudy.inout.stock.repository.ItemRepository;
 import com.jstudy.inout.stock.repository.StockReceivingHistoryRepository;
+import com.jstudy.inout.stock.service.ItemCostService;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import java.time.LocalDateTime;
@@ -50,6 +51,7 @@ public class HqInboundService {
     private final StockReceivingHistoryRepository receivingHistoryRepository;
     private final UserRepository userRepository;
     private final EntityManager entityManager;
+    private final ItemCostService itemCostService;
 
     /** 협력사 물건이 본사 창고에 도착했다: 승인한 품목 수량만큼 본사 재고를 늘리고 입고를 마친다. */
     @Transactional
@@ -174,7 +176,8 @@ public class HqInboundService {
                     "이 입고 요청은 나눠 받지 않기로 했습니다. 덜 왔으면 [남은 수량 취소]를 골라 받은 만큼만 입고해 주세요.");
         }
 
-        // 2) 전부 통과했을 때만 재고를 늘린다
+        // 2) 전부 통과했을 때만 재고를 늘린다. 원가는 요청할 때 값이고, 그때 몰랐으면 지금 적혀 있는 값이다
+        ItemCostService.Costs costs = itemCostService.costsOf(approved.stream().map(OrderDetail::getItem).toList());
         for (OrderDetail detail : approved) {
             int qty = qtyByDetail.get(detail.getOrderDetailId());
             detail.addInbound(qty);
@@ -184,7 +187,8 @@ public class HqInboundService {
             Item item = itemRepository.findByIdWithLock(detail.getItem().getItemId())
                     .orElseThrow(() -> new InoutException(ErrorCode.ITEM_NOT_FOUND));
             entityManager.refresh(item, LockModeType.PESSIMISTIC_WRITE);
-            item.addStock(qty);
+            detail.fillUnitCost(costs.of(item, order.getVendor()));
+            item.receiveStock(qty, detail.getUnitCost());
             Lot lot = production ? lotOf(detail, lots) : null;
             String memo = (production ? "공장 생산 입고 (생산 요청 #" : "협력사 입고 (본사 구매 발주 #") + order.getId() + ")"
                     + (detail.inboundReceived() < detail.getRequestQuantity() || qty < detail.getRequestQuantity()
@@ -194,6 +198,7 @@ public class HqInboundService {
                         + (lot.expiryDate() == null ? "" : " · 유통기한 " + lot.expiryDate()));
             receivingHistoryRepository.save(StockReceivingHistory.builder()
                     .item(item).user(admin).receivingQuantity(qty).resultStock(item.getCurrentStock())
+                    .unitCost(detail.getUnitCost())
                     .memo(memo.length() > 255 ? memo.substring(0, 255) : memo)
                     .lotNo(lot == null ? null : lot.cleanLotNo())
                     .expiryDate(lot == null ? null : lot.expiryDate())

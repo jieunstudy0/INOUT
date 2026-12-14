@@ -3,12 +3,12 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { getHqPurchaseItems, createHqPurchase, getDetail } from '../api/orderAdmApi';
 import { Toast } from '../utils/toast';
 import { confirmDialog } from '../utils/dialog';
+import { costSum, costSumText, signedWon } from '../utils/sales';
 import { ModalSummary, ModalNotes, ModalButtons } from '../components/common/ModalFrame';
 import BackButton from '../components/common/BackButton';
 import Spinner from '../components/common/Spinner';
 
 const inputCls = 'w-full px-3 py-2.5 text-sm border border-slate-300 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/30';
-const won = (n) => `${Number(n || 0).toLocaleString('ko-KR')}원`;
 // 협력사 고르기 값: 주 협력사가 없는 상품의 기본 협력사는 vendorId가 null이라 문자열 키로 바꿔 쓴다
 const keyOf = (vendorId) => (vendorId == null ? 'default' : String(vendorId));
 const EMPTY_LINE = { itemId: '', vendorKey: '', qty: '', note: '' };
@@ -109,27 +109,30 @@ export default function HqPurchaseCreatePage() {
 
   const vendorOf = (l) => itemById[l.itemId]?.vendors.find((v) => keyOf(v.vendorId) === l.vendorKey);
   const filled = lines.filter((l) => l.itemId && vendorOf(l) && Number.isInteger(Number(l.qty)) && Number(l.qty) >= 1);
-  const total = filled.reduce((s, l) => s + Number(l.qty) * (itemById[l.itemId]?.unitPrice || 0), 0);
+  // 금액은 고른 공급처에서 들여오는 값([원가 관리])으로 본다. 적지 않은 상품은 null
+  const costOf = (l) => { const unit = vendorOf(l).unitCost; return unit == null ? null : Number(l.qty) * unit; };
+  const total = costSumText(costSum(filled.map(costOf)));
   // 협력사별로 몇 건으로 나뉘는지 + 희망 입고일
   const groups = filled.reduce((m, l) => {
     const v = vendorOf(l);
     const k = keyOf(v.vendorId);
-    m[k] = m[k] || { key: k, vendorId: v.vendorId, name: v.name, factory: !!v.factory, leadTimeDays: v.leadTimeDays, earliest: dateAfter(v.leadTimeDays), count: 0, amount: 0 };
+    m[k] = m[k] || { key: k, vendorId: v.vendorId, name: v.name, factory: !!v.factory, leadTimeDays: v.leadTimeDays, earliest: dateAfter(v.leadTimeDays), count: 0, costs: [] };
     m[k].count += 1;
-    m[k].amount += Number(l.qty) * (itemById[l.itemId]?.unitPrice || 0);
+    m[k].costs.push(costOf(l));
     return m;
   }, {});
-  const groupList = Object.values(groups).map((g) => ({ ...g, date: desired[g.key] && desired[g.key] >= g.earliest ? desired[g.key] : g.earliest }));
+  const groupList = Object.values(groups).map((g) => ({ ...g, amount: costSumText(costSum(g.costs)), date: desired[g.key] && desired[g.key] >= g.earliest ? desired[g.key] : g.earliest }));
   const purposeLabel = PURPOSES.find((p) => p.value === purpose)?.label;
-  // 협력사 구매는 대금이 나가고, 공장 생산 요청은 대금 없이 원가(단가 기준)만 참고로 본다
-  const buyTotal = groupList.filter((g) => !g.factory).reduce((s, g) => s + g.amount, 0);
-  const makeTotal = groupList.filter((g) => g.factory).reduce((s, g) => s + g.amount, 0);
+  // 협력사 구매는 대금이 나가고, 공장 생산 요청은 대금 없이 생산 원가만 본다
+  const buying = groupList.filter((g) => !g.factory);
+  const making = groupList.filter((g) => g.factory);
+  const totalOf = (list) => costSumText(costSum(list.flatMap((g) => g.costs)));
   const groupLabel = (g) => (g.factory ? `[생산] ${g.name} · ${g.date} 입고` : `${g.name} · ${g.date} 입고`);
-  const totalRows = makeTotal === 0
-    ? [{ label: groupList.length > 1 ? `합계 · 입고 요청 ${groupList.length}건으로 나뉨` : '합계', value: won(total), strong: true }]
+  const totalRows = making.length === 0
+    ? [{ label: groupList.length > 1 ? `합계 · 입고 요청 ${groupList.length}건으로 나뉨` : '합계', value: total, strong: true }]
     : [
-      ...(buyTotal > 0 ? [{ label: '구매 합계 (협력사 대금)', value: won(buyTotal), strong: true }] : []),
-      { label: '생산 원가 (참고 · 대금 없음)', value: won(makeTotal), strong: buyTotal === 0 },
+      ...(buying.length > 0 ? [{ label: '구매 합계 (협력사 대금)', value: totalOf(buying), strong: true }] : []),
+      { label: '생산 원가 (대금 없음)', value: totalOf(making), strong: buying.length === 0 },
     ];
 
   const submit = async () => {
@@ -146,14 +149,14 @@ export default function HqPurchaseCreatePage() {
         details: [
           { label: '입고 구분', value: purposeLabel },
           { label: '나눠 받기', value: allowPartial ? '허용' : '안 함 (한 번에 받기)' },
-          ...groupList.map((g) => ({ label: groupLabel(g), value: `${g.count}개 상품 · ${won(g.amount)}` })),
+          ...groupList.map((g) => ({ label: groupLabel(g), value: `${g.count}개 상품 · ${g.amount}` })),
           ...totalRows,
         ],
         notes: [
           ...(groupList.length > 1 ? ['입고처가 달라 입고처마다 입고 요청이 따로 만들어집니다.'] : []),
-          ...(makeTotal > 0 ? ['자체 공장 줄은 구매 발주가 아니라 생산 요청으로 만들어집니다. 대금은 없고, 출고 때 로트 번호를 적습니다.'] : []),
-          ...(buyTotal > 0 ? ['협력사 줄은 협력사의 답을 기다립니다. 받아들이면 상세에서 [협력사 수락]을 눌러 주세요.'] : []),
-          ...(makeTotal > 0 ? ['공장 줄은 공장이 만들기 시작하면 상세에서 [생산 시작]을 눌러 주세요.'] : []),
+          ...(making.length > 0 ? ['자체 공장 줄은 구매 발주가 아니라 생산 요청으로 만들어집니다. 대금은 없고, 출고 때 로트 번호를 적습니다.'] : []),
+          ...(buying.length > 0 ? ['협력사 줄은 협력사의 답을 기다립니다. 받아들이면 상세에서 [협력사 수락]을 눌러 주세요.'] : []),
+          ...(making.length > 0 ? ['공장 줄은 공장이 만들기 시작하면 상세에서 [생산 시작]을 눌러 주세요.'] : []),
           '받아들인 요청은 [입고 예정]으로 넘어가고, 도착하면 [입고 검수]에서 받은 만큼 본사 재고가 늘어납니다.',
         ],
         confirmLabel: '입고 요청 만들기',
@@ -222,7 +225,8 @@ export default function HqPurchaseCreatePage() {
             {lines.map((l, idx) => {
               const it = itemById[l.itemId];
               const fastest = it ? Math.min(...it.vendors.filter((v) => !v.paused).map((v) => v.leadTimeDays)) : null;
-              const sub = it && Number(l.qty) > 0 ? Number(l.qty) * it.unitPrice : 0;
+              const unitCost = vendorOf(l)?.unitCost;
+              const sub = unitCost != null && Number(l.qty) > 0 ? Number(l.qty) * unitCost : 0;
               return (
                 <div key={idx} className="rounded-xl border border-slate-200 p-3 space-y-2">
                   <div className="flex items-center gap-2">
@@ -261,8 +265,8 @@ export default function HqPurchaseCreatePage() {
                       <p className="text-xs text-slate-500 flex flex-wrap gap-x-1">
                         <span>창고 재고 {it.currentStock.toLocaleString()} · 안전재고 {it.minStockLevel.toLocaleString()}</span>
                         {it.onOrder > 0 && <span className="text-amber-700 font-semibold">· 이미 주문 중 {it.onOrder.toLocaleString()}</span>}
-                        <span>· 단가 {won(it.unitPrice)}{it.unitDescription ? ` (${it.unitDescription})` : ''}</span>
-                        {sub > 0 && <span className="ml-auto font-semibold text-slate-700">소계 {won(sub)}</span>}
+                        <span>· {vendorOf(l)?.factory ? '생산 원가' : '매입가'} {unitCost == null ? '없음' : signedWon(unitCost)}{it.unitDescription ? ` (${it.unitDescription})` : ''}</span>
+                        {sub > 0 && <span className="ml-auto font-semibold text-slate-700">소계 {signedWon(sub)}</span>}
                       </p>
                     </div>
                   )}
@@ -291,7 +295,7 @@ export default function HqPurchaseCreatePage() {
                         {g.factory && <span className="ml-2 align-middle inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">생산 요청</span>}
                       </p>
                       <p className="text-xs text-slate-500">
-                        {g.factory ? `생산 ${g.leadTimeDays}일` : `입고 ${g.leadTimeDays}일`} · {g.count}개 상품 · {g.factory ? `원가 ${won(g.amount)} (대금 없음)` : won(g.amount)} · 가장 빠른 입고일 {g.earliest}
+                        {g.factory ? `생산 ${g.leadTimeDays}일` : `입고 ${g.leadTimeDays}일`} · {g.count}개 상품 · {g.factory ? `생산 원가 ${g.amount} · 대금 없음` : g.amount} · 가장 빠른 입고일 {g.earliest}
                       </p>
                     </div>
                     <label className="flex items-center gap-2 text-sm text-slate-600">
@@ -335,7 +339,7 @@ export default function HqPurchaseCreatePage() {
             <ModalSummary rows={[
               { label: '입고 구분', value: purposeLabel },
               { label: '나눠 받기', value: allowPartial ? '허용' : '한 번에 받기' },
-              ...groupList.map((g) => ({ label: `${groupLabel(g)} (${g.count}개 상품)`, value: won(g.amount) })),
+              ...groupList.map((g) => ({ label: `${groupLabel(g)} (${g.count}개 상품)`, value: g.amount })),
               ...totalRows,
             ]} />
             <ModalButtons onCancel={() => navigate(homePath)} onConfirm={submit} busy={saving}

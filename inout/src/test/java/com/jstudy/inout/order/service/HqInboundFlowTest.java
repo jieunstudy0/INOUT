@@ -79,6 +79,9 @@ class HqInboundFlowTest {
     private final java.util.List<Long> vendorIds = new java.util.ArrayList<>();
     private final java.util.List<Long> extraOrderIds = new java.util.ArrayList<>();
 
+    @Autowired private com.jstudy.inout.stock.repository.ItemSupplyCostRepository itemSupplyCostRepository;
+    @Autowired private com.jstudy.inout.stock.service.ItemCostService itemCostService;
+
     private TransactionTemplate tx;
     private User admin;
     private ItemCategory category;
@@ -125,6 +128,7 @@ class HqInboundFlowTest {
             }
             detailRepository.deleteAllById(List.of(beansLine, milkLine));
             orderRepository.deleteById(order.getId());
+            itemSupplyCostRepository.deleteAll(itemSupplyCostRepository.findByItemIds(List.of(beans.getItemId(), milk.getItemId())));
             itemRepository.deleteAllById(List.of(beans.getItemId(), milk.getItemId()));
             vendorRepository.deleteAllById(vendorIds);
             categoryRepository.deleteById(category.getCategoryId());
@@ -578,7 +582,7 @@ class HqInboundFlowTest {
             f[0] = factory("인천공장", 3);
             Item b = itemRepository.findById(beans.getItemId()).orElseThrow();
             b.assignFactory(f[0]);
-            var options = HqPurchaseService.vendorOptions(b);
+            var options = HqPurchaseService.vendorOptions(b, new com.jstudy.inout.stock.service.ItemCostService.Costs(java.util.Map.of()));
             assertThat(options.get(0).vendorId()).isEqualTo(f[0].getId());   // 공장이 기본 공급처
             assertThat(options.get(0).factory()).isTrue();
             assertThat(options.get(1).primary()).isTrue();
@@ -855,7 +859,8 @@ class HqInboundFlowTest {
         Long id = v[0].getId();
         factoryAdmService.connectItems(id, items(null, beans.getItemId()));
         java.util.function.Supplier<List<Long>> order = () -> tx.execute(st -> HqPurchaseService.vendorOptions(
-                itemRepository.findById(beans.getItemId()).orElseThrow()).stream().map(o -> o.vendorId()).toList());
+                itemRepository.findById(beans.getItemId()).orElseThrow(), new com.jstudy.inout.stock.service.ItemCostService.Costs(java.util.Map.of()))
+                .stream().map(o -> o.vendorId()).toList());
         java.util.function.Supplier<Integer> leadTime = () -> tx.execute(st -> itemRepository.findById(beans.getItemId()).orElseThrow().leadTimeDays());
         var make = new com.jstudy.inout.order.dto.HqPurchaseDtos.CreateRequest(
                 List.of(new com.jstudy.inout.order.dto.HqPurchaseDtos.CreateRequest.Line(beans.getItemId(), id, 5)), null);
@@ -1053,7 +1058,7 @@ class HqInboundFlowTest {
             assertThat(b.getBackupVendors()).extracting(com.jstudy.inout.stock.entity.Vendor::getId)
                     .containsExactlyInAnyOrder(slow.getId(), fast.getId());
 
-            var options = HqPurchaseService.vendorOptions(b);
+            var options = HqPurchaseService.vendorOptions(b, new com.jstudy.inout.stock.service.ItemCostService.Costs(java.util.Map.of()));
             assertThat(options).extracting(o -> o.vendorId()).containsExactly(main.getId(), fast.getId(), slow.getId());
             assertThat(options.get(0).primary()).isTrue();
 
@@ -1066,5 +1071,72 @@ class HqInboundFlowTest {
             b.replaceBackupVendors(List.of());   // 정리 (vendor 삭제 전에 연결을 끊는다)
             b.assignVendor(null);
         });
+    }
+
+    private static com.jstudy.inout.stock.dto.admin.ItemCostDtos.SaveRequest costs(Long stockCost, Object... vendorAndCost) {
+        List<com.jstudy.inout.stock.dto.admin.ItemCostDtos.SaveRequest.Cost> lines = new java.util.ArrayList<>();
+        for (int i = 0; i < vendorAndCost.length; i += 2) {
+            lines.add(new com.jstudy.inout.stock.dto.admin.ItemCostDtos.SaveRequest.Cost((Long) vendorAndCost[i], (Long) vendorAndCost[i + 1]));
+        }
+        return new com.jstudy.inout.stock.dto.admin.ItemCostDtos.SaveRequest(stockCost, lines);
+    }
+
+    @Test
+    @DisplayName("원가: 요청할 때 고른 공급처의 원가를 남기고, 나중에 원가가 올라도 그 요청은 그대로이며, 받을 때 재고 평균 원가를 다시 낸다")
+    void purchaseKeepsCostAndReceivingAverages() {
+        Long[] v = new Long[2];
+        tx.executeWithoutResult(st -> {
+            com.jstudy.inout.stock.entity.Vendor main = vendor("주", 2);
+            com.jstudy.inout.stock.entity.Vendor backup = vendor("대체", 1);
+            Item b = itemRepository.findById(beans.getItemId()).orElseThrow();
+            b.assignVendor(main);
+            b.replaceBackupVendors(List.of(backup));
+            v[0] = main.getId();
+            v[1] = backup.getId();
+        });
+        // 재고 5개. 처음 적는 원가라 평균은 기본 공급처의 값(600원)으로 시작한다
+        assertThat(itemCostService.save(beans.getItemId(), costs(null, v[0], 600L, v[1], 900L), admin.getId()).stockCost()).isEqualTo(600L);
+
+        Long id = hqPurchaseService.createManual(admin.getId(), new com.jstudy.inout.order.dto.HqPurchaseDtos.CreateRequest(List.of(
+                new com.jstudy.inout.order.dto.HqPurchaseDtos.CreateRequest.Line(beans.getItemId(), v[1], 10)), null)).orderIds().get(0);
+        extraOrderIds.add(id);
+        assertThat(orderAdmService.getOrderDetail(id).getTotalPrice()).as("매장에 파는 값(1,000원)이 아니라 사 오는 값").isEqualTo(9_000L);
+
+        itemCostService.save(beans.getItemId(), costs(null, v[1], 2_000L), admin.getId());   // 요청한 뒤에 올랐다
+        hqSupplierReplyService.accept(id, admin.getId());
+        hqInboundService.receive(id, admin.getId());
+
+        tx.executeWithoutResult(st -> {
+            Item b = itemRepository.findById(beans.getItemId()).orElseThrow();
+            assertThat(b.getCurrentStock()).isEqualTo(15);
+            assertThat(b.getAverageCost()).isEqualByComparingTo("800");   // (5×600 + 10×900) ÷ 15
+            assertThat(receivingRepository.findAllByItem_ItemId(b.getItemId())).extracting(StockReceivingHistory::getUnitCost).containsExactly(900L);
+            b.replaceBackupVendors(List.of());
+            b.assignVendor(null);
+        });
+    }
+
+    @Test
+    @DisplayName("원가를 적지 않은 상품: 입고 요청 금액은 0원이 아니라 비어 있고, 그 상품을 팔지 않는 공급처의 원가는 저장하지 않는다")
+    void unknownCostStaysEmpty() {
+        Long[] v = new Long[2];
+        tx.executeWithoutResult(st -> {
+            com.jstudy.inout.stock.entity.Vendor main = vendor("주", 2);
+            v[0] = main.getId();
+            v[1] = vendor("상관없는곳", 2).getId();
+            itemRepository.findById(beans.getItemId()).orElseThrow().assignVendor(main);
+        });
+        Long id = hqPurchaseService.createManual(admin.getId(), new com.jstudy.inout.order.dto.HqPurchaseDtos.CreateRequest(List.of(
+                new com.jstudy.inout.order.dto.HqPurchaseDtos.CreateRequest.Line(beans.getItemId(), null, 10)), null)).orderIds().get(0);
+        extraOrderIds.add(id);
+
+        var detail = orderAdmService.getOrderDetail(id);
+        assertThat(detail.getTotalPrice()).isNull();
+        assertThat(detail.getUnknownCostCount()).isEqualTo(1);
+        assertThat(detail.getItems().get(0).getSubTotal()).isNull();
+        assertThatThrownBy(() -> itemCostService.save(beans.getItemId(), costs(null, v[0], 500L, v[1], 500L), admin.getId()))
+                .isInstanceOf(InoutException.class);
+        assertThat(itemSupplyCostRepository.findByItemIds(List.of(beans.getItemId()))).as("하나라도 틀리면 아무것도 저장하지 않는다").isEmpty();
+        tx.executeWithoutResult(st -> itemRepository.findById(beans.getItemId()).orElseThrow().assignVendor(null));
     }
 }

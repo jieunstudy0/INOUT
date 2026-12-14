@@ -54,7 +54,7 @@ public final class HqPurchaseDtos {
     }
 
     /** 상품 고르기 목록 한 줄: 창고 재고와 이미 주문 중인 수량, 살 수 있는 협력사들(주 협력사 먼저)을 같이 보여 준다 */
-    public record ItemOption(Long itemId, String name, String unitDescription, Long unitPrice,
+    public record ItemOption(Long itemId, String name, String unitDescription,
                              int currentStock, int minStockLevel, int onOrder,
                              List<VendorOption> vendors) {
     }
@@ -63,8 +63,10 @@ public final class HqPurchaseDtos {
      * vendorId가 null이면 기본 협력사(주 협력사가 정해지지 않은 상품). primary: 주 협력사인지.
      * factory: 자체 공장인지 (고르면 구매 발주가 아니라 생산 요청이 되고, leadTimeDays는 생산 기간)
      * paused: 생산 중단 중인 공장 (고를 수 없다)
+     * unitCost: 이곳에서 들여올 때 한 개당 원가. [원가 관리]에 적지 않았으면 null
      */
-    public record VendorOption(Long vendorId, String name, int leadTimeDays, boolean primary, boolean factory, boolean paused) {
+    public record VendorOption(Long vendorId, String name, int leadTimeDays, boolean primary, boolean factory, boolean paused,
+                               Long unitCost) {
     }
 
     /** 만든 입고 요청들 — 협력사가 여럿이면 여러 건 */

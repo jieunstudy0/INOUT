@@ -7,6 +7,7 @@ import com.jstudy.inout.inquiry.repository.InquiryCommentRepository;
 import com.jstudy.inout.inquiry.repository.InquiryRepository;
 import com.jstudy.inout.leave.repository.AnnualLeaveRepository;
 import com.jstudy.inout.leave.repository.LeaveDraftRepository;
+import com.jstudy.inout.stock.repository.ItemSupplyCostRepository;
 import com.jstudy.inout.order.repository.*;
 import com.jstudy.inout.payment.repository.*;
 import com.jstudy.inout.stock.repository.*;
@@ -41,6 +42,7 @@ public class DummyDataService {
     private final ChargeRequestRepository chargeRequestRepository;
     private final AnnualLeaveRepository annualLeaveRepository;
     private final LeaveDraftRepository leaveDraftRepository;
+    private final ItemSupplyCostRepository itemSupplyCostRepository;
     private final OrderRequestRepository orderRequestRepository;
     private final OrderDetailRepository orderDetailRepository;
     private final DeliveryRepository deliveryRepository;
@@ -99,6 +101,7 @@ public class DummyDataService {
         receivingHistoryRepository.deleteAllInBatch();
 
         // 2) intermediate
+        itemSupplyCostRepository.deleteAllInBatch();   // 상품·공급처를 참조하므로 그 앞에
         itemRepository.deleteAllInBatch();
         vendorRepository.deleteAllInBatch();   // 상품·발주가 협력사를 참조하므로 그 뒤에
         categoryRepository.deleteAllInBatch();

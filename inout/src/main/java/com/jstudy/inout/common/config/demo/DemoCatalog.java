@@ -101,6 +101,12 @@ final class DemoCatalog {
             p("cleaner", "소모품", "머신 세정제 900g", "통", 24_000, 10, 17, "에스프레소 머신 청소용", Shape.JAR, "CLEANER", "#4a6f8a", "G-04")
     );
 
+    /** 데모 원가: 매장 공급가의 일정 비율 (100원 단위). 자체 공장에서 만드는 것이 사 오는 것보다 싸다 */
+    static long costOf(Product product, boolean factory) {
+        int percent = factory ? 58 : List.of("유제품", "원두").contains(product.category()) ? 78 : 70;
+        return product.price() * percent / 100 / 100 * 100;
+    }
+
     private static Product p(String key, String category, String name, String unit, long price, int hqMin, int hqStock,
                              String description, Shape shape, String label, String color, String location) {
         return new Product(key, category, name, unit, price, hqMin, hqStock, description, shape, label, color, location);

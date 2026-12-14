@@ -20,7 +20,10 @@ public class OrderAdminDetailResponse {
     private OrderStatus status;
     private String storeName;
     private String employeeName;
+    /** 매장 발주는 결제 금액, 본사 입고 요청은 들여오는 값(원가) 합계 (아는 원가가 없으면 null) */
     private Long totalPrice;
+    /** 원가를 몰라 합계에서 빠진 품목 수 (본사 입고 요청만) */
+    private int unknownCostCount;
     /** 본사 화면이 본 품목·수량. 승인·반려할 때 그대로 돌려보낸다. 본사 상세에서만 채운다 */
     private String quantityKey;
     private String rejectReason;

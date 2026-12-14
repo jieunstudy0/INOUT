@@ -18,10 +18,11 @@ public final class InboundDtos {
     /**
      * 목록 한 줄.
      * ai: AI가 만든 초안에서 시작했는지(아니면 직접 작성), statusLabel: 단계 안의 자세한 상태,
+     * totalCost: 사 오는 값(공장은 만드는 비용) 합계. 원가를 아는 품목이 없으면 null, unknownCostCount: 원가를 몰라 빠진 품목 수,
      * expectedAt: 입고 예정일, completedAt: 입고를 마친 때
      */
     public record Row(Long id, InboundStage stage, String statusLabel, boolean ai, boolean production,
-                      String supplierName, String firstItemName, int itemCount, int totalQuantity, Long totalPrice,
+                      String supplierName, String firstItemName, int itemCount, int totalQuantity, Long totalCost, int unknownCostCount,
                       String requesterName, LocalDateTime requestedAt, LocalDateTime expectedAt, LocalDateTime completedAt) {
     }
 

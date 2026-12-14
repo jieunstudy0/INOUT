@@ -47,6 +47,13 @@ public class DummyDataController {
         return ResponseResult.success("데모 공장·협력사·상품을 맞췄습니다.", demoSupplySetup.apply());
     }
 
+    @Operation(summary = "데모 원가 채우기 (기존 데이터 유지)",
+            description = "상품표에 있는 상품의 공급처별 원가와, 원가 없이 이미 나간 매장 발주 품목의 원가를 데모 값으로 채웁니다. 적혀 있는 원가는 바꾸지 않습니다.")
+    @PostMapping("/costs")
+    public ResponseEntity<?> fillCosts() {
+        return ResponseResult.success("데모 원가를 채웠습니다.", demoSupplySetup.fillCosts());
+    }
+
     @Operation(
             summary = "유저·권한만 3역할로 재초기화 (상품·매장 유지)",
             description = """

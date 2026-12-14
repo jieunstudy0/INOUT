@@ -6,10 +6,10 @@ import EmptyState from '../components/common/EmptyState';
 import ListSearch from '../components/common/ListSearch';
 import Spinner from '../components/common/Spinner';
 import { INBOUND_STAGE, INBOUND_TABS } from '../utils/inboundStage';
+import { costWon } from '../utils/sales';
 import { Toast } from '../utils/toast';
 
 const day = (v) => (v ? new Date(v).toLocaleDateString('ko-KR', { month: 'numeric', day: 'numeric' }) : '-');
-const won = (v) => `${Number(v || 0).toLocaleString('ko-KR')}원`;
 const KINDS = [['', '전체'], ['ai', 'AI 초안'], ['sent', '보낸 요청']];
 const EMPTY = {
   request: '공장이나 협력사의 답을 기다리는 입고 요청이 없습니다.',
@@ -56,8 +56,9 @@ function InboundTable({ rows, tab }) {
               <td className={`${td} text-slate-600 whitespace-nowrap`}>{day(r.requestedAt)}</td>
               {dateHead && <td className={`${td} text-slate-600 whitespace-nowrap`}>{day(tab === 'completed' ? r.completedAt : r.expectedAt)}</td>}
               <td className={`${td} text-right text-slate-800 tabular-nums whitespace-nowrap`}>
-                {won(r.totalPrice)}
-                {r.production && <p className="mt-0.5 text-xs text-slate-500">원가 (참고)</p>}
+                <span className={r.totalCost == null ? 'text-slate-500' : ''}>{costWon(r.totalCost)}</span>
+                {r.totalCost != null && r.unknownCostCount > 0 && <p className="mt-0.5 text-xs text-slate-500">원가 없는 품목 {r.unknownCostCount}개 뺌</p>}
+                {r.totalCost != null && r.production && <p className="mt-0.5 text-xs text-slate-500">생산 원가</p>}
               </td>
               <td className={td}>
                 <span className={`inline-flex px-2.5 py-0.5 rounded-full text-xs font-semibold border ${INBOUND_STAGE[r.stage].cls}`}>{r.statusLabel}</span>

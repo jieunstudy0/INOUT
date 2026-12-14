@@ -7,6 +7,7 @@ import DashboardPanel from '../../../components/dashboard/DashboardPanel';
 import MonthChart from '../../../components/dashboard/MonthChart';
 import { DepositPageHeader } from '../../../components/deposit/DepositShared';
 import ItemSalesTable from '../../../components/sales/ItemSalesTable';
+import ProfitPanel from '../../../components/sales/ProfitPanel';
 import { monthRange, rangeLabel, signedWon } from '../../../utils/sales';
 
 const PERIODS = [
@@ -136,11 +137,12 @@ export default function SupplySalesAdmPage() {
       {!badRange && report && (
         <>
           <MoneyCards report={report} />
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start">
             <DashboardPanel title="월별 순매출" note="최근 6개월 · 만원"><MonthChart months={report.months} /></DashboardPanel>
             <DashboardPanel title="매장별" note="매장 이름을 누르면 그 매장의 발주가 나옵니다"><StoreTable stores={report.stores} total={storeTotal} /></DashboardPanel>
           </div>
-          <ItemSalesTable key={query} report={report} />
+          <ProfitPanel report={report} />
+          <ItemSalesTable key={query} items={report.items} />
         </>
       )}
     </div>

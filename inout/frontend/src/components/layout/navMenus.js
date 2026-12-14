@@ -150,7 +150,8 @@ export const ADMIN_MENU = {
       key: 'sales',
       label: '매출',
       items: [
-        { path: '/admin/sales', label: '공급 매출', desc: '매장에 상품을 공급하고 받은 돈 (매장별·상품별)', end: true },
+        { path: '/admin/sales', label: '공급 매출', desc: '매장에 상품을 공급하고 받은 돈 (매장별·상품별)과 이익', end: true },
+        { path: '/admin/sales/costs', label: '원가 관리', desc: '상품을 들여오는 값 — 협력사 매입가와 공장 생산 원가' },
       ],
     },
     {

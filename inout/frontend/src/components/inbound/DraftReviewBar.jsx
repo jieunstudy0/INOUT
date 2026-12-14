@@ -2,9 +2,8 @@ import { useState } from 'react';
 import { approveAiSuggestedItems } from '../../api/orderAdmApi';
 import { confirmDialog } from '../../utils/dialog';
 import { isStaleDataError } from '../../utils/resultCodes';
+import { costSum, costSumText } from '../../utils/sales';
 import { Toast } from '../../utils/toast';
-
-const won = (v) => `${Number(v || 0).toLocaleString('ko-KR')}원`;
 
 /**
  * AI 입고 초안에서 고른 품목을 정한다. 결정이 모두 끝나야 공장·협력사에 요청이 나간다.
@@ -15,6 +14,7 @@ export default function DraftReviewBar({ id, supplierName, production, waiting, 
   const [busy, setBusy] = useState(false);
   const chosen = waiting.filter((i) => picked.has(i.orderDetailId));
   const rest = waiting.length - chosen.length;
+  const amount = costSumText(costSum(chosen.map((i) => i.subTotal)));
   const who = production ? '공장' : '협력사';
 
   const submit = async (decisions, message) => {
@@ -35,7 +35,7 @@ export default function DraftReviewBar({ id, supplierName, production, waiting, 
       title: hold ? '일부만 먼저 승인' : '입고 요청 보내기',
       subtitle: `입고 요청 #${id}`,
       details: [
-        { label: '승인', value: `${chosen.length}개 품목 · ${won(chosen.reduce((sum, i) => sum + (i.subTotal || 0), 0))}`, strong: true },
+        { label: '승인', value: `${chosen.length}개 품목 · ${amount}`, strong: true },
         ...(rest > 0 ? [{ label: hold ? '나중에 정하기' : '빼기', value: `${rest}개 품목` }] : []),
       ],
       notes: [hold ? `남은 품목을 정할 때까지 ${who}에 요청이 나가지 않습니다.` : `${who}의 답을 기다리는 [보낸 요청]으로 넘어갑니다.`],
@@ -57,7 +57,7 @@ export default function DraftReviewBar({ id, supplierName, production, waiting, 
   return (
     <div className="space-y-2">
       <p className="text-sm text-slate-600">
-        {chosen.length === 0 ? '왼쪽에서 요청할 품목을 골라 주세요.' : <>고른 품목 <b className="text-slate-900">{chosen.length}개</b> · {won(chosen.reduce((sum, i) => sum + (i.subTotal || 0), 0))}</>}
+        {chosen.length === 0 ? '왼쪽에서 요청할 품목을 골라 주세요.' : <>고른 품목 <b className="text-slate-900">{chosen.length}개</b> · {amount}</>}
       </p>
       <button type="button" onClick={() => send(false)} disabled={busy || chosen.length === 0}
         className="w-full py-2.5 text-sm font-semibold rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-40">

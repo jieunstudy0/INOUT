@@ -213,6 +213,39 @@ class OrderApprovalPartialStockTest {
     }
 
     @Test
+    @DisplayName("[원가] 한꺼번에 승인하든 품목별로 승인하든 나갈 때의 평균 원가가 남고, 그 뒤 원가가 바뀌어도 그대로다")
+    void approval_keepsCostAtShipment() {
+        tx.executeWithoutResult(s -> {
+            itemRepository.findById(itemA.getItemId()).orElseThrow().correctAverageCost(640L);
+            itemRepository.findById(itemC.getItemId()).orElseThrow().receiveStock(10, 700L);
+        });   // 품목 B는 원가를 적지 않았다
+        Long lineA = tx.execute(s -> orderRequestRepository.findByIdWithDetails(order.getId()).orElseThrow().getOrderDetails().stream()
+                .filter(d -> d.getItem().getItemId().equals(itemA.getItemId())).findFirst().orElseThrow().getOrderDetailId());
+
+        orderAdmService.processOrderItems(order.getId(), new com.jstudy.inout.order.dto.OrderProcessRequest(List.of(
+                new com.jstudy.inout.order.dto.OrderProcessRequest.ItemStatusUpdate(lineA, OrderDetailStatus.APPROVED, null)), key()), admin.getId());
+        assertThat(costAtShipment(itemA)).isEqualTo(640L);
+
+        // 품목별 처리 전으로 되돌려 한꺼번에 승인하는 길도 본다
+        markOrder(OrderStatus.ORDERED, OrderDetailStatus.WAITING);
+        assertThat(orderApprovalTxService.processSingleOrderApproval(order.getId(), admin.getId(), key())).isTrue();
+        tx.executeWithoutResult(s -> itemRepository.findById(itemA.getItemId()).orElseThrow().correctAverageCost(9_999L));
+
+        assertThat(costAtShipment(itemA)).isEqualTo(640L);
+        assertThat(costAtShipment(itemB)).as("모르는 원가는 0원이 아니라 빈 값").isNull();
+        assertThat(costAtShipment(itemC)).isEqualTo(700L);
+    }
+
+    private Long costAtShipment(Item item) {
+        return tx.execute(s -> {
+            OrderDetail line = orderRequestRepository.findByIdWithDetails(order.getId()).orElseThrow().getOrderDetails().stream()
+                    .filter(d -> d.getItem().getItemId().equals(item.getItemId())).findFirst().orElseThrow();
+            assertThat(line.getShippedAt()).isNotNull();
+            return line.getUnitCost();
+        });
+    }
+
+    @Test
     @DisplayName("[일괄 승인] 이미 반려·환불된 발주는 다시 승인되지 않고 배송도 만들지 않는다")
     void bulkApprove_rejectedOrder_staysRejected() {
         markOrder(OrderStatus.REJECTED, OrderDetailStatus.REJECTED);
