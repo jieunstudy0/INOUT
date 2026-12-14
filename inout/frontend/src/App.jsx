@@ -140,6 +140,7 @@ export default function App() {
           <Route path="/emp/inquiries/:inquiryId" element={<InquiryDetailEmpPage />} />
           <Route path="/emp/leaves" element={<VacationEmpPage />} />
           <Route path="/emp/leaves/register" element={<VacationRegisterEmpPage />} />
+          <Route path="/emp/leaves/drafts/:draftId" element={<VacationRegisterEmpPage />} />
           <Route path="/emp/leaves/:id" element={<VacationEmpDetailPage />} />
           <Route path="/emp/profile" element={<ProfileEmpPage />} />
           <Route path="/emp/deposit" element={<DepositEmpPage />} />

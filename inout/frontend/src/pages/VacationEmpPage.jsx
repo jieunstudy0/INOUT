@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { getMyLeaveList } from '../api/vacationEmpApi';
 import Spinner from '../components/common/Spinner';
 import EmptyState from '../components/common/EmptyState';
+import LeaveDraftList from '../components/leave/LeaveDraftList';
 import { useAppBasePath } from '../utils/appPaths';
 
 const PAGE_SIZE = 10;
@@ -102,6 +103,8 @@ export default function VacationEmpPage() {
           연차 신청
         </button>
       </div>
+
+      <LeaveDraftList onSubmitted={() => { if (page === 0) load(0); else setPage(0); }} />
 
       {/* 콘텐츠 */}
       {loading ? (
