@@ -19,8 +19,16 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 
 import com.jstudy.inout.common.config.JpaAuditConfig;
+import com.jstudy.inout.common.auth.entity.Role;
+import com.jstudy.inout.common.auth.entity.Store;
+import com.jstudy.inout.common.auth.entity.UserRole;
+import com.jstudy.inout.common.util.SearchKeyword;
+import com.jstudy.inout.inquiry.entity.InquiryTargetType;
+import java.util.function.BiFunction;
 import com.jstudy.inout.common.auth.entity.User;
 import com.jstudy.inout.inquiry.entity.Inquiry;
+import com.jstudy.inout.inquiry.entity.InquiryComment;
+import com.jstudy.inout.inquiry.entity.InquiryTargetType;
 
 @DataJpaTest
 @ActiveProfiles("jpa-slice")
@@ -29,6 +37,7 @@ import com.jstudy.inout.inquiry.entity.Inquiry;
 class InquiryRepositoryTest {
 
     @Autowired private InquiryRepository inquiryRepository;
+    @Autowired private InquiryCommentRepository commentRepository;
     @Autowired private TestEntityManager em;
 
     private User testUser1;
@@ -62,6 +71,7 @@ class InquiryRepositoryTest {
                     "inquiry_id" BIGINT NOT NULL,
                     "user_id" BIGINT NOT NULL,
                     "parent_id" BIGINT,
+                    "is_answer" BOOLEAN,
                     "created_at" TIMESTAMP,
                     "updated_at" TIMESTAMP
                 )
@@ -95,50 +105,117 @@ class InquiryRepositoryTest {
     }
 
     @Test
-    @DisplayName("읽지 않은 문의글(isRead=false) 개수를 정확히 카운트한다")
-    void countByIsReadFalse() {
-        long unreadCount = inquiryRepository.countByIsReadFalse();
-        assertThat(unreadCount).isEqualTo(2);
+    @DisplayName("AI 초안 만들 문의: 초안이 있거나 이미 답한 것은 빼고 오래된 것부터. 작성자와 역할은 함께 읽어 두어 트랜잭션 밖에서도 쓸 수 있다")
+    void toDraft() {
+        em.persist(Inquiry.builder().title("초안 있음").content("내용").author(testUser1).aiDraftAnswer("초안").build());
+        comment(inquiry2, testUser2, true);
+        Role role = em.persist(Role.builder().roleName("ROLE_OWNER").build());
+        em.persist(UserRole.builder().user(em.find(User.class, testUser1.getId())).role(role).build());
+        em.flush();
+        em.clear();
+
+        assertThat(inquiryRepository.findIdsToDraft(PageRequest.of(0, 10))).containsExactly(inquiry1.getId(), inquiry3.getId());
+
+        Inquiry loaded = inquiryRepository.findToDraft(inquiry1.getId()).orElseThrow();
+        em.clear();   // 연결이 끊긴 뒤에도 읽힌다
+        assertThat(loaded.getAuthor().getName()).isEqualTo("유저1");
+        assertThat(loaded.getAuthor().getUserRoles()).extracting(ur -> ur.getRole().getRoleName()).containsExactly("ROLE_OWNER");
     }
 
     @Test
-    @DisplayName("JOIN FETCH 쿼리: 전체 목록 페이징 조회 시 작성자(Author) 정보도 함께 가져온다")
-    void findAllWithAuthor() {
-        // given
-        Pageable pageable = PageRequest.of(0, 10);
+    @DisplayName("본사의 답변 대기: 열어 보기만 한 문의는 남고 답변이 달려야 빠진다. 질문한 사람이 덧붙인 글은 답변이 아니고, 점주에게 보낸 문의는 세지 않는다")
+    void waiting_untilAnswered() {
+        Inquiry draft = em.persist(Inquiry.builder().title("초안 있음").content("내용").author(testUser1).aiDraftAnswer("초안").build());
+        Inquiry answered = em.persist(Inquiry.builder().title("답한 문의").content("내용").author(testUser1).isRead(true).aiDraftAnswer("초안").build());
+        em.persist(Inquiry.builder().title("점주에게").content("내용").author(testUser1).targetType(InquiryTargetType.OWNER).aiDraftAnswer("초안").build());
+        comment(answered, testUser2, true);
+        comment(inquiry1, testUser1, false);   // 질문한 사람이 덧붙임
+        em.flush();
+        em.clear();
 
-        // when
-        Page<Inquiry> result = inquiryRepository.findAllWithAuthor(pageable);
-
-        // then
-        assertThat(result.getTotalElements()).isEqualTo(3);
-        assertThat(result.getContent().get(0).getAuthor().getName()).isNotNull(); 
+        assertThat(inquiryRepository.countWaitingForHq()).isEqualTo(4);   // 질문1, 질문2(열어 봄), 질문3, 초안 있음
+        assertThat(inquiryRepository.countWaitingForHqWithAiDraft()).isEqualTo(1);
+        assertThat(inquiryRepository.findWaitingForHq(null, null, PageRequest.of(0, 10)).getContent()).extracting(Inquiry::getId)
+                .containsExactly(inquiry1.getId(), inquiry2.getId(), inquiry3.getId(), draft.getId());
+        assertThat(inquiryRepository.findWaitingForHq(null, null, PageRequest.of(0, 1)).getTotalElements()).isEqualTo(4);
+        assertThat(inquiryRepository.findAnsweredIds(List.of(inquiry1.getId(), answered.getId()))).containsExactly(answered.getId());
     }
 
     @Test
-    @DisplayName("JOIN FETCH 쿼리: 특정 작성자(userId)의 목록만 페이징 조회한다")
-    void findAllWithAuthorByUserId() {
-        // given
-        Pageable pageable = PageRequest.of(0, 10);
+    @DisplayName("답변 여부가 비어 있는 예전 댓글: 받은 쪽이 남의 문의에 쓴 것만 답변으로 채우고, 이미 정해진 값은 그대로 둔다")
+    void fillOldAnswers() {
+        Store store = em.persist(Store.builder().name("합정점").address("서울").build());
+        User emp = writer("직원", store, "ROLE_EMPLOYEE");
+        User owner = writer("점주", store, "ROLE_OWNER");
+        User hq = writer("본사", null, "ROLE_ADMIN");
+        Inquiry toHq = em.persist(Inquiry.builder().title("본사에").content("내용").author(owner).build());
+        Inquiry toOwner = em.persist(Inquiry.builder().title("점주에").content("내용").author(emp).targetType(InquiryTargetType.OWNER).build());
+        InquiryComment byHq = comment(toHq, hq, null);
+        InquiryComment byAsker = comment(toHq, owner, null);
+        InquiryComment byOwner = comment(toOwner, owner, null);
+        InquiryComment hqOnOwners = comment(toOwner, hq, null);
+        InquiryComment decided = comment(toHq, hq, false);
+        em.flush();
 
-        // when
-        Page<Inquiry> result = inquiryRepository.findAllWithAuthorByUserId(testUser1.getId(), pageable);
+        assertThat(commentRepository.markOldAnswers()).isEqualTo(2);
+        assertThat(commentRepository.markRestAsNotAnswer()).isEqualTo(2);
+        em.clear();
 
-        // then
-        assertThat(result.getTotalElements()).isEqualTo(2); // testUser1이 쓴 글은 2개
-        assertThat(result.getContent()).extracting(Inquiry::getTitle)
-                .containsExactlyInAnyOrder("질문1", "질문2");
+        assertThat(List.of(byHq, byAsker, byOwner, hqOnOwners, decided))
+                .extracting(c -> em.find(InquiryComment.class, c.getId()).getAnswer())
+                .containsExactly(true, false, true, false, false);
+    }
+
+    private InquiryComment comment(Inquiry inquiry, User author, Boolean answer) {
+        return em.persist(InquiryComment.builder().inquiry(inquiry).author(author).content("댓글").answer(answer).build());
     }
 
     @Test
-    @DisplayName("JOIN FETCH 쿼리: 문의글 단건 조회 시 작성자와 댓글 리스트를 함께 가져온다")
-    void findByIdWithAuthorAndComments() {
-        // when
-        var foundInquiry = inquiryRepository.findByIdWithAuthorAndComments(inquiry1.getId());
+    @DisplayName("문의 검색: 번호·제목·작성자·매장으로 찾고 전체 건수도 같다. 검색해도 볼 수 있는 범위(본인·우리 매장·작성자 역할)는 넓어지지 않는다")
+    void search_keepsScope() {
+        Store hapjeong = em.persist(Store.builder().name("합정점").address("서울").build());
+        Store yeonnam = em.persist(Store.builder().name("연남점").address("서울").build());
+        User kim = writer("김하늘", hapjeong, "ROLE_EMPLOYEE");
+        User lee = writer("이바다", yeonnam, "ROLE_EMPLOYEE");
+        User boss = writer("박점주", hapjeong, "ROLE_OWNER");
+        Long oven = ask(kim, "오븐 고장");
+        Long cup = ask(kim, "컵 100% 환불");
+        Long oven2 = ask(lee, "오븐 청소");
+        Long ownerOven = ask(boss, "오븐 교체");
+        em.flush();
+        em.clear();
 
-        // then
-        assertThat(foundInquiry).isPresent();
-        assertThat(foundInquiry.get().getAuthor().getEmail()).isEqualTo("user1@test.com");
-        assertThat(foundInquiry.get().getComments()).isNotNull();
+        // 직원: 내가 쓴 것만
+        assertFound((k, p) -> inquiryRepository.findByAuthorIdAndTargetType(kim.getId(), InquiryTargetType.ADMIN, k.id(), k.pattern(), p), "오븐", oven);
+        assertFound((k, p) -> inquiryRepository.findByAuthorIdAndTargetType(kim.getId(), InquiryTargetType.ADMIN, k.id(), k.pattern(), p), null, oven, cup);
+        assertFound((k, p) -> inquiryRepository.findByAuthorIdAndTargetType(kim.getId(), InquiryTargetType.ADMIN, k.id(), k.pattern(), p), "#" + oven2);
+        // 점주: 우리 매장 것만
+        assertFound((k, p) -> inquiryRepository.findByTargetTypeAndStoreId(InquiryTargetType.ADMIN, hapjeong.getId(), k.id(), k.pattern(), p), "오븐", oven, ownerOven);
+        assertFound((k, p) -> inquiryRepository.findByTargetTypeAndStoreId(InquiryTargetType.ADMIN, hapjeong.getId(), k.id(), k.pattern(), p), "하늘", oven, cup);
+        // 본사: 고른 역할이 쓴 것만
+        assertFound((k, p) -> inquiryRepository.findAdminInquiriesByWriterRole("ROLE_EMPLOYEE", k.id(), k.pattern(), p), "오븐", oven, oven2);
+        assertFound((k, p) -> inquiryRepository.findAdminInquiriesByWriterRole("ROLE_EMPLOYEE", k.id(), k.pattern(), p), "합정", oven, cup);
+        assertFound((k, p) -> inquiryRepository.findAdminInquiriesByWriterRole("ROLE_EMPLOYEE", k.id(), k.pattern(), p), "100%", cup);
+        assertFound((k, p) -> inquiryRepository.findAdminInquiriesByWriterRole("ROLE_OWNER", k.id(), k.pattern(), p), "#" + ownerOven, ownerOven);
+    }
+
+    private void assertFound(BiFunction<SearchKeyword, Pageable, Page<Inquiry>> query, String keyword, Long... ids) {
+        SearchKeyword k = SearchKeyword.of(keyword);
+        assertThat(query.apply(k, PageRequest.of(0, 10)).getContent()).extracting(Inquiry::getId).containsExactlyInAnyOrder(ids);
+        assertThat(query.apply(k, PageRequest.of(0, 1)).getTotalElements()).isEqualTo(ids.length);
+    }
+
+    private User writer(String name, Store store, String roleName) {
+        User u = em.persist(User.builder().email(name + "@test.com").password("p").name(name).phone("010")
+                .birthday(LocalDate.of(1990, 1, 1)).store(store).build());
+        Role role = em.getEntityManager().createQuery("SELECT r FROM Role r WHERE r.roleName = :n", Role.class)
+                .setParameter("n", roleName).getResultStream().findFirst()
+                .orElseGet(() -> em.persist(Role.builder().roleName(roleName).build()));
+        em.persist(UserRole.builder().user(u).role(role).build());
+        return u;
+    }
+
+    private Long ask(User author, String title) {
+        return inquiryRepository.save(Inquiry.builder().title(title).content("내용").author(author).build()).getId();
     }
 }

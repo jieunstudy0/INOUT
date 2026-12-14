@@ -1,9 +1,10 @@
 import { useState, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { createInquiry } from '../api/inquiryApi';
 import { Toast } from '../utils/toast';
 import Spinner from '../components/common/Spinner';
 import { getPrimaryRole } from '../utils/roleUtils';
+import BackButton from '../components/common/BackButton';
 
 function getCurrentRole() {
   try {
@@ -19,14 +20,20 @@ function getCurrentRole() {
   return 'EMPLOYEE';
 }
 
+/** AI 어시스턴트가 채운 값(state.prefill)이 있으면 그 값으로 시작한다. 이 화면에서 다시 채워 달라고 해도 새 값으로 바뀌게 key를 준다 */
 export default function InquiryCreatePage() {
+  const { key, state } = useLocation();
+  return <InquiryForm key={state?.prefill ? key : 'empty'} prefill={state?.prefill} />;
+}
+
+function InquiryForm({ prefill }) {
   const navigate = useNavigate();
   const role = getCurrentRole();
   const isOwner = role === 'OWNER';
 
-  const [title, setTitle] = useState('');
-  const [content, setContent] = useState('');
-  const [targetType, setTargetType] = useState('ADMIN');
+  const [title, setTitle] = useState(prefill?.title || '');
+  const [content, setContent] = useState(prefill?.content || '');
+  const [targetType, setTargetType] = useState(prefill?.targetType || 'ADMIN');
   const [file, setFile] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const fileInputRef = useRef(null);
@@ -70,18 +77,11 @@ export default function InquiryCreatePage() {
     <div className="max-w-4xl mx-auto space-y-6">
       {/* 헤더 */}
       <div>
-        <button
-          onClick={() => navigate(-1)}
-          className="flex items-center gap-1 text-sm font-medium text-slate-500 hover:text-slate-800 transition-colors mb-3"
-        >
-          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" strokeWidth="2" stroke="currentColor">
-            <path strokeLinecap="round" strokeLinejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18" />
-          </svg>
-          뒤로 가기
-        </button>
+        <BackButton to={backPath} history className="mb-3" />
         <h2 className="text-2xl font-bold text-slate-800">1:1 문의 작성</h2>
         <p className="text-sm text-slate-500 mt-1">문의 내용을 상세히 적어주세요. 필요시 파일을 첨부할 수 있습니다.</p>
       </div>
+
 
       {/* AI 안내 배너 (본사 문의인 경우에만) */}
       {targetType === 'ADMIN' && (
@@ -120,7 +120,7 @@ export default function InquiryCreatePage() {
                   className="accent-indigo-600"
                 />
                 <div>
-                  <p className="text-sm font-bold text-slate-800">🏢 본사 (HQ)</p>
+                  <p className="text-sm font-bold text-slate-800">본사 (HQ)</p>
                   <p className="text-xs text-slate-500 mt-0.5">발주, 시스템, 정책 등 본사 관련 문의</p>
                 </div>
               </label>
@@ -141,7 +141,7 @@ export default function InquiryCreatePage() {
                     className="accent-amber-600"
                   />
                   <div>
-                    <p className="text-sm font-bold text-slate-800">🏪 점주</p>
+                    <p className="text-sm font-bold text-slate-800">점주</p>
                     <p className="text-xs text-slate-500 mt-0.5">근무, 재고, 매장 내부 관련 문의</p>
                   </div>
                 </label>

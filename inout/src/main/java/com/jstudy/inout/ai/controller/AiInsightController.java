@@ -125,7 +125,7 @@ public class AiInsightController {
     public ResponseEntity<?> triggerCsClassificationForOne(@PathVariable("inquiryId") Long inquiryId,
             @AuthenticationPrincipal CustomUserDetails principal) {
         log.info("[AI CS 자동화] 단건 트리거 요청 수신 — inquiryId={}", inquiryId);
-        aiCsService.processSingleInquiry(inquiryId);
+        aiCsService.processSingleInquiry(inquiryId, principal.getUser().getId(), true, null);
         return ResponseResult.successWithData(Map.of(
                 "inquiryId", inquiryId,
                 "message", "해당 문의에 대한 AI 분류 및 답변 초안 생성이 완료되었습니다."));

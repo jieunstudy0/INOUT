@@ -55,6 +55,7 @@ public class Inquiry extends BaseTimeEntity {
     @Builder.Default
     private InquiryTargetType targetType = InquiryTargetType.ADMIN;
 
+    /** 본사가 열어 봤는지. 답변했는지와는 다르다 (답변은 InquiryComment.answer) */
     @Column(nullable = false)
     @Builder.Default
     private boolean isRead = false;
@@ -74,6 +75,18 @@ public class Inquiry extends BaseTimeEntity {
     @OneToMany(mappedBy = "inquiry", cascade = CascadeType.ALL, orphanRemoval = true)
     @Builder.Default
     private List<InquiryComment> comments = new ArrayList<>();
+
+    /**
+     * 이 문의에 답할 사람인지: 본사 문의는 본사, 점주 문의는 작성자와 같은 매장의 점주. 자기가 쓴 문의는 아니다.
+     * @param ownerStoreId 점주일 때만 그 매장 번호, 점주가 아니면 null
+     */
+    public boolean isReceivedBy(Long userId, boolean hq, Long ownerStoreId) {
+        if (author.getId().equals(userId)) {
+            return false;
+        }
+        return targetType == InquiryTargetType.ADMIN ? hq
+                : ownerStoreId != null && author.getStore() != null && ownerStoreId.equals(author.getStore().getId());
+    }
 
     public void markAsRead() {
         this.isRead = true;

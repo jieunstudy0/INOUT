@@ -53,6 +53,14 @@ public class InquiryComment extends BaseTimeEntity {
     @JoinColumn(name = "parent_id")
     private InquiryComment parent;
 
+    /**
+     * 문의를 받은 쪽(본사 문의는 본사, 점주 문의는 그 매장 점주)이 쓴 답변인지. 질문한 사람이 덧붙인 글은 답변이 아니다.
+     * 쓸 때 정해 둔다: 나중에 권한이 바뀌거나 퇴사해도 이미 답한 문의가 '답변 대기'로 돌아가지 않는다.
+     * 이 값이 생기기 전 댓글은 서버가 시작할 때 InquiryAnswerBackfillRunner가 채운다
+     */
+    @Column(name = "is_answer")
+    private Boolean answer;
+
     @OneToMany(mappedBy = "parent", cascade = CascadeType.ALL, orphanRemoval = true)
     @Builder.Default
     private List<InquiryComment> children = new ArrayList<>();

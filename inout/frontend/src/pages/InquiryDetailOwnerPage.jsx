@@ -1,10 +1,13 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { getInquiryDetail, deleteInquiry, createComment, deleteComment, updateComment, downloadInquiryFile } from '../api/inquiryApi';
+import { getInquiryDetail, createOwnerAiDraft, deleteInquiry, createComment, deleteComment, updateComment, downloadInquiryFile } from '../api/inquiryApi';
 import { Toast } from '../utils/toast';
+import { warnIfDraftBlank } from '../utils/aiDraft';
+import { AiDraftButton, AiDraftPanel } from '../components/inquiry/AiDraft';
 import Spinner from '../components/common/Spinner';
 import PersonName from '../components/common/PersonName';
 import { confirmDialog } from '../utils/dialog';
+import AutoGrowTextarea from '../components/common/AutoGrowTextarea';
 
 function parseToken() {
   try {
@@ -22,12 +25,12 @@ function parseToken() {
 function TargetTypeBadge({ targetType }) {
   if (targetType === 'ADMIN') return (
     <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-100 text-indigo-700">
-      🏢 본사 문의
+      본사 문의
     </span>
   );
   if (targetType === 'OWNER') return (
     <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-700">
-      🏪 점주 문의
+      점주 문의
     </span>
   );
   return null;
@@ -107,6 +110,7 @@ export default function InquiryDetailOwnerPage() {
   const handleCommentSubmit = async (e) => {
     e.preventDefault();
     if (!commentContent.trim()) return;
+    if (warnIfDraftBlank(commentContent)) return;
     try {
       await createComment(inquiryId, { content: commentContent.trim(), parentId: replyTo ? replyTo.id : null });
       setCommentContent('');
@@ -158,7 +162,10 @@ export default function InquiryDetailOwnerPage() {
           <h2 className="text-2xl font-bold text-slate-800">문의 상세</h2>
           <p className="text-sm text-slate-500 mt-1">문의 내용과 답변을 확인합니다.</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap justify-end gap-2">
+          {detail.canAnswer && !detail.aiDraftAnswer && (
+            <AiDraftButton create={() => createOwnerAiDraft(inquiryId)} onDone={loadDetail} />
+          )}
           <button onClick={() => navigate('/owner/inquiries')} className="px-4 py-2 bg-white border border-slate-300 text-slate-600 text-sm font-bold rounded-xl hover:bg-slate-50">
             목록으로
           </button>
@@ -202,6 +209,9 @@ export default function InquiryDetailOwnerPage() {
           </div>
         )}
 
+        {/* 매장 직원이 점주에게 보낸 문의에만 온다. 본사로 보낸 문의의 초안은 본사만 본다 */}
+        <AiDraftPanel draft={detail.aiDraftAnswer} onApply={(draft) => { setCommentContent(draft); setReplyTo(null); }} />
+
         <div className="px-8 py-6 bg-slate-50/80 border-t border-slate-100">
           <h4 className="text-sm font-bold text-slate-800 mb-4 flex items-center gap-2">
             <span>답변 및 댓글</span>
@@ -237,7 +247,7 @@ export default function InquiryDetailOwnerPage() {
                       </div>
                       {editingCommentId === comment.id ? (
                         <div className="mt-3">
-                          <textarea value={editContent} onChange={(e) => setEditContent(e.target.value)} className="w-full px-4 py-3 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-slate-500" rows="2" />
+                          <AutoGrowTextarea minRows={2} value={editContent} onChange={(e) => setEditContent(e.target.value)} className="w-full px-4 py-3 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-slate-500" />
                           <div className="flex justify-end gap-2 mt-2">
                             <button onClick={handleEditCancel} className="px-3 py-1.5 text-xs font-bold text-slate-500 hover:bg-slate-100 rounded-lg">취소</button>
                             <button onClick={() => handleEditSubmit(comment.id)} className="px-3 py-1.5 text-xs font-bold bg-slate-800 text-white hover:bg-slate-900 rounded-lg">저장</button>
@@ -269,7 +279,7 @@ export default function InquiryDetailOwnerPage() {
                             </div>
                             {editingCommentId === reply.id ? (
                               <div className="mt-3">
-                                <textarea value={editContent} onChange={(e) => setEditContent(e.target.value)} className="w-full px-4 py-3 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-slate-500" rows="2" />
+                                <AutoGrowTextarea minRows={2} value={editContent} onChange={(e) => setEditContent(e.target.value)} className="w-full px-4 py-3 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-slate-500" />
                                 <div className="flex justify-end gap-2 mt-2">
                                   <button onClick={handleEditCancel} className="px-3 py-1.5 text-xs font-bold text-slate-500 hover:bg-slate-100 rounded-lg">취소</button>
                                   <button onClick={() => handleEditSubmit(reply.id)} className="px-3 py-1.5 text-xs font-bold bg-slate-800 text-white hover:bg-slate-900 rounded-lg">저장</button>
@@ -295,9 +305,8 @@ export default function InquiryDetailOwnerPage() {
                 <button onClick={() => setReplyTo(null)} className="text-xs font-bold text-slate-400 hover:text-slate-600">✕ 취소</button>
               </div>
             )}
-            <form onSubmit={handleCommentSubmit} className="flex gap-2">
-              <input
-                type="text"
+            <form onSubmit={handleCommentSubmit} className="flex items-end gap-2">
+              <AutoGrowTextarea submitOnCtrlEnter
                 value={commentContent}
                 onChange={(e) => setCommentContent(e.target.value)}
                 placeholder={replyTo ? '답글 내용을 입력하세요...' : '답변이나 추가 문의사항을 남겨주세요...'}

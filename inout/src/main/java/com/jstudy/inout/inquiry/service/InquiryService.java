@@ -7,11 +7,14 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 import com.jstudy.inout.common.auth.entity.User;
 import com.jstudy.inout.common.auth.repository.UserRepository;
 import com.jstudy.inout.common.exception.ErrorCode;
 import com.jstudy.inout.common.exception.InoutException;
+import com.jstudy.inout.common.util.SearchKeyword;
 import com.jstudy.inout.inquiry.dto.*;
 import com.jstudy.inout.inquiry.entity.Inquiry;
 import com.jstudy.inout.inquiry.entity.InquiryTargetType;
@@ -24,6 +27,7 @@ import java.net.MalformedURLException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.Set;
 import java.util.UUID;
 
 
@@ -94,44 +98,46 @@ public class InquiryService {
         return inquiryRepository.save(inquiry).getId();
     }
 
-    public Page<InquiryListResponse> getInquiryList(Long userId, boolean isAdmin, Pageable pageable) {
-        Page<Inquiry> inquiries;
-        if (isAdmin) {
-            inquiries = inquiryRepository.findAllWithAuthor(pageable);
-        } else {
-            inquiries = inquiryRepository.findAllWithAuthorByUserId(userId, pageable);
-        }
-        return inquiries.map(InquiryListResponse::from);
-    }
-
     // EMP: 본사/점주 대상별 조회
-    public Page<InquiryListResponse> getEmpInquiriesByTarget(Long userId, InquiryTargetType targetType, Pageable pageable) {
-        return inquiryRepository.findByAuthorIdAndTargetType(userId, targetType, pageable)
-                .map(InquiryListResponse::from);
+    public Page<InquiryListResponse> getEmpInquiriesByTarget(Long userId, InquiryTargetType targetType, String keyword, Pageable pageable) {
+        SearchKeyword search = SearchKeyword.of(keyword);
+        return toList(inquiryRepository.findByAuthorIdAndTargetType(userId, targetType, search.id(), search.pattern(), pageable));
     }
 
     // OWNER: 매장 직원이 점주에게 보낸 문의 (targetType = OWNER)
-    public Page<InquiryListResponse> getOwnerInquiriesFromStaff(Long storeId, Pageable pageable) {
-        return inquiryRepository.findByTargetTypeAndStoreId(InquiryTargetType.OWNER, storeId, pageable)
-                .map(InquiryListResponse::from);
+    public Page<InquiryListResponse> getOwnerInquiriesFromStaff(Long storeId, String keyword, Pageable pageable) {
+        SearchKeyword search = SearchKeyword.of(keyword);
+        return toList(inquiryRepository.findByTargetTypeAndStoreId(InquiryTargetType.OWNER, storeId, search.id(), search.pattern(), pageable));
     }
 
     // OWNER: 매장(점주+직원)이 본사로 보낸 문의 (targetType = ADMIN)
-    public Page<InquiryListResponse> getOwnerInquiriesToAdmin(Long storeId, Pageable pageable) {
-        return inquiryRepository.findByTargetTypeAndStoreId(InquiryTargetType.ADMIN, storeId, pageable)
-                .map(InquiryListResponse::from);
+    public Page<InquiryListResponse> getOwnerInquiriesToAdmin(Long storeId, String keyword, Pageable pageable) {
+        SearchKeyword search = SearchKeyword.of(keyword);
+        return toList(inquiryRepository.findByTargetTypeAndStoreId(InquiryTargetType.ADMIN, storeId, search.id(), search.pattern(), pageable));
+    }
+
+    // ADMIN: 본사가 아직 답변하지 않은 문의 (점주·직원)
+    public Page<InquiryListResponse> getWaitingInquiries(String keyword, Pageable pageable) {
+        SearchKeyword search = SearchKeyword.of(keyword);
+        return toList(inquiryRepository.findWaitingForHq(search.id(), search.pattern(), pageable));
     }
 
     // ADMIN: 점주가 본사로 보낸 문의
-    public Page<InquiryListResponse> getAdminInquiriesFromOwners(Pageable pageable) {
-        return inquiryRepository.findAdminInquiriesByWriterRole("ROLE_OWNER", pageable)
-                .map(InquiryListResponse::from);
+    public Page<InquiryListResponse> getAdminInquiriesFromOwners(String keyword, Pageable pageable) {
+        SearchKeyword search = SearchKeyword.of(keyword);
+        return toList(inquiryRepository.findAdminInquiriesByWriterRole("ROLE_OWNER", search.id(), search.pattern(), pageable));
     }
 
     // ADMIN: 직원이 본사로 보낸 문의
-    public Page<InquiryListResponse> getAdminInquiriesFromEmployees(Pageable pageable) {
-        return inquiryRepository.findAdminInquiriesByWriterRole("ROLE_EMPLOYEE", pageable)
-                .map(InquiryListResponse::from);
+    public Page<InquiryListResponse> getAdminInquiriesFromEmployees(String keyword, Pageable pageable) {
+        SearchKeyword search = SearchKeyword.of(keyword);
+        return toList(inquiryRepository.findAdminInquiriesByWriterRole("ROLE_EMPLOYEE", search.id(), search.pattern(), pageable));
+    }
+
+    private Page<InquiryListResponse> toList(Page<Inquiry> inquiries) {
+        Set<Long> answered = inquiries.isEmpty() ? Set.of()
+                : inquiryRepository.findAnsweredIds(inquiries.map(Inquiry::getId).getContent());
+        return inquiries.map(i -> InquiryListResponse.from(i, answered.contains(i.getId())));
     }
 
     @Transactional
@@ -141,6 +147,17 @@ public class InquiryService {
 
     @Transactional
     public InquiryDetailResponse getInquiryDetail(Long inquiryId, Long userId, boolean isAdmin, Long ownerStoreId) {
+        Inquiry inquiry = findReadable(inquiryId, userId, isAdmin, ownerStoreId, "조회 권한이 없습니다.");
+
+        if (isAdmin && !inquiry.isRead()) {
+            inquiry.markAsRead();
+        }
+
+        return InquiryDetailResponse.from(inquiry, inquiry.isReceivedBy(userId, isAdmin, ownerStoreId));
+    }
+
+    /** 문의를 볼 수 있는 사람: 작성자, 작성자와 같은 매장의 점주, 본사. 글과 첨부파일에 같은 규칙을 쓴다 */
+    private Inquiry findReadable(Long inquiryId, Long userId, boolean isAdmin, Long ownerStoreId, String deniedMessage) {
         Inquiry inquiry = inquiryRepository.findById(inquiryId)
                 .orElseThrow(() -> new InoutException(ErrorCode.INQUIRY_NOT_FOUND));
 
@@ -150,14 +167,9 @@ public class InquiryService {
                 && ownerStoreId.equals(inquiry.getAuthor().getStore().getId());
 
         if (!isAdmin && !isAuthor && !isOwnerOfStore) {
-            throw new InoutException(ErrorCode.FORBIDDEN, "조회 권한이 없습니다.");
+            throw new InoutException(ErrorCode.FORBIDDEN, deniedMessage);
         }
-
-        if (isAdmin && !inquiry.isRead()) {
-            inquiry.markAsRead();
-        }
-
-        return InquiryDetailResponse.from(inquiry);
+        return inquiry;
     }
 
     @Transactional
@@ -170,19 +182,33 @@ public class InquiryService {
         }
 
         inquiryRepository.delete(inquiry);
+        deleteFileAfterCommit(inquiry.getSavedFilePath());
+    }
+
+    /** 파일은 되돌릴 수 없으므로 글 삭제가 확정된 뒤에 지운다. 파일을 못 지워도 글은 이미 지워졌으니 기록만 남긴다 */
+    private void deleteFileAfterCommit(String savedFilePath) {
+        if (savedFilePath == null || savedFilePath.isBlank()) {
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                try {
+                    Files.deleteIfExists(resolveStoredFilePath(savedFilePath));
+                } catch (IOException | RuntimeException e) {
+                    log.warn("문의 첨부파일 삭제 실패. path={}", savedFilePath, e);
+                }
+            }
+        });
     }
 
     /**
      * 문의 첨부파일 다운로드용 리소스 조회.
-     * 작성자 본인 또는 관리자만 접근할 수 있습니다.
+     * 문의 글을 볼 수 있는 사람은 첨부파일도 받을 수 있습니다.
+     * @param ownerStoreId 점주일 때만 그 매장 번호, 점주가 아니면 null
      */
-    public InquiryFileResource getInquiryFileResource(Long inquiryId, Long userId, boolean isAdmin) {
-        Inquiry inquiry = inquiryRepository.findById(inquiryId)
-                .orElseThrow(() -> new InoutException(ErrorCode.INQUIRY_NOT_FOUND));
-
-        if (!isAdmin && !inquiry.getAuthor().getId().equals(userId)) {
-            throw new InoutException(ErrorCode.FORBIDDEN, "다운로드 권한이 없습니다.");
-        }
+    public InquiryFileResource getInquiryFileResource(Long inquiryId, Long userId, boolean isAdmin, Long ownerStoreId) {
+        Inquiry inquiry = findReadable(inquiryId, userId, isAdmin, ownerStoreId, "다운로드 권한이 없습니다.");
 
         String savedFilePath = inquiry.getSavedFilePath();
         String originalFileName = inquiry.getOriginalFileName();

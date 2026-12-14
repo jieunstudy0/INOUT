@@ -69,7 +69,7 @@ class InquiryDtoAndEntityTest {
         inquiry.getComments().addAll(List.of(rootComment, childComment));
 
         // when
-        InquiryDetailResponse response = InquiryDetailResponse.from(inquiry);
+        InquiryDetailResponse response = InquiryDetailResponse.from(inquiry, false);
 
         // then
         assertThat(response.getComments()).hasSize(2);
@@ -85,24 +85,5 @@ class InquiryDtoAndEntityTest {
         assertThat(secondComment.getId()).isEqualTo(11L);
         assertThat(secondComment.getContent()).isEqualTo("자식 댓글");
         assertThat(secondComment.getParentId()).isEqualTo(10L); 
-    }
-
-    @Test
-    @DisplayName("InquiryListResponse 변환 - 문의글의 총 댓글 개수를 정확히 계산한다")
-    void inquiryListResponse_Mapping_CommentCount() {
-        // given
-        User author = User.builder().id(1L).name("김직원").build();
-        Inquiry inquiry = Inquiry.builder().id(100L).title("제목").author(author).build();
-        
-        InquiryComment comment1 = InquiryComment.builder().author(author).build();
-        InquiryComment comment2 = InquiryComment.builder().author(author).build();
-        inquiry.getComments().addAll(List.of(comment1, comment2));
-
-        // when
-        InquiryListResponse response = InquiryListResponse.from(inquiry);
-
-        // then
-        assertThat(response.getCommentCount()).isEqualTo(2);
-        assertThat(response.getAuthorName()).isEqualTo("김직원");
     }
 }

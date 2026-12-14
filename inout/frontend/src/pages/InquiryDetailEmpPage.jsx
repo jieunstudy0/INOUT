@@ -5,6 +5,7 @@ import { Toast } from '../utils/toast';
 import Spinner from '../components/common/Spinner';
 import PersonName from '../components/common/PersonName';
 import { confirmDialog } from '../utils/dialog';
+import AutoGrowTextarea from '../components/common/AutoGrowTextarea';
 
 function parseToken() {
   try {
@@ -261,11 +262,10 @@ export default function InquiryDetailEmpPage() {
 
                       {editingCommentId === comment.id ? (
                         <div className="mt-3">
-                          <textarea
+                          <AutoGrowTextarea minRows={2}
                             value={editContent}
                             onChange={(e) => setEditContent(e.target.value)}
                             className="w-full px-4 py-3 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-slate-500"
-                            rows="2"
                           />
                           <div className="flex justify-end gap-2 mt-2">
                             <button onClick={handleEditCancel} className="px-3 py-1.5 text-xs font-bold text-slate-500 hover:bg-slate-100 rounded-lg">취소</button>
@@ -307,11 +307,10 @@ export default function InquiryDetailEmpPage() {
 
                               {editingCommentId === reply.id ? (
                                 <div className="mt-3">
-                                  <textarea
+                                  <AutoGrowTextarea minRows={2}
                                     value={editContent}
                                     onChange={(e) => setEditContent(e.target.value)}
                                     className="w-full px-4 py-3 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-slate-500"
-                                    rows="2"
                                   />
                                   <div className="flex justify-end gap-2 mt-2">
                                     <button onClick={handleEditCancel} className="px-3 py-1.5 text-xs font-bold text-slate-500 hover:bg-slate-100 rounded-lg">취소</button>
@@ -343,9 +342,8 @@ export default function InquiryDetailEmpPage() {
               </div>
             )}
 
-            <form onSubmit={handleCommentSubmit} className="flex gap-2">
-              <input
-                type="text"
+            <form onSubmit={handleCommentSubmit} className="flex items-end gap-2">
+              <AutoGrowTextarea submitOnCtrlEnter
                 value={commentContent}
                 onChange={(e) => setCommentContent(e.target.value)}
                 placeholder={replyTo ? '답글 내용을 입력하세요...' : '답변이나 추가 문의사항을 남겨주세요...'}

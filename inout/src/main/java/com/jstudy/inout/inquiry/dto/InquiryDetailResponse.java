@@ -17,9 +17,12 @@ public class InquiryDetailResponse {
     private String content;
     private String authorName;
     private Long authorId;
-    private boolean isRead;
+    /** 문의를 받은 쪽이 답변했는지 */
+    private boolean answered;
     private String originalFileName;
     private String savedFilePath;
+    /** 보는 사람이 이 문의에 답할 사람인지. AI 분류와 초안은 이 사람에게만 보낸다 (질문한 사람이 답변 전에 초안을 보지 않게) */
+    private boolean canAnswer;
     private String aiCategory;
     private String aiDraftAnswer;
     private String targetType;
@@ -28,7 +31,7 @@ public class InquiryDetailResponse {
     private LocalDateTime updatedAt;
     private List<CommentResponse> comments;
 
-    public static InquiryDetailResponse from(Inquiry inquiry) {
+    public static InquiryDetailResponse from(Inquiry inquiry, boolean canAnswer) {
         List<CommentResponse> commentResponses = inquiry.getComments().stream()
                 .map(CommentResponse::from)
                 .collect(Collectors.toList());
@@ -39,11 +42,12 @@ public class InquiryDetailResponse {
                 .content(inquiry.getContent())
                 .authorName(UserDisplayNames.displayName(inquiry.getAuthor()))
                 .authorId(inquiry.getAuthor() != null ? inquiry.getAuthor().getId() : null)
-                .isRead(inquiry.isRead())
+                .answered(inquiry.getComments().stream().anyMatch(c -> Boolean.TRUE.equals(c.getAnswer())))
                 .originalFileName(inquiry.getOriginalFileName())
                 .savedFilePath(inquiry.getSavedFilePath())
-                .aiCategory(inquiry.getAiCategory())
-                .aiDraftAnswer(inquiry.getAiDraftAnswer())
+                .canAnswer(canAnswer)
+                .aiCategory(canAnswer ? inquiry.getAiCategory() : null)
+                .aiDraftAnswer(canAnswer ? inquiry.getAiDraftAnswer() : null)
                 .targetType(inquiry.getTargetType() != null ? inquiry.getTargetType().name() : "ADMIN")
                 .writerRole(resolveWriterRole(inquiry))
                 .createdAt(inquiry.getCreatedAt())
