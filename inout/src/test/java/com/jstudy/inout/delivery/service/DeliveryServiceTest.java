@@ -1,5 +1,9 @@
 package com.jstudy.inout.delivery.service;
 
+import com.jstudy.inout.stock.entity.ItemCategory;
+import com.jstudy.inout.stock.entity.Item;
+import com.jstudy.inout.order.entity.OrderDetailStatus;
+import com.jstudy.inout.order.entity.OrderDetail;
 import com.jstudy.inout.notification.service.Notifier;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -113,6 +117,29 @@ class DeliveryServiceTest {
         deliveryService.createDeliveryIfAbsentForCompletedOrder(managed);
 
         assertThat(deliveryRepository.findAll()).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("일부 품목만 승인한 발주: 남은 품목까지 모두 정해지면 배송을 만들고, 대기 품목이 있거나 승인한 것이 없으면 만들지 않는다")
+    void createDelivery_partialOrder() {
+        assertThat(deliveryMadeFor(OrderDetailStatus.APPROVED, OrderDetailStatus.REJECTED)).isTrue();
+        assertThat(deliveryMadeFor(OrderDetailStatus.APPROVED, OrderDetailStatus.DELAYED)).isFalse();
+        assertThat(deliveryMadeFor(OrderDetailStatus.APPROVED, OrderDetailStatus.WAITING)).isFalse();
+        assertThat(deliveryMadeFor(OrderDetailStatus.REJECTED, OrderDetailStatus.REJECTED)).isFalse();
+    }
+
+    private boolean deliveryMadeFor(OrderDetailStatus... statuses) {
+        ItemCategory category = em.persist(ItemCategory.builder().categoryName("부분승인" + java.util.Arrays.toString(statuses)).build());
+        Item item = em.persist(Item.builder().name("원두" + java.util.Arrays.toString(statuses)).unitPrice(1000L).currentStock(10).minStockLevel(0).deleted(false).category(category).build());
+        OrderRequest order = em.persist(OrderRequest.builder().requestUser(em.find(User.class, requester.getId())).status(OrderStatus.PARTIAL)
+                .totalPrice(1000L).requestDate(LocalDateTime.now()).receiverName("받는이").receiverPhone("010-0000-0000").destinationAddress("서울").build());
+        for (OrderDetailStatus status : statuses) {
+            em.persist(OrderDetail.builder().orderRequest(order).item(item).requestQuantity(1).itemPriceSnapshot(1000L).status(status).build());
+        }
+        em.flush();
+        em.clear();
+        deliveryService.createDeliveryIfAbsentForCompletedOrder(orderRequestRepository.findById(order.getId()).orElseThrow());
+        return deliveryRepository.findByOrderRequest_Id(order.getId()).isPresent();
     }
 
     @Test

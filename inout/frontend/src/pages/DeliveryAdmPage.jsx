@@ -1,15 +1,14 @@
 import { useState, useEffect, useCallback } from 'react';
-import {
-  getDeliveryList,
-  startShipping,
-  completeDelivery,
-  generateWaybill,
-} from '../api/deliveryApi';
-import { Toast } from '../utils/toast';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { getDeliveryList } from '../api/deliveryApi';
 import Spinner from '../components/common/Spinner';
 import EmptyState from '../components/common/EmptyState';
-import DeliveryTrackingModal from '../components/delivery/DeliveryTrackingModal';
-import { confirmDialog } from '../utils/dialog';
+import Pagination from '../components/common/Pagination';
+import DeliveryStatusBadge from '../components/delivery/DeliveryStatusBadge';
+import DueDateText from '../components/order/DueDateText';
+import { CompleteDeliveryButton, WaybillForm } from '../components/delivery/ShippingActions';
+import { DELIVERY_STATUS } from '../utils/deliveryStatus';
+import { formatDateTime } from '../utils/stockCount';
 
 const PAGE_SIZE = 10;
 
@@ -20,175 +19,41 @@ const TABS = [
   { key: 'COMPLETED', label: '배송 완료' },
 ];
 
-const STATUS_META = {
-  READY: { label: '배송 준비', dot: 'bg-amber-400', cls: 'bg-amber-50 text-amber-700 border border-amber-200' },
-  SHIPPING: { label: '배송 중', dot: 'bg-blue-500', cls: 'bg-blue-50 text-blue-700 border border-blue-200' },
-  COMPLETED: { label: '배송 완료', dot: 'bg-emerald-500', cls: 'bg-emerald-50 text-emerald-700 border border-emerald-200' },
-};
-
-function DeliveryStatusBadge({ status }) {
-  const meta = STATUS_META[status] || { label: status, dot: 'bg-slate-400', cls: 'bg-slate-100 text-slate-600' };
+/**
+ * 매장이 남긴 기록으로 가는 버튼: 수령 확인을 마쳤으면 [수령 확인], 이상 신고가 있으면 [이상 신고 N].
+ */
+function StoreRecordButtons({ del }) {
+  const navigate = useNavigate();
+  const hasReceipt = !!del.receivedAt;
+  const issues = del.issueCount || 0;
+  if (!hasReceipt && issues === 0) return null;
   return (
-    <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold ${meta.cls}`}>
-      <span className={`w-1.5 h-1.5 rounded-full ${meta.dot} inline-block`} />
-      {meta.label}
-    </span>
-  );
-}
-
-function Pagination({ page, totalPages, onPageChange }) {
-  if (totalPages <= 1) return null;
-  const start = Math.max(0, page - 2);
-  const end = Math.min(totalPages, start + 5);
-  const pages = [];
-  for (let i = start; i < end; i++) pages.push(i);
-  const base = 'w-8 h-8 flex items-center justify-center rounded-lg text-sm font-medium transition-colors';
-
-  return (
-    <div className="flex items-center gap-1">
-      <button disabled={page === 0} onClick={() => onPageChange(page - 1)} className={`${base} ${page === 0 ? 'text-slate-300 cursor-not-allowed' : 'text-slate-500 hover:bg-slate-100'}`}>
-        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" strokeWidth="2" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5" /></svg>
-      </button>
-      {pages.map((p) => (
-        <button key={p} onClick={() => onPageChange(p)} className={`${base} ${p === page ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>{p + 1}</button>
-      ))}
-      <button disabled={page >= totalPages - 1} onClick={() => onPageChange(page + 1)} className={`${base} ${page >= totalPages - 1 ? 'text-slate-300 cursor-not-allowed' : 'text-slate-500 hover:bg-slate-100'}`}>
-        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" strokeWidth="2" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" /></svg>
-      </button>
+    <div className="flex flex-wrap gap-1.5 mt-1.5">
+      {hasReceipt && (
+        <button type="button" onClick={() => navigate(`/admin/receipts?orderId=${del.orderId}`)}
+          title={`매장 수령 확인 ${new Date(del.receivedAt).toLocaleString('ko-KR')}`}
+          className="px-2.5 py-1 text-[11px] font-semibold rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100 whitespace-nowrap">
+          수령 확인
+        </button>
+      )}
+      {issues > 0 && (
+        <button type="button" onClick={() => navigate(`/admin/requests?category=DELIVERY_ISSUE&orderId=${del.orderId}`)}
+          className={`px-2.5 py-1 text-[11px] font-semibold rounded-lg border whitespace-nowrap ${del.openIssueCount > 0
+            ? 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
+            : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'}`}>
+          이상 신고 {issues}{del.openIssueCount > 0 ? ` · 미처리 ${del.openIssueCount}` : ''}
+        </button>
+      )}
     </div>
   );
 }
 
-function TrackingInputForm({ deliveryId, orderId, initialTracking = '', onSuccess }) {
-  const [value, setValue] = useState(initialTracking || '');
-  const [loading, setLoading] = useState(false);
-  const [issuing, setIssuing] = useState(false);
-
-  useEffect(() => {
-    if (initialTracking) setValue(initialTracking);
-  }, [initialTracking]);
-
-  const handleGenerate = async () => {
-    setIssuing(true);
-    try {
-      const detail = await generateWaybill(deliveryId);
-      setValue(detail?.trackingNumber || '');
-      Toast.success('CJ대한통운 운송장이 발급되었습니다.');
-      onSuccess?.();
-    } catch {
-      /* interceptor */
-    } finally {
-      setIssuing(false);
-    }
-  };
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    if (!value.trim()) {
-      Toast.warning('운송장 번호를 입력해주세요.');
-      return;
-    }
-    setLoading(true);
-    try {
-      await startShipping(orderId, value.trim());
-      Toast.success('배송이 시작되었습니다.');
-      onSuccess();
-    } catch {
-      /* interceptor */
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-1.5 min-w-[220px]">
-      <div className="flex items-center gap-1.5 flex-wrap">
-        <input
-          type="text"
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-          placeholder="운송장 번호 입력"
-          className="w-36 px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-slate-50 focus:outline-none focus:ring-2 focus:ring-indigo-400/40 focus:border-indigo-400 transition-all font-mono"
-        />
-        <button
-          type="button"
-          onClick={handleGenerate}
-          disabled={issuing || loading}
-          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold rounded-lg bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 disabled:opacity-50 whitespace-nowrap"
-          title="택배사 연동 Mock 자동발급"
-        >
-          {issuing ? (
-            <>
-              <Spinner size="sm" />
-              발급 중…
-            </>
-          ) : (
-            <>📦 택배사 연동 자동발급</>
-          )}
-        </button>
-        <button
-          type="submit"
-          disabled={loading || issuing}
-          className="px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50 transition-colors whitespace-nowrap"
-        >
-          {loading ? '처리 중' : '발송'}
-        </button>
-      </div>
-    </form>
-  );
-}
-
-function TrackingCell({ del, onTrack, onRefresh }) {
-  if (del.trackingNumber) {
-    return (
-      <div className="flex items-center gap-2 flex-wrap">
-        <div className="flex flex-col gap-0.5">
-          {del.carrier && <span className="text-[10px] text-slate-400">{del.carrier}</span>}
-          <span className="text-sm font-mono text-slate-700 bg-slate-100 px-2.5 py-1 rounded-lg">
-            {del.trackingNumber}
-          </span>
-        </div>
-        <button
-          type="button"
-          onClick={() => onTrack(del)}
-          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold rounded-lg bg-sky-50 text-sky-700 border border-sky-200 hover:bg-sky-100 whitespace-nowrap"
-        >
-          🚚 배송 조회
-        </button>
-      </div>
-    );
-  }
-
-  if (del.status === 'READY') {
-    return (
-      <TrackingInputForm
-        deliveryId={del.deliveryId}
-        orderId={del.orderId}
-        onSuccess={onRefresh}
-      />
-    );
-  }
-
-  return <span className="text-xs text-slate-400">-</span>;
-}
-
-function DeliveryTable({ deliveries, onRefresh, onTrack }) {
-  const formatDate = (val) => {
-    if (!val) return '-';
-    const d = new Date(val);
-    return Number.isNaN(d.getTime())
-      ? val
-      : d.toLocaleString('ko-KR', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
-  };
-
-  const handleComplete = async (orderId) => {
-    if (!await confirmDialog('배송 완료 처리하시겠습니까?')) return;
-    try {
-      await completeDelivery(orderId);
-      Toast.success('배송 완료 처리되었습니다.');
-      onRefresh();
-    } catch { /* */ }
-  };
+/** 줄을 누르면 배송 상세로 간다. 줄 안의 입력칸·버튼은 그 일만 하고 화면을 옮기지 않는다 */
+function DeliveryTable({ deliveries, onRefresh }) {
+  const navigate = useNavigate();
+  const open = (del) => navigate(`/admin/delivery/${del.orderId}`);
+  const stay = (e) => e.stopPropagation();
+  const td = 'px-4 py-3.5 align-middle';
 
   return (
     <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
@@ -196,38 +61,52 @@ function DeliveryTable({ deliveries, onRefresh, onTrack }) {
         <table className="min-w-full divide-y divide-slate-200">
           <thead className="bg-slate-50">
             <tr>
-              {['주문번호', '수령인', '배송 상태', '운송장 번호', '등록일', '발송일', '완료일', '액션'].map((label) => (
-                <th key={label} className="px-5 py-3 text-left text-[11px] font-semibold text-slate-500 uppercase tracking-wider whitespace-nowrap">
-                  {label}
-                </th>
+              {['발주번호', '배송 품목', '상태', '운송장', '발송 / 완료', '처리'].map((label) => (
+                <th key={label} className="px-4 py-3 text-left text-xs font-semibold text-slate-500 whitespace-nowrap">{label}</th>
               ))}
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 bg-white">
             {deliveries.map((del) => (
-              <tr key={del.deliveryId} className="hover:bg-slate-50 transition-colors">
-                <td className="px-5 py-3.5"><span className="text-sm font-bold text-indigo-700 font-mono">#{del.orderId}</span></td>
-                <td className="px-5 py-3.5"><span className="text-sm font-medium text-slate-800">{del.receiverName}</span></td>
-                <td className="px-5 py-3.5"><DeliveryStatusBadge status={del.status} /></td>
-                <td className="px-5 py-3.5">
-                  <TrackingCell del={del} onTrack={onTrack} onRefresh={onRefresh} />
+              <tr key={del.deliveryId} onClick={() => open(del)} className="cursor-pointer hover:bg-indigo-50/40 transition-colors">
+                <td className={td}>
+                  <Link to={`/admin/delivery/${del.orderId}`} onClick={stay} aria-label={`발주 #${del.orderId} 배송 상세`}
+                    className="text-sm font-bold text-indigo-700 hover:underline underline-offset-4">#{del.orderId}</Link>
                 </td>
-                <td className="px-5 py-3.5 text-xs text-slate-500 whitespace-nowrap">{formatDate(del.createdAt)}</td>
-                <td className="px-5 py-3.5 text-xs text-slate-500 whitespace-nowrap">{formatDate(del.shippedAt)}</td>
-                <td className="px-5 py-3.5 text-xs text-slate-500 whitespace-nowrap">{formatDate(del.deliveredAt)}</td>
-                <td className="px-5 py-3.5">
-                  {del.status === 'SHIPPING' && (
-                    <button
-                      type="button"
-                      onClick={() => handleComplete(del.orderId)}
-                      className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 whitespace-nowrap"
-                    >
-                      배송 완료
-                    </button>
-                  )}
-                  {del.status === 'COMPLETED' && (
-                    <span className="text-xs text-emerald-600 font-medium">완료</span>
-                  )}
+                <td className={`${td} min-w-[180px]`}>
+                  <p className="text-sm font-semibold text-slate-800">
+                    {del.firstItemName || '품목 없음'}
+                    {del.itemCount > 1 && <span className="font-normal text-slate-500"> 외 {del.itemCount - 1}개</span>}
+                  </p>
+                  <p className="mt-0.5 text-xs text-slate-500">본사 → {del.toName}</p>
+                </td>
+                <td className={td}>
+                  <DeliveryStatusBadge status={del.status} />
+                  <DueDateText date={del.deliveryDueDate} open={del.status !== 'COMPLETED'} inList />
+                </td>
+                <td className={td}>
+                  {del.status === 'READY' ? (
+                    <div onClick={stay} className="w-fit cursor-default">
+                      <WaybillForm key={del.trackingNumber || 'none'} deliveryId={del.deliveryId} orderId={del.orderId} trackingNumber={del.trackingNumber} onChanged={onRefresh} />
+                    </div>
+                  ) : del.trackingNumber ? (
+                    <>
+                      <span className="block text-sm font-mono text-slate-700">{del.trackingNumber}</span>
+                      {del.carrier && <span className="text-xs text-slate-500">{del.carrier}</span>}
+                    </>
+                  ) : <span className="text-xs text-slate-400">-</span>}
+                </td>
+                <td className={`${td} text-xs text-slate-600 whitespace-nowrap`}>
+                  {del.shippedAt ? <>{formatDateTime(del.shippedAt)}<br />{del.deliveredAt ? formatDateTime(del.deliveredAt) : <span className="text-slate-400">아직 완료 전</span>}</> : <span className="text-slate-400">발송 전</span>}
+                </td>
+                <td className={td}>
+                  <div onClick={stay} className="w-fit cursor-default">
+                    {del.status === 'SHIPPING' && (
+                      <CompleteDeliveryButton orderId={del.orderId} onChanged={onRefresh}
+                        className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 whitespace-nowrap disabled:opacity-50" />
+                    )}
+                    <StoreRecordButtons del={del} />
+                  </div>
                 </td>
               </tr>
             ))}
@@ -241,15 +120,22 @@ function DeliveryTable({ deliveries, onRefresh, onTrack }) {
 export default function DeliveryAdmPage() {
   const [deliveries, setDeliveries] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [page, setPage] = useState(0);
   const [totalPages, setTotalPages] = useState(0);
   const [totalElements, setTotalElements] = useState(0);
-  const [activeTab, setActiveTab] = useState(null);
-  const [trackingTarget, setTrackingTarget] = useState(null);
+  // 탭·검색어·쪽은 주소에 둔다: 상세를 보고 뒤로 와도 보던 목록 그대로다
+  const [params, setParams] = useSearchParams();
+  const activeTab = DELIVERY_STATUS[params.get('status')] ? params.get('status') : null;
+  const keyword = params.get('q') || '';
+  const page = Math.max(0, Number(params.get('page')) || 0);
+  const [searchInput, setSearchInput] = useState(keyword);
+  const go = (next) => {
+    const value = { status: activeTab, q: keyword, page: 0, ...next };
+    setParams(Object.fromEntries(Object.entries(value).filter(([, v]) => v).map(([k, v]) => [k, String(v)])));
+  };
 
-  const load = useCallback((pg, status) => {
+  const load = useCallback((pg, status, kw) => {
     setLoading(true);
-    getDeliveryList({ status: status || undefined, page: pg, size: PAGE_SIZE })
+    getDeliveryList({ status: status || undefined, keyword: kw, page: pg, size: PAGE_SIZE })
       .then((data) => {
         setDeliveries(data.content || []);
         setTotalPages(data.totalPages || 0);
@@ -259,10 +145,12 @@ export default function DeliveryAdmPage() {
       .finally(() => setLoading(false));
   }, []);
 
-  useEffect(() => { load(page, activeTab); }, [page, activeTab, load]);
+  useEffect(() => { load(page, activeTab, keyword); }, [page, activeTab, keyword, load]);
 
-  const handleTabChange = (key) => { setActiveTab(key); setPage(0); };
-  const handleRefresh = () => { load(page, activeTab); };
+  const handleTabChange = (key) => go({ status: key });
+  const handleRefresh = () => { load(page, activeTab, keyword); };
+  const handleSearch = (e) => { e.preventDefault(); go({ q: searchInput.trim() }); };
+  const clearSearch = () => { setSearchInput(''); go({ q: '' }); };
 
   return (
     <div className="space-y-5 max-w-7xl mx-auto">
@@ -270,7 +158,7 @@ export default function DeliveryAdmPage() {
         <div>
           <h2 className="text-xl font-bold text-slate-800">배송 관리</h2>
           <p className="text-sm text-slate-500 mt-0.5">
-            운송장 자동발급·배송 조회·상태 변경
+            줄을 누르면 무엇을 보내는지, 어디까지 갔는지 볼 수 있습니다.
             {totalElements > 0 && (
               <span className="ml-2 text-indigo-600 font-semibold">총 {totalElements.toLocaleString()}건</span>
             )}
@@ -285,25 +173,59 @@ export default function DeliveryAdmPage() {
         </button>
       </div>
 
-      <div className="flex flex-wrap gap-1 bg-white rounded-2xl border border-slate-200 shadow-sm p-1.5">
+      {/* 배송 상태 탭 — [매장 수정 요청]의 종류 탭과 같은 모양 (글자 + 아래 남색 줄). 상태 색 점은 그대로 */}
+      <div role="tablist" aria-label="배송 상태" className="flex flex-wrap border-b border-slate-200">
         {TABS.map((tab) => {
           const isActive = activeTab === tab.key;
-          const meta = tab.key ? STATUS_META[tab.key] : null;
+          const meta = tab.key ? DELIVERY_STATUS[tab.key] : null;
           return (
             <button
               key={String(tab.key)}
               type="button"
+              role="tab"
+              aria-selected={isActive}
               onClick={() => handleTabChange(tab.key)}
-              className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-semibold transition-all ${
-                isActive ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-500 hover:bg-slate-100'
+              className={`relative flex items-center gap-1.5 px-4 py-3 text-[15px] transition-colors ${
+                isActive ? 'text-slate-900 font-semibold' : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              {meta && <span className={`w-2 h-2 rounded-full ${isActive ? 'bg-white/70' : meta.dot}`} />}
+              {meta && <span className={`w-2 h-2 rounded-full ${meta.dot}`} />}
               {tab.label}
+              <span className={`absolute left-4 right-4 -bottom-px h-[3px] bg-indigo-600 transition-opacity ${isActive ? 'opacity-100' : 'opacity-0'}`} />
             </button>
           );
         })}
       </div>
+
+      <form onSubmit={handleSearch} className="flex flex-wrap items-center gap-2 bg-white rounded-2xl border border-slate-200 shadow-sm p-3">
+        <div className="relative flex-1 min-w-[240px]">
+          <svg className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" fill="none" viewBox="0 0 24 24" strokeWidth="2" stroke="currentColor" aria-hidden="true">
+            <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-4.35-4.35M10.5 18a7.5 7.5 0 100-15 7.5 7.5 0 000 15z" />
+          </svg>
+          <input
+            type="search"
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            placeholder="주문번호(#1907), 수령인, 운송장 번호, 연락처로 검색"
+            aria-label="배송 검색"
+            className="w-full pl-9 pr-3 py-2 text-sm border border-slate-200 rounded-xl bg-slate-50 focus:outline-none focus:ring-2 focus:ring-indigo-400/40 focus:border-indigo-400"
+          />
+        </div>
+        <button type="submit" className="px-4 py-2 text-sm font-semibold rounded-xl bg-indigo-600 text-white hover:bg-indigo-700">
+          검색
+        </button>
+        {keyword && (
+          <button type="button" onClick={clearSearch} className="px-3 py-2 text-sm font-medium rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50">
+            검색 해제
+          </button>
+        )}
+        {keyword && (
+          <p className="w-full text-xs text-slate-500">
+            '<span className="font-semibold text-slate-700">{keyword}</span>' 검색 결과
+            {activeTab ? ` · ${DELIVERY_STATUS[activeTab]?.label}만` : ''} {totalElements.toLocaleString()}건
+          </p>
+        )}
+      </form>
 
       {loading && (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm flex items-center justify-center py-20 gap-3 text-slate-400">
@@ -313,7 +235,11 @@ export default function DeliveryAdmPage() {
 
       {!loading && deliveries.length === 0 && (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm">
-          <EmptyState message={activeTab ? `'${STATUS_META[activeTab]?.label}' 상태의 배송 내역이 없습니다.` : '처리할 배송 내역이 없습니다.'} />
+          <EmptyState message={
+            keyword
+              ? `'${keyword}'에 맞는 배송이 없습니다. 주문번호·수령인·운송장 번호·연락처를 확인해 주세요.`
+              : activeTab ? `'${DELIVERY_STATUS[activeTab]?.label}' 상태의 배송 내역이 없습니다.` : '처리할 배송 내역이 없습니다.'
+          } />
         </div>
       )}
 
@@ -321,22 +247,12 @@ export default function DeliveryAdmPage() {
         <DeliveryTable
           deliveries={deliveries}
           onRefresh={handleRefresh}
-          onTrack={(del) => setTrackingTarget(del)}
         />
       )}
 
       {!loading && totalPages > 1 && (
-        <div className="flex justify-center">
-          <Pagination page={page} totalPages={totalPages} onPageChange={(p) => { setPage(p); window.scrollTo({ top: 0, behavior: 'smooth' }); }} />
-        </div>
+        <Pagination page={page} totalPages={totalPages} onPageChange={(p) => { go({ page: p }); window.scrollTo({ top: 0, behavior: 'smooth' }); }} />
       )}
-
-      <DeliveryTrackingModal
-        open={!!trackingTarget}
-        onClose={() => setTrackingTarget(null)}
-        carrier={trackingTarget?.carrier}
-        trackingNumber={trackingTarget?.trackingNumber}
-      />
     </div>
   );
 }

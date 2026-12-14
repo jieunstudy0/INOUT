@@ -69,33 +69,35 @@ class DeliveryWaybillAndTrackingTest {
     }
 
     @Test
-    @DisplayName("배송조회 — Mock 송장(승인 72시간 경과) 시 4단계 전체 타임라인")
-    void track_returnsCompletedMockTimelineWhenElapsedOver72Hours() {
-        DeliveryTrackingService service = new DeliveryTrackingService(deliveryRepository, "", "https://example.invalid");
+    @DisplayName("배송조회 — 이동 내역은 실제 배송 상태를 넘지 않는다: 발송 전이면 없음, 배송 중이면 배송출발까지, 완료면 완료한 때로 끝남")
+    void track_mockTimelineFollowsDeliveryStatus() {
+        LocalDateTime now = LocalDateTime.now();
 
-        OrderRequest order = OrderRequest.builder().id(30L).build();
-        order.updateProcessDate(LocalDateTime.now().minusHours(73));
-        Delivery delivery = Delivery.builder()
-                .orderRequest(order)
-                .status(DeliveryStatus.SHIPPING)
-                .receiverName("홍길동")
-                .receiverPhone("010")
-                .destinationAddress("서울")
-                .trackingNumber("561234567891")
-                .build();
+        assertThat(track(DeliveryStatus.READY, null, null).getCurrentStatus()).isEqualTo("발송 전");
+        assertThat(track(DeliveryStatus.READY, null, null).getEvents()).isEmpty();
 
-        given(deliveryRepository.findAllByTrackingNumberWithOrder("561234567891"))
-                .willReturn(List.of(delivery));
+        assertThat(statuses(track(DeliveryStatus.SHIPPING, now.minusHours(2), null))).containsExactly("집화처리");
+        assertThat(statuses(track(DeliveryStatus.SHIPPING, now.minusHours(30), null))).containsExactly("집화처리", "간선수송");
+        assertThat(statuses(track(DeliveryStatus.SHIPPING, now.minusDays(10), null)))
+                .as("오래 지나도 배송 중이면 배송완료로 보이지 않는다").containsExactly("집화처리", "간선수송", "배송출발");
 
-        DeliveryTrackingDto.TrackingResponse res = service.track("CJ대한통운", "561234567891");
+        LocalDateTime deliveredAt = now.minusHours(1);
+        DeliveryTrackingDto.TrackingResponse quick = track(DeliveryStatus.COMPLETED, now.minusHours(30), deliveredAt);
+        assertThat(statuses(quick)).containsExactly("집화처리", "간선수송", "배송완료");
+        assertThat(quick.getEvents().get(2).getTime()).isEqualTo(deliveredAt);
+        assertThat(quick.getEvents().get(2).getLocation()).isEqualTo("서울 마포구");
+    }
 
-        assertThat(res.isMockFallback()).isTrue();
-        assertThat(res.getCurrentStatus()).isEqualTo("배송완료");
-        assertThat(res.getEvents()).hasSize(4);
-        assertThat(res.getEvents().get(0).getStatus()).isEqualTo("집화처리");
-        assertThat(res.getEvents().get(1).getStatus()).isEqualTo("간선수송");
-        assertThat(res.getEvents().get(2).getStatus()).isEqualTo("배송출발");
-        assertThat(res.getEvents().get(3).getStatus()).isEqualTo("배송완료");
+    private DeliveryTrackingDto.TrackingResponse track(DeliveryStatus status, LocalDateTime shippedAt, LocalDateTime deliveredAt) {
+        Delivery delivery = Delivery.builder().orderRequest(OrderRequest.builder().id(30L).build()).status(status)
+                .receiverName("홍길동").receiverPhone("010").destinationAddress("서울 마포구")
+                .trackingNumber("561234567891").shippedAt(shippedAt).deliveredAt(deliveredAt).build();
+        given(deliveryRepository.findAllByTrackingNumberWithOrder("561234567891")).willReturn(List.of(delivery));
+        return new DeliveryTrackingService(deliveryRepository, "", "https://example.invalid").track("CJ대한통운", "561234567891");
+    }
+
+    private static List<String> statuses(DeliveryTrackingDto.TrackingResponse res) {
+        return res.getEvents().stream().map(DeliveryTrackingDto.TrackingEvent::getStatus).toList();
     }
 
     @Test

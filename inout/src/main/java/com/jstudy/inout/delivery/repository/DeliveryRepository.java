@@ -65,6 +65,38 @@ public interface DeliveryRepository extends JpaRepository<Delivery, Long> {
            countQuery = "SELECT COUNT(d) FROM Delivery d JOIN d.orderRequest o WHERE (o.orderType IS NULL OR o.orderType <> com.jstudy.inout.order.entity.OrderType.HQ_PURCHASE)")
     Page<Delivery> findAllWithOrder(Pageable pageable);
 
+    /**
+     * 본사 배송 관리 검색: 주문번호가 같거나, 수령인·운송장 번호·연락처에 검색어가 들어간 배송.
+     * pattern은 소문자 + 앞뒤 %, 그리고 %·_·! 를 ! 로 이스케이프한 값이다 (SearchKeyword.pattern).
+     * status가 null이면 모든 상태.
+     */
+    @Query(value = """
+                    SELECT d FROM Delivery d
+                    JOIN FETCH d.orderRequest o
+                    JOIN FETCH o.requestUser u
+                    LEFT JOIN FETCH u.store
+                    WHERE (:status IS NULL OR d.status = :status)
+                      AND (o.orderType IS NULL OR o.orderType <> com.jstudy.inout.order.entity.OrderType.HQ_PURCHASE)
+                      AND (o.id = :orderId
+                           OR LOWER(d.receiverName) LIKE :pattern ESCAPE '!'
+                           OR LOWER(d.trackingNumber) LIKE :pattern ESCAPE '!'
+                           OR d.receiverPhone LIKE :pattern ESCAPE '!')
+                    """,
+           countQuery = """
+                    SELECT COUNT(d) FROM Delivery d
+                    JOIN d.orderRequest o
+                    WHERE (:status IS NULL OR d.status = :status)
+                      AND (o.orderType IS NULL OR o.orderType <> com.jstudy.inout.order.entity.OrderType.HQ_PURCHASE)
+                      AND (o.id = :orderId
+                           OR LOWER(d.receiverName) LIKE :pattern ESCAPE '!'
+                           OR LOWER(d.trackingNumber) LIKE :pattern ESCAPE '!'
+                           OR d.receiverPhone LIKE :pattern ESCAPE '!')
+                    """)
+    Page<Delivery> searchWithOrder(@Param("status") DeliveryStatus status,
+                                   @Param("orderId") Long orderId,
+                                   @Param("pattern") String pattern,
+                                   Pageable pageable);
+
     @Query(
             value = """
                     SELECT d

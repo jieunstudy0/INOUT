@@ -40,6 +40,9 @@ import InquiryOwnerPage from './pages/InquiryOwnerPage';
 import InquiryDetailOwnerPage from './pages/InquiryDetailOwnerPage';
 import DepositAdmPage from './pages/DepositAdmPage';
 import DeliveryAdmPage from './pages/DeliveryAdmPage';
+import DeliveryDetailAdmPage from './pages/DeliveryDetailAdmPage';
+import DeliveryDetailStorePage from './pages/DeliveryDetailStorePage';
+import DeliveryStorePage from './pages/DeliveryStorePage';
 import SignupPage from './pages/SignupPage';
 import SignupApprovalAdmPage from './pages/SignupApprovalAdmPage';
 import VacationEmpPage from './pages/VacationEmpPage';
@@ -105,6 +108,7 @@ export default function App() {
           <Route path="/admin/inquiries/:inquiryId" element={<InquiryDetailAdmPage />} />
           <Route path="/admin/deposit" element={<DepositAdmPage />} />
           <Route path="/admin/delivery" element={<DeliveryAdmPage />} />
+          <Route path="/admin/delivery/:orderId" element={<DeliveryDetailAdmPage />} />
           <Route path="/admin/leaves" element={<VacationAdmPage />} />
           <Route path="/admin/notifications" element={<NotificationsPage />} />
           <Route path="/admin/requests" element={<ChangeRequestsPage role="admin" />} />
@@ -114,6 +118,8 @@ export default function App() {
           <Route path="/emp/stocks/:itemId" element={<StockEmpDetailPage />} />
           <Route path="/emp/stock-use" element={<StockUseEmpPage />} />
           <Route path="/emp/stock-counts" element={<StockCountEmpPage />} />
+          <Route path="/emp/deliveries" element={<DeliveryStorePage role="emp" />} />
+          <Route path="/emp/deliveries/:orderId" element={<DeliveryDetailStorePage role="emp" />} />
           <Route path="/emp/receipts" element={<StoreReceiptPage role="emp" />} />
           <Route path="/emp/notifications" element={<NotificationsPage />} />
           <Route path="/emp/requests" element={<ChangeRequestsPage role="emp" />} />
@@ -145,7 +151,8 @@ export default function App() {
           <Route path="users/:userId" element={<UserDetailOwnerPage />} />
           <Route path="deposit" element={<OwnerDepositManagement />} />
           <Route path="orders" element={<OwnerOrderList view="orders" key="orders" />} />
-          <Route path="deliveries" element={<OwnerOrderList view="deliveries" key="deliveries" />} />
+          <Route path="deliveries" element={<DeliveryStorePage role="owner" />} />
+          <Route path="deliveries/:orderId" element={<DeliveryDetailStorePage role="owner" />} />
           <Route path="leaves" element={<OwnerLeaveApproval />} />
           <Route path="store-stocks" element={<StoreStockOwnerPage />} />
           <Route path="store-stocks/:storeStockId" element={<StoreStockOwnerDetailPage />} />
