@@ -212,6 +212,7 @@ docker compose down -v                # ⚠️ 전체 중지 + 볼륨 삭제 (DB
 | `SPRING_DATASOURCE_USERNAME` / `SPRING_DATASOURCE_PASSWORD` | 필수 (기본값 없음) | 위 `MYSQL_USER`/`MYSQL_PASSWORD`와 동일 값 | - |
 | `DDL_AUTO` | 선택 (평소 미설정) | 최초 스키마 생성 시에만 `update`로 1회 주입 (§3.4) | 미설정 시 `validate` |
 | `JWT_SECRET` | 필수 (기본값 없음) | JWT 서명 키 (Base64 32바이트 이상 또는 hex 64자 이상) | `openssl rand -base64 32` |
+| `PERSONAL_DATA_KEY` | 필수 (기본값 없음) | 계좌번호 암호화 키 (Base64 32바이트). 한 번 정하면 바꾸지 않고 DB와 다른 곳에 백업한다. 잃어버리면 저장된 계좌번호를 읽을 수 없다 | `openssl rand -base64 32` |
 | `REDIS_HOST` | 필수 (기본값 없음) | Redis 접속 호스트 — compose 내부망에서는 반드시 서비스명 `redis` | `redis` |
 | `REDIS_PORT` | 선택 | Redis 포트 | 기본값 `6379` |
 | `REDIS_PASSWORD` | 필수 | Redis 비밀번호 (`docker-compose.yml`의 `--requirepass`와 연동) | 강력한 비밀번호로 교체 |
@@ -393,7 +394,137 @@ PWA(홈 화면 설치, 서비스 워커)는 **HTTPS 주소에서만** 동작한�
 이번 변경으로 테이블과 칼럼이 추가된다. 운영은 `DDL_AUTO=validate`라서 **한 번은 `DDL_AUTO=update`로 띄워** 만들어야 한다 (§3.4와 같은 방법).
 
 - 새 테이블: `store_stock`, `store_stock_history`, `stock_count_sheet`, `stock_count_line`, `notification`, `change_request`
-- 새 칼럼: `delivery.received_at`, `delivery.received_by`, `order_detail.received_quantity`, `change_request.issue_type` (배송 이상 세부 종류), `item.image_url` (상품 사진), `user.profile_image_url` (직원 사진)
+- 새 칼럼: `delivery.received_at`, `delivery.received_by`, `order_detail.received_quantity`, `change_request.issue_type` (배송 이상 세부 종류), `item.image_url` (상품 사진), `user.profile_image_url` (직원 사진), `change_request.amount` (예치금 충전 요청 금액), `charge_request.reason` (충전 사유), `charge_request.change_request_id` (직원 요청 연결)
+- 본사 구매 발주(협력사·입고 검수) 변경으로 추가: 새 테이블 `vendor` (협력사 이름·연락처·입고까지 걸리는 날), 새 칼럼 `item.vendor_id`, `order_request.vendor_id`, `order_request.order_type` (발주 종류, VARCHAR(20))
+- `order_request.order_type`이 비어 있는 예전 발주는 서버가 시작할 때 `OrderTypeColumnRunner`가 채운다 (모든 품목이 AI 제안이면 `HQ_PURCHASE`, 나머지는 `STORE_ORDER`). 협력사는 처음에 비어 있으니 본사 [상품 상세]에서 상품마다 협력사를 골라 준다 (고르지 않으면 기본 협력사·입고 7일)
+- `change_request.category`는 VARCHAR(30)이어야 한다. 예전에 ENUM으로 만들어진 DB는 서버가 시작할 때 `ChangeRequestColumnRunner`가 넓힌다 (새 요청 종류가 "Data truncated"로 실패하지 않게)
+- `notification.type`도 VARCHAR(40)이어야 한다. 서버가 시작할 때 `NotificationTypeColumnRunner`가 넓힌다 (새 알림 종류 `RECEIPT_SHORTAGE`·`SHORTAGE_RESENT`)
+- 부족분 보충 발송 칼럼 (비어 있으면 보충 없음): `order_detail.resend_pending_quantity`, `order_detail.resent_quantity`, `delivery.resend_shipped_at`
+- 수량 부족·파손 신고 처리: 새 테이블 `change_request_item`(신고한 품목·수량과 본사 확인), `change_request_log`(처리 기록), 새 칼럼 `order_detail.refunded_quantity`, `order_detail.damaged_quantity`, `order_detail.returned_quantity` (INT, 비어 있으면 0)
+- 오배송 처리: 새 테이블 `change_request_wrong_item`(잘못 온 상품과 돌려받은 수량), 새 칼럼 `change_request.return_sent_at`, `change_request.return_note` (VARCHAR(100))
+- 연차 보류 사유: `annual_leave.hold_reason` VARCHAR(500)
+- 연차를 쓴 매장: `annual_leave.store_id` (예전 신청은 서버 시작 때 `LeaveStoreBackfillRunner`가 직원의 지금 매장으로 채운다)
+- 충전 조건부 승인: `charge_request.approved_amount`, `charge_request.adjust_reason` VARCHAR(500) (예전 승인은 비어 있으면 신청 금액 그대로 지급된 것)
+- 가입 승인: `user.status`에 `PENDING`(가입 승인 대기)이 새로 생긴다. 칼럼은 이미 VARCHAR(20)(`UserStatusLeaveRenameRunner`)라 바꿀 것 없음. 이메일 가입은 본사 [인사 → 가입 승인]에서 승인해야 로그인된다
+- 본사 관리자 소속: 칼럼 추가 없음. 소속이 빈 관리자는 서버가 시작할 때 `AdminStoreBackfillRunner`가 이름이 "본사"로 끝나는 매장 행(인아웃 본사)으로 채운다. 그 행이 없으면 건너뛴다
+- 가입 신청 내용: `user.requested_store_id` BIGINT (store 참조), `user.requested_role` VARCHAR(20) (`EMPLOYEE`·`OWNER`), `user.privacy_agreed_at` DATETIME(6) (모두 비어 있어도 됨). 새 테이블 `email_verification` (가입 이메일 인증번호, 하루 지나면 자동 삭제). 인증번호를 메일로 보내므로 **메일 설정이 안 되면 이메일 가입을 할 수 없다**
+- 실사 영수증 첨부: `stock_count_sheet.receipt_source` VARCHAR(20) (`AI_SCAN` 영수증 인식 / `ATTACHED` 제출 후 첨부, 사진 없으면 비어 있음)
+- 점주 영수증 정정: `stock_count_line.corrected_from_qty` (정정 전 직원 제출값), `stock_count_line.corrected_by`, `stock_count_line.corrected_at` (정정하지 않은 줄은 비어 있음)
+- 대체 협력사: 새 테이블 `item_backup_vendor` (item_id, vendor_id) — 주 협력사(`item.vendor_id`) 말고도 그 상품을 파는 협력사. 비어 있으면 주 협력사에서만 산다
+- 본사 입고 나눠 받기: 칼럼 추가 없음 (`order_detail.received_quantity`에 받은 수량을 누적한다)
+- 입고 요청 작성 페이지: `order_request.inbound_purpose` VARCHAR(20) (`REGULAR`·`NEW_ITEM`·`PROMOTION`·`URGENT`), `order_request.desired_inbound_date` DATE, `order_request.allow_partial_inbound` BIT(1), `order_detail.line_note` VARCHAR(100). 모두 비어 있어도 됨 (예전 요청·AI 초안·매장 발주는 비어 있고, 나눠 받기는 비어 있으면 허용)
+- 자체 공장 생산 요청: `vendor.vendor_type` VARCHAR(20) (`SUPPLIER` 협력사 / `FACTORY` 자체 공장, 비어 있으면 협력사), `item.factory_id` BIGINT (생산 공장, vendor_id 참조, 비어 있어도 됨), `stock_receiving_history.lot_no` VARCHAR(40), `stock_receiving_history.expiry_date` DATE (공장 생산 입고에서만 채움). 공장은 본사 [재고 관리 › 상품 상세 › 생산 공장 › + 공장 등록]에서 등록한다
+- 생산 단계: `order_request.production_stage` VARCHAR(20) (`WAITING`·`IN_PROGRESS`·`SHIPPED`, 비어 있는 생산 요청은 출고한 것으로 봄), `order_request.production_started_at` DATETIME(6), `order_request.production_shipped_at` DATETIME(6), `order_detail.lot_no` VARCHAR(40), `order_detail.expiry_date` DATE (모두 비어 있어도 됨)
+- 공장 생산 중단: `vendor.paused_at` DATETIME(6), `vendor.pause_reason` VARCHAR(200), `vendor.resume_date` DATE (비어 있으면 정상 가동). 공장에 연결된 상품은 입고 요청과 AI 입고 제안의 기본 공급처가 공장으로 바뀐다
+- 수정 요청 취소: `change_request.status`에 `CANCELLED`가 새로 생긴다. 예전에 ENUM으로 만들어진 DB는 서버가 시작할 때 `ChangeRequestColumnRunner`가 VARCHAR(20)으로 넓힌다
+- 연차 취소: `annual_leave.status`에 `CANCELLED`가 새로 생긴다. 예전에 ENUM으로 만들어진 DB는 서버가 시작할 때 `LeaveStatusColumnRunner`가 VARCHAR(20)으로 넓힌다. 권한이 없어 실패하면 직접 실행한다: ``ALTER TABLE `annual_leave` MODIFY COLUMN `status` VARCHAR(20) NOT NULL;``
+- 새 알림 종류 `DEPOSIT_CHARGE_REQUESTED`(점주 충전 신청 → 본사): `notification.type`이 이미 VARCHAR(40)이라 바꿀 것 없음
+- 협력사 수락: `order_request.supplier_reply` VARCHAR(20) (`WAITING`·`ACCEPTED`), `order_request.supplier_replied_at` DATETIME(6) (모두 비어 있어도 됨. 비어 있는 예전 협력사 요청은 수락한 것으로 봄)
+- 발주 품목 반려·대기 사유: `order_detail.process_reason` VARCHAR(200) (비어 있어도 됨. 예전에 반려한 품목은 사유가 없음)
+- 배송 요청 기한: `order_request.delivery_due_date` DATE (비어 있어도 됨. 비어 있으면 기한 없음)
+- 근로계약서: 새 테이블 `work_contract`, `work_contract_shift` (요일별 근로시간), `work_contract_log` (서명·수정 기록). 서명 그림 칼럼(`worker_signature`, `owner_signature`)은 MEDIUMTEXT. 임금 계좌 칼럼은 `bank_name` VARCHAR(30), `account_holder` VARCHAR(50), `account_number` VARCHAR(255, 암호문). 생년월일·주소·임금이 들어 있으니 DB 백업도 개인정보로 다룬다
+- 전체 실사: `stock_count_sheet.full_count` BIT(1) NOT NULL (예전 실사표는 0 = 필요한 상품만). `stock_count_line.reason`에 `FULL_COUNT`가 새로 생긴다. 예전에 ENUM으로 만들어진 DB는 서버가 시작할 때 `StockCountColumnRunner`가 VARCHAR(20)으로 넓힌다. `stock_count_sheet.status`도 같은 방식으로 넓힌다(새 상태 `SUPERSEDED`)
+- 실사 중복 반영 방지: `stock_count_line.last_count_history_id` BIGINT (비어 있어도 됨. 비어 있는 예전 실사표는 만든 시각으로 비교한다). 운영은 `ddl-auto=validate`라 칼럼이 없으면 서버가 뜨지 않으니 배포 전에 실행한다: `ALTER TABLE stock_count_line ADD COLUMN last_count_history_id BIGINT NULL;`
+- 예치금 거래의 요청자: `deposit_history.requested_by` BIGINT (비어 있어도 됨. 본사가 한 환불·지급은 비어 있는 것이 맞다). 배포 전에 실행한다: `ALTER TABLE deposit_history ADD COLUMN requested_by BIGINT NULL;` 예전 거래는 서버가 시작할 때 `DepositRequesterBackfillRunner`가 채운다
+- 문의 답변 표시: `inquiry_comments.is_answer` BIT(1) (비어 있어도 됨). 배포 전에 실행한다: `ALTER TABLE inquiry_comments ADD COLUMN is_answer BIT(1) NULL;` 예전 댓글은 서버가 시작할 때 `InquiryAnswerBackfillRunner`가 채운다
+- 입사일: `user.hire_date` DATE (비어 있어도 됨). 배포 전에 실행한다: ``ALTER TABLE `user` ADD COLUMN hire_date DATE NULL;`` 예전 직원은 비어 있으니 점주나 본사가 직원 상세에서 적는다
+- 연차 신청서 임시저장: 새 테이블 `leave_draft`. 배포 전에 실행한다:
+  ```sql
+  CREATE TABLE leave_draft (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    user_id BIGINT NOT NULL,
+    start_date DATE NOT NULL,
+    end_date DATE NOT NULL,
+    type VARCHAR(20) NOT NULL,
+    reason VARCHAR(500) NULL,
+    created_at DATETIME(6) NULL,
+    updated_at DATETIME(6) NULL,
+    CONSTRAINT fk_leave_draft_user FOREIGN KEY (user_id) REFERENCES `user` (user_id)
+  );
+  ```
+- 점주 예치금 카드 충전(토스페이먼츠): 새 테이블 `card_charge`. 배포 전에 실행한다:
+  ```sql
+  CREATE TABLE card_charge (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    order_id VARCHAR(64) NOT NULL,
+    store_id BIGINT NOT NULL,
+    user_id BIGINT NOT NULL,
+    amount BIGINT NOT NULL,
+    status VARCHAR(20) NOT NULL,
+    change_request_id BIGINT NULL,
+    payment_key VARCHAR(200) NULL,
+    method VARCHAR(30) NULL,
+    card_number VARCHAR(30) NULL,
+    approved_at DATETIME(6) NULL,
+    receipt_url VARCHAR(500) NULL,
+    fail_code VARCHAR(60) NULL,
+    fail_message VARCHAR(255) NULL,
+    cancelled_amount BIGINT NOT NULL DEFAULT 0,
+    created_at DATETIME(6) NULL,
+    updated_at DATETIME(6) NULL,
+    CONSTRAINT uk_card_charge_order_id UNIQUE (order_id),
+    CONSTRAINT fk_card_charge_store FOREIGN KEY (store_id) REFERENCES store (store_id),
+    CONSTRAINT fk_card_charge_user FOREIGN KEY (user_id) REFERENCES `user` (user_id)
+  );
+  ```
+  키는 환경 변수 `TOSS_CLIENT_KEY`·`TOSS_SECRET_KEY`(결제위젯 연동 키)로 넣는다. 비어 있으면 운영에서는 카드 충전만 막히고 계좌 입금 충전 신청은 그대로다. 토스 개발자센터에 결제 성공·실패 주소(`https://도메인/owner/deposit/card-pay/success`, `/fail`)를 따로 등록할 필요는 없다(결제 요청 때 보낸다)
+- 카드 충전 취소(원래 카드로 부분 취소): 위 `card_charge`에 `cancelled_amount`가 있고(이미 만들었으면 `ALTER TABLE card_charge ADD COLUMN cancelled_amount BIGINT NOT NULL DEFAULT 0;`), 새 테이블 `card_charge_cancel`이 생긴다. 배포 전에 실행한다:
+  ```sql
+  CREATE TABLE card_charge_cancel (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    card_charge_id BIGINT NOT NULL,
+    store_id BIGINT NOT NULL,
+    requester_id BIGINT NOT NULL,
+    amount BIGINT NOT NULL,
+    reason VARCHAR(300) NOT NULL,
+    status VARCHAR(20) NOT NULL,
+    processor_id BIGINT NULL,
+    reject_reason VARCHAR(300) NULL,
+    fail_code VARCHAR(60) NULL,
+    fail_message VARCHAR(255) NULL,
+    processed_at DATETIME(6) NULL,
+    approved_at DATETIME(6) NULL,
+    deduct_history_id BIGINT NULL,
+    revert_history_id BIGINT NULL,
+    gateway_attempts INT NOT NULL DEFAULT 0,
+    last_attempt_at DATETIME(6) NULL,
+    last_attempt_error VARCHAR(255) NULL,
+    canceled_at DATETIME(6) NULL,
+    transaction_key VARCHAR(64) NULL,
+    created_at DATETIME(6) NULL,
+    updated_at DATETIME(6) NULL,
+    KEY idx_card_charge_cancel_charge (card_charge_id),
+    KEY idx_card_charge_cancel_status (status),
+    CONSTRAINT fk_card_cancel_charge FOREIGN KEY (card_charge_id) REFERENCES card_charge (id),
+    CONSTRAINT fk_card_cancel_store FOREIGN KEY (store_id) REFERENCES store (store_id),
+    CONSTRAINT fk_card_cancel_requester FOREIGN KEY (requester_id) REFERENCES `user` (user_id),
+    CONSTRAINT fk_card_cancel_processor FOREIGN KEY (processor_id) REFERENCES `user` (user_id)
+  );
+  ```
+  `deposit_history.type`에 새 종류 `CARD_CANCEL`이 생긴다. 예전에 ENUM으로 만들어진 DB는 서버가 시작할 때 `DepositHistoryTypeColumnRunner`가 VARCHAR(20)으로 넓힌다. 운영은 `ddl-auto=validate`라 서버가 뜨기 전에 칼럼 모양을 검사하므로 배포 전에 직접 실행해 두는 편이 안전하다: ``ALTER TABLE `deposit_history` MODIFY COLUMN `type` VARCHAR(20) NOT NULL;``
+- 예치금 정리(CHANGE_NOTES 131):
+  - 새 거래 종류 `CARD_CANCEL_REVERT`(카드 취소 실패로 되돌림, 18자). 예전에 `CHARGE`로 남은 되돌림 내역은 서버가 시작할 때 `DepositHistoryTypeColumnRunner`가 바꾼다. 직접 하려면: ``UPDATE `deposit_history` SET `type`='CARD_CANCEL_REVERT' WHERE `type`='CHARGE' AND `description` LIKE '카드 충전 취소 실패로 되돌림%';``
+  - 새 칼럼 `charge_request.store_id` BIGINT NULL (신청한 때의 매장, `store(store_id)` 참조). 예전 신청은 비어 있고, 승인하면 신청한 점주의 지금 매장에 넣는다: ``ALTER TABLE `charge_request` ADD COLUMN `store_id` BIGINT NULL, ADD CONSTRAINT fk_charge_request_store FOREIGN KEY (store_id) REFERENCES store (store_id);``
+  - 옛 API `POST /api/deposit/charge`(관리자 본인 충전, 늘 실패)를 지웠다.
+- 원가·이익(CHANGE_NOTES 143). 운영은 `ddl-auto=validate`라 배포 전에 실행한다. 새 칼럼은 모두 비어 있어도 되고, 비어 있으면 화면에 "원가 없음"으로 나온다:
+  ```sql
+  CREATE TABLE item_supply_cost (
+    item_supply_cost_id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    item_id BIGINT NOT NULL,
+    vendor_id BIGINT NOT NULL,
+    unit_cost BIGINT NOT NULL,
+    created_at DATETIME(6) NULL,
+    updated_at DATETIME(6) NULL,
+    UNIQUE KEY uk_item_supply_cost (item_id, vendor_id),
+    CONSTRAINT fk_item_supply_cost_item FOREIGN KEY (item_id) REFERENCES item (item_id),
+    CONSTRAINT fk_item_supply_cost_vendor FOREIGN KEY (vendor_id) REFERENCES vendor (vendor_id)
+  );
+  ALTER TABLE item ADD COLUMN average_cost DECIMAL(19,4) NULL;
+  ALTER TABLE order_detail ADD COLUMN unit_cost BIGINT NULL, ADD COLUMN shipped_at DATETIME(6) NULL;
+  ALTER TABLE stock_receiving_history ADD COLUMN unit_cost BIGINT NULL;
+  ```
+  배포한 뒤 본사 [매출 › 원가 관리]에서 상품마다 매입가와 생산 원가를 적는다. 적기 전에 내보낸 상품은 이익이 나오지 않는다.
+- 최저임금은 해마다 바뀐다: `contract/service/ContractRules`의 `MINIMUM_WAGE`에 새 고시액을 한 줄 더해 배포한다 (지금 2027년까지)
 
 새 환경 변수(선택):
 

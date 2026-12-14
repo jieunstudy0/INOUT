@@ -53,6 +53,7 @@
 | 입고 | StockAdmService.receiveStock · StockReceiveRequest |
 | 재고 사용 | ★StockEmpController · ★StockEmpService.useStock · StockUseRequest · NotEnoughStockException |
 | 재고 실사 | StockAdmService.adjustStock · StockAdjustRequest(컨트롤러가 받음) → StockAdmRequest(서비스로 넘김) |
+| 원가 | ★Item(averageCost, receiveStock) · ItemSupplyCost · ItemSupplyCostRepository · ★ItemCostService · ItemCostAdmController · ItemCostDtos · OrderDetail(unitCost, shippedAt) · StockReceivingHistory(unitCost) |
 | 조회·이력·알림 | StockAdminResponse · StockDetailResponse · StockHistoryResponse · ItemResponse · StockUserDetailResponse |
 | (미사용 — 사용처 0곳, 2026-11-23 확인) | StockType · StockDashboardResponse |
 
@@ -84,7 +85,7 @@
 | 글 | 클래스 |
 |----|--------|
 | 도메인 모델 | ★User · Role · UserRole · UserRoleId · Store · UserStatus · UserRepository · RoleRepository · UserRoleRepository · StoreRepository |
-| 회원가입 | UserController(/register, /public/check-email) · AuthService · AuthServiceImpl · UserInput |
+| 회원가입 | UserController(/register, /public/check-email) · AuthService · AuthServiceImpl · UserInput · HireDate(입사일 검사) |
 | 로그인·재발급·로그아웃 | ★AuthLoginController · RefreshToken · RefreshTokenRepository · UserLogin |
 | 아이디·비번 찾기 | UserController(/find, /public/password/**, /resetPassword) · UserInputFind · UserPasswordResetInput · UserInputPassword · (미사용) PasswordResetCompleteRequest |
 | 프로필 | UserController(/profile/**) · UserProfileResponse · UserProfileUpdateRequest · UserUpdate |
@@ -103,19 +104,21 @@
 | 캐시·Redis | (1. 핵심 설계 결정과 공유) |
 | 비동기·Auditing·Web·Swagger | AsyncConfig · JpaAuditConfig · WebConfig · SwaggerConfig |
 | 로깅 | MdcLoggingFilter · resources/logback-spring.xml |
-| 마이그레이션 러너 | RoleInitRunner · OrderStatusRenameRunner · UserStatusLeaveRenameRunner · InquiryTargetTypeRunner · ResignedStoreDetachRunner · DeliveryMockWaybillBackfillRunner |
+| 마이그레이션 러너 | RoleInitRunner · OrderStatusRenameRunner · UserStatusLeaveRenameRunner · InquiryTargetTypeRunner · ResignedStoreDetachRunner · InquiryAnswerBackfillRunner · DeliveryMockWaybillBackfillRunner |
 | 더미 데이터 | DummyDataController · DummyDataInitializer · DummyDataScheduler · DummyDataService · AdminViewController |
 
 ## 8. 운영·지원
 
 | 패키지 | 글 | 클래스 |
 |--------|----|--------|
-| dashboard | 역할별 집계 | DashboardController · DashboardEmpController · DashboardOwnerController · DashboardService · DashboardEmpService · DashboardOwnerService · DashboardSummaryResponse · DashboardStatisticsResponse · DashboardOwnerResponse · DashboardEmpResponse |
+| dashboard | 역할별 집계 | DashboardController · DashboardEmpController · DashboardOwnerController · DashboardService · DashboardAdminController · DashboardAdminService · DashboardEmpService · DashboardOwnerService · DashboardBoardResponse · DashboardSummaryResponse · DashboardStatisticsResponse · DashboardOwnerResponse · DashboardEmpResponse |
 | dashboard | 캐싱 | ★DashboardAggregateService |
+| sales | 공급 매출·이익 | SupplySalesAdmController · ★SupplySalesService · ★SupplySalesRepository · SupplySalesReport |
 | inquiry | 작성·상세·삭제 | ★InquiryController · ★InquiryService · Inquiry · InquiryRepository · InquiryCreateRequest · InquiryDetailResponse |
 | inquiry | 대상별 목록 | InquiryTargetType · InquiryListResponse |
 | inquiry | 댓글 | InquiryCommentController · InquiryCommentService · InquiryComment · InquiryCommentRepository · CommentCreateRequest · CommentUpdateRequest · CommentResponse |
 | leave | 신청 | AnnualLeaveEmpController · ★AnnualLeaveService · AnnualLeave · LeaveType · AnnualLeaveRepository · AnnualLeaveDto |
+| leave | 임시저장 | LeaveDraftEmpController · LeaveDraftService · LeaveDraft · LeaveDraftRepository · LeaveDraftResponse |
 | leave | 결재 | AnnualLeaveOwnerController · AnnualLeaveAdmController · LeaveStatus |
 | ai | 인사이트 | AiInsightController · ★AiInsightService · AiInsightResponse |
 | ai | 자동 발주 | ★AiAutoOrderService · AiAutoOrderScheduler · AiAutoOrderPersistenceService |
