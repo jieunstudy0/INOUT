@@ -255,17 +255,18 @@ export default function StockCountEmpPage() {
                     )}
                   </div>
 
+                  {/* 휴대폰에서는 번호·위치·AI 읽음 칸을 상품명 아래에 적어, 상품명이 좁게 꺾이지 않게 한다 */}
                   <div className="overflow-x-auto">
                     <table className="min-w-full divide-y divide-slate-200">
                       <thead className="bg-slate-50">
                         <tr className="text-[11px] font-semibold text-slate-500">
-                          <th className="px-3 py-2.5 text-center w-12">No</th>
-                          <th className="px-3 py-2.5 text-left">상품명</th>
-                          <th className="px-3 py-2.5 text-center w-16">위치</th>
-                          <th className="px-3 py-2.5 text-right w-16">기록</th>
-                          <th className="px-3 py-2.5 text-center w-16">{attached ? '영수증 대조' : 'AI 읽음'}</th>
-                          <th className="px-3 py-2.5 text-center w-24">실재고</th>
-                          <th className="px-3 py-2.5 text-right w-14">차이</th>
+                          <th className="hidden sm:table-cell px-3 py-2.5 text-center w-12">No</th>
+                          <th className="pl-4 pr-2 sm:px-3 py-2.5 text-left">상품명</th>
+                          <th className="hidden sm:table-cell px-3 py-2.5 text-center w-16">위치</th>
+                          <th className="px-2 sm:px-3 py-2.5 text-right sm:w-16">기록</th>
+                          <th className="hidden sm:table-cell px-3 py-2.5 text-center w-16">{attached ? '영수증 대조' : 'AI 읽음'}</th>
+                          <th className="px-2 sm:px-3 py-2.5 text-center sm:w-24">실재고</th>
+                          <th className="pl-1 pr-4 sm:px-3 py-2.5 text-right w-14">차이</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
@@ -276,34 +277,36 @@ export default function StockCountEmpPage() {
                           const unsure = l.aiCountedQty != null && !l.aiConfident;
                           const notRead = sheet.scannedAt && l.aiCountedQty == null;
                           const mismatch = mismatchOf(l);
+                          const no = String(l.lineNo).padStart(2, '0');
+                          const aiRead = l.aiCountedQty != null ? (
+                            <span className={mismatch ? 'text-rose-600 font-semibold' : unsure ? 'text-amber-700 font-semibold' : 'text-slate-600'}
+                              title={mismatch ? '영수증에서 읽은 숫자가 제출한 숫자와 다릅니다' : undefined}>
+                              {mismatch ? '≠ ' : ''}{l.aiCountedQty}{unsure ? ' (?)' : ''}
+                            </span>
+                          ) : notRead ? <span className="text-slate-400">못 읽음</span> : null;
                           return (
                             <tr key={l.lineId} className={mismatch ? 'bg-rose-50/70' : unsure ? 'bg-amber-50/70' : ''}>
-                              <td className="px-3 py-2.5 text-center text-sm font-mono text-slate-500">{String(l.lineNo).padStart(2, '0')}</td>
-                              <td className="px-3 py-2.5">
+                              <td className="hidden sm:table-cell px-3 py-2.5 text-center text-sm font-mono text-slate-500">{no}</td>
+                              <td className="pl-4 pr-2 sm:px-3 py-2.5 break-keep sm:break-normal">
+                                <div className="sm:hidden text-xs text-slate-500">{no}{l.location ? ` · ${l.location}` : ''}</div>
                                 <div className="text-sm font-medium text-slate-800">{l.itemName}</div>
                                 <div className="text-[11px] text-slate-400">{REASON_TEXT[l.reason]}{l.unitDescription ? ` · ${l.unitDescription}` : ''}</div>
+                                {aiRead && <div className="sm:hidden text-xs text-slate-500">{attached ? '영수증 대조' : 'AI 읽음'} {aiRead}</div>}
                               </td>
-                              <td className="px-3 py-2.5 text-center text-sm text-slate-600">{l.location || '-'}</td>
-                              <td className="px-3 py-2.5 text-right text-sm text-slate-700">{l.systemQty}</td>
-                              <td className="px-3 py-2.5 text-center text-xs">
-                                {l.aiCountedQty != null ? (
-                                  <span className={mismatch ? 'text-rose-600 font-semibold' : unsure ? 'text-amber-700 font-semibold' : 'text-slate-600'}
-                                    title={mismatch ? '영수증에서 읽은 숫자가 제출한 숫자와 다릅니다' : undefined}>
-                                    {mismatch ? '≠ ' : ''}{l.aiCountedQty}{unsure ? ' (?)' : ''}
-                                  </span>
-                                ) : notRead ? <span className="text-slate-400">못 읽음</span> : '-'}
-                              </td>
-                              <td className="px-3 py-2.5 text-center">
+                              <td className="hidden sm:table-cell px-3 py-2.5 text-center text-sm text-slate-600 whitespace-nowrap">{l.location || '-'}</td>
+                              <td className="px-2 sm:px-3 py-2.5 text-right text-sm text-slate-700">{l.systemQty}</td>
+                              <td className="hidden sm:table-cell px-3 py-2.5 text-center text-xs">{aiRead ?? '-'}</td>
+                              <td className="px-2 sm:px-3 py-2.5 text-center">
                                 {editable ? (
                                   <input type="number" min="0" max="99999" inputMode="numeric" value={value}
                                     onChange={(e) => setCounts((prev) => ({ ...prev, [l.lineId]: e.target.value }))}
-                                    placeholder="안 셈"
-                                    className={`w-16 px-2 py-1.5 text-sm text-right border rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/40 ${unsure ? 'border-amber-400 bg-white' : 'border-slate-300'}`} />
+                                    placeholder="안 셈" aria-label={`${l.itemName} 실재고`}
+                                    className={`w-16 px-2 py-1.5 text-base sm:text-sm text-right border rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/40 ${unsure ? 'border-amber-400 bg-white' : 'border-slate-300'}`} />
                                 ) : (
                                   <span className="text-sm font-semibold text-slate-800">{l.countedQty ?? '-'}</span>
                                 )}
                               </td>
-                              <td className={`px-3 py-2.5 text-right text-sm font-semibold ${diff > 0 ? 'text-emerald-600' : diff < 0 ? 'text-rose-600' : 'text-slate-400'}`}>
+                              <td className={`pl-1 pr-4 sm:px-3 py-2.5 text-right text-sm font-semibold ${diff > 0 ? 'text-emerald-600' : diff < 0 ? 'text-rose-600' : 'text-slate-400'}`}>
                                 {diff === null ? '' : diff > 0 ? `+${diff}` : diff}
                               </td>
                             </tr>

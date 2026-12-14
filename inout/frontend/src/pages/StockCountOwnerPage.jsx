@@ -209,8 +209,8 @@ export default function StockCountOwnerPage() {
 
               <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
                 <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3 border-b border-slate-100">
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono font-bold text-slate-800">{sheet.sheetCode}</span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono font-bold text-slate-800 whitespace-nowrap">{sheet.sheetCode}</span>
                     <StatusPill status={sheet.status} />
                     {sheet.fullCount && <FullCountBadge />}
                     <span className="text-xs text-slate-500">
@@ -218,7 +218,7 @@ export default function StockCountOwnerPage() {
                       {sheet.submittedByName && ` · 제출 ${sheet.submittedByName} ${formatDateTime(sheet.submittedAt)}`}
                     </span>
                   </div>
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
                     {sheet.photoUrl && (
                       <span className={`self-center px-2 py-1 rounded-md text-[11px] font-semibold ${sheet.receiptSource === 'ATTACHED' ? 'bg-emerald-50 text-emerald-700' : 'bg-indigo-50 text-indigo-700'}`}>
                         {sheet.receiptSource === 'ATTACHED' ? '직접 입력 · 제출 후 영수증 첨부' : '영수증 인식으로 작성'}
@@ -242,19 +242,20 @@ export default function StockCountOwnerPage() {
                   </div>
                 </div>
 
+                {/* 휴대폰에서는 번호·위치·출력 시점·AI 읽음·지금 재고를 상품명 아래에 적어, 상품명이 좁게 꺾이거나 오른쪽 칸이 잘리지 않게 한다 */}
                 <div className="overflow-x-auto">
                   <table className="min-w-full divide-y divide-slate-200">
                     <thead className="bg-slate-50">
                       <tr className="text-[11px] font-semibold text-slate-500">
-                        <th className="px-3 py-2.5 text-center w-12">No</th>
-                        <th className="px-3 py-2.5 text-left">상품명</th>
-                        <th className="px-3 py-2.5 text-center">위치</th>
-                        <th className="px-3 py-2.5 text-right" title="영수증을 출력할 때 기록된 매장 재고">출력 시점</th>
-                        <th className="px-3 py-2.5 text-right">AI 읽음</th>
-                        <th className="px-3 py-2.5 text-right">실재고</th>
-                        <th className="px-3 py-2.5 text-right">차이</th>
-                        <th className="px-3 py-2.5 text-right" title="출력 이후 수령·사용으로 바뀌었을 수 있습니다">지금 재고</th>
-                        <th className="px-3 py-2.5 text-right">
+                        <th className="hidden sm:table-cell px-3 py-2.5 text-center w-12">No</th>
+                        <th className="pl-4 pr-2 sm:px-3 py-2.5 text-left">상품명</th>
+                        <th className="hidden sm:table-cell px-3 py-2.5 text-center">위치</th>
+                        <th className="hidden sm:table-cell px-3 py-2.5 text-right" title="영수증을 출력할 때 기록된 매장 재고">출력 시점</th>
+                        <th className="hidden sm:table-cell px-3 py-2.5 text-right">AI 읽음</th>
+                        <th className="px-2 sm:px-3 py-2.5 text-right">실재고</th>
+                        <th className="px-2 sm:px-3 py-2.5 text-right">차이</th>
+                        <th className="hidden sm:table-cell px-3 py-2.5 text-right" title="출력 이후 수령·사용으로 바뀌었을 수 있습니다">지금 재고</th>
+                        <th className="pl-2 pr-4 sm:px-3 py-2.5 text-right">
                           {closed ? '반영량' : '승인 후'}
                         </th>
                       </tr>
@@ -266,47 +267,52 @@ export default function StockCountOwnerPage() {
                           && l.aiCountedQty != null && l.countedQty != null && l.aiCountedQty !== l.countedQty;
                         const negative = l.expectedAfterApply != null && l.expectedAfterApply < 0;
                         const canCorrect = correctable(l);
+                        const no = String(l.lineNo).padStart(2, '0');
+                        const aiRead = `${canCorrect ? '≠ ' : ''}${l.aiCountedQty ?? '-'}${l.aiCountedQty != null && !l.aiConfident ? ' (?)' : ''}`;
                         return (
                           <tr key={l.lineId} className={negative ? 'bg-rose-50' : canCorrect ? 'bg-amber-50/70' : l.correctedFromQty != null ? 'bg-emerald-50/50' : ''}>
-                            <td className="px-3 py-2.5 text-center text-sm font-mono text-slate-500">{String(l.lineNo).padStart(2, '0')}</td>
-                            <td className="px-3 py-2.5">
+                            <td className="hidden sm:table-cell px-3 py-2.5 text-center text-sm font-mono text-slate-500">{no}</td>
+                            <td className="pl-4 pr-2 sm:px-3 py-2.5 break-keep sm:break-normal">
+                              <div className="sm:hidden text-xs text-slate-500">{no}{l.location ? ` · ${l.location}` : ''}</div>
                               <div className="text-sm font-medium text-slate-800">{l.itemName}</div>
                               <div className="text-[11px] text-slate-400">{REASON_TEXT[l.reason]}</div>
+                              <div className="sm:hidden text-xs text-slate-500"><span className="whitespace-nowrap">출력 시점 {l.systemQty}</span> · <span className="whitespace-nowrap">지금 {l.currentStock ?? '-'}</span></div>
+                              {l.aiCountedQty != null && (
+                                <div className={`sm:hidden text-xs ${canCorrect ? 'text-amber-700 font-semibold' : 'text-slate-500'}`}>AI 읽음 {aiRead}</div>
+                              )}
                             </td>
-                            <td className="px-3 py-2.5 text-center text-sm text-slate-600">{l.location || '-'}</td>
-                            <td className="px-3 py-2.5 text-right text-sm text-slate-600">{l.systemQty}</td>
-                            <td className={`px-3 py-2.5 text-right text-xs ${canCorrect ? 'text-amber-700 font-semibold' : 'text-slate-500'}`}>
-                              {canCorrect ? '≠ ' : ''}{l.aiCountedQty ?? '-'}{l.aiCountedQty != null && !l.aiConfident ? ' (?)' : ''}
-                            </td>
-                            <td className="px-3 py-2.5 text-right text-sm font-semibold text-slate-800">
+                            <td className="hidden sm:table-cell px-3 py-2.5 text-center text-sm text-slate-600">{l.location || '-'}</td>
+                            <td className="hidden sm:table-cell px-3 py-2.5 text-right text-sm text-slate-600">{l.systemQty}</td>
+                            <td className={`hidden sm:table-cell px-3 py-2.5 text-right text-xs ${canCorrect ? 'text-amber-700 font-semibold' : 'text-slate-500'}`}>{aiRead}</td>
+                            <td className="px-2 sm:px-3 py-2.5 text-right text-sm font-semibold text-slate-800">
                               {l.correctedFromQty != null && (
                                 <span className="mr-1 text-xs font-normal text-slate-400 line-through" title="직원이 제출한 값">{l.correctedFromQty}</span>
                               )}
                               {l.countedQty ?? <span className="text-slate-400 font-normal">안 셈</span>}
                               {aiEdited && <span className="ml-1 text-[10px] text-indigo-600" title="직원이 AI 값을 고침">수정</span>}
                               {l.correctedFromQty != null && (
-                                <div className="text-[10px] font-normal text-emerald-700" title={`${l.correctedByName} · ${formatDateTime(l.correctedAt)}`}>
+                                <div className="text-[10px] font-normal text-emerald-700 whitespace-normal break-keep sm:whitespace-nowrap" title={`${l.correctedByName} · ${formatDateTime(l.correctedAt)}`}>
                                   영수증 정정 · {l.correctedByName}
                                 </div>
                               )}
                               {canCorrect && (
                                 <button type="button" onClick={() => handleCorrect(l)} disabled={correctingId != null}
-                                  className="mt-1 block ml-auto whitespace-nowrap px-2 py-1 text-[11px] font-semibold rounded-md border border-amber-400 text-amber-800 bg-white hover:bg-amber-50 disabled:opacity-50">
+                                  className="mt-1 block ml-auto whitespace-normal break-keep sm:whitespace-nowrap px-2 py-1 text-[11px] font-semibold rounded-md border border-amber-400 text-amber-800 bg-white hover:bg-amber-50 disabled:opacity-50">
                                   {correctingId === l.lineId ? '정정 중...' : `영수증 값(${l.aiCountedQty})으로`}
                                 </button>
                               )}
                             </td>
-                            <td className={`px-3 py-2.5 text-right text-sm font-semibold ${l.diff > 0 ? 'text-emerald-600' : l.diff < 0 ? 'text-rose-600' : 'text-slate-400'}`}>
+                            <td className={`px-2 sm:px-3 py-2.5 text-right text-sm font-semibold ${l.diff > 0 ? 'text-emerald-600' : l.diff < 0 ? 'text-rose-600' : 'text-slate-400'}`}>
                               {signed(l.diff)}
                               {l.otherCountQty !== 0 && l.diff != null && !l.newerCountedAt && (
-                                <div className="text-[11px] font-normal text-slate-500 whitespace-nowrap">다른 실사로 이미 {signed(l.otherCountQty)}</div>
+                                <div className="text-[11px] font-normal text-slate-500 whitespace-normal break-keep sm:whitespace-nowrap">다른 실사로 이미 {signed(l.otherCountQty)}</div>
                               )}
                             </td>
-                            <td className="px-3 py-2.5 text-right text-sm text-slate-600">{l.currentStock ?? '-'}</td>
-                            <td className="px-3 py-2.5 text-right text-sm font-semibold text-slate-800">
+                            <td className="hidden sm:table-cell px-3 py-2.5 text-right text-sm text-slate-600">{l.currentStock ?? '-'}</td>
+                            <td className="pl-2 pr-4 sm:px-3 py-2.5 text-right text-sm font-semibold text-slate-800">
                               {closed ? signed(l.appliedDiff) : (l.expectedAfterApply ?? '-')}
                               {l.newerCountedAt && l.diff != null && l.appliedDiff == null && (
-                                <div className="text-[11px] font-normal text-indigo-700 whitespace-nowrap" title={`${formatDateTime(l.newerCountedAt)}에 낸 실사`}>더 최근 실사로 반영됨</div>
+                                <div className="text-[11px] font-normal text-indigo-700 whitespace-normal break-keep sm:whitespace-nowrap" title={`${formatDateTime(l.newerCountedAt)}에 낸 실사`}>더 최근 실사로 반영됨</div>
                               )}
                             </td>
                           </tr>
