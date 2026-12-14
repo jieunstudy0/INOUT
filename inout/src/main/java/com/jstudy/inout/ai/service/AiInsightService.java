@@ -76,14 +76,14 @@ public class AiInsightService {
         LocalDateTime sixMonthsAgo = LocalDateTime.now().minusMonths(6);
         LocalDateTime oneMonthAgo  = LocalDateTime.now().minusMonths(1);
 
-        List<Object[]> monthlyData    = orderRequestRepository.findMonthlyOrderAmountTrend(sixMonthsAgo);
-        List<Object[]> topStores      = orderRequestRepository.findTopStoreOrderFrequency(oneMonthAgo, PageRequest.of(0, 5));
+        List<Object[]> monthlyData    = orderRequestRepository.findMonthlyOrderAmountTrend(sixMonthsAgo, OrderStatus.SENT_TO_HQ);
+        List<Object[]> topStores      = orderRequestRepository.findTopStoreOrderFrequency(oneMonthAgo, OrderStatus.SENT_TO_HQ, PageRequest.of(0, 5));
         long lowStockCount            = itemRepository.countLowStockItems();
         long outOfStockCount          = itemRepository.countOutOfStockItems();
         long totalActiveItems         = itemRepository.countActiveItems();
-        long completedCount           = orderRequestRepository.countByStatus(OrderStatus.APPROVED);
-        long pendingCount             = orderRequestRepository.countByStatus(OrderStatus.ORDERED);
-        long rejectedCount            = orderRequestRepository.countByStatus(OrderStatus.REJECTED);
+        long completedCount           = orderRequestRepository.countStoreOrders(OrderStatus.APPROVED);
+        long pendingCount             = orderRequestRepository.countStoreOrders(OrderStatus.ORDERED);
+        long rejectedCount            = orderRequestRepository.countStoreOrders(OrderStatus.REJECTED);
         List<Item> outOfStockItems    = itemRepository.findOutOfStockItems();
         List<Item> lowStockItems      = itemRepository.findLowStockItems()
                 .stream().filter(i -> i.getCurrentStock() > 0).limit(5).toList();

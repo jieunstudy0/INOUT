@@ -151,6 +151,21 @@ class StockAdmControllerTest {
     }
 
     @Test
+    @DisplayName("기타 입고 API - 사유가 없으면 400이고 서비스는 부르지 않는다")
+    void receiveStock_requiresReason() throws Exception {
+        for (String body : new String[] {
+                "{\"itemId\": 1, \"quantity\": 50}",
+                "{\"itemId\": 1, \"quantity\": 50, \"memo\": \"   \"}"}) {
+            mockMvc.perform(post("/api/admin/stocks/receive")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(body))
+                    .andExpect(status().isBadRequest());
+        }
+        org.mockito.Mockito.verify(stockAdmService, org.mockito.Mockito.never())
+                .receiveStock(any(), org.mockito.ArgumentMatchers.anyInt(), any(), any());
+    }
+
+    @Test
     @DisplayName("관리자 재고 목록 조회 API - 페이징 처리되어 반환된다")
     void getAdminItemList_Success() throws Exception {
         // given

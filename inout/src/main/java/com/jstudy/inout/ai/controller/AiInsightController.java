@@ -5,6 +5,7 @@ import com.jstudy.inout.ai.service.AiAutoOrderService;
 import com.jstudy.inout.ai.service.AiCsService;
 import com.jstudy.inout.ai.service.AiInsightService;
 import com.jstudy.inout.common.dto.ResponseResult;
+import com.jstudy.inout.common.auth.dto.CustomUserDetails;
 import com.jstudy.inout.common.exception.ErrorCode;
 import com.jstudy.inout.common.exception.InoutException;
 import io.swagger.v3.oas.annotations.Operation;
@@ -13,6 +14,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -83,11 +85,15 @@ public class AiInsightController {
     @PostMapping("/auto-order-analyze")
     public ResponseEntity<?> triggerAutoOrderDraft() {
         log.info("[AI 자동 발주] 수동 트리거 요청 수신");
-        int savedCount = aiAutoOrderService.createAutoOrderDraft();
+        AiAutoOrderService.DraftResult result = aiAutoOrderService.createAutoOrderDraft();
+        int savedCount = result.savedCount();
         String message = savedCount == 0
-                ? "재고 보충이 필요한 상품이 없거나 AI 추천 결과가 없어 발주 초안이 생성되지 않았습니다."
-                : "1건의 통합 AI 제안 발주 초안이 생성되었습니다. 발주 관리 목록에서 확인하세요.";
-        return ResponseResult.successWithData(Map.of("savedCount", savedCount, "message", message));
+                ? "재고 보충이 필요한 상품이 없어 입고 초안이 생성되지 않았습니다."
+                : result.ruleBased()
+                        ? "AI 응답을 받지 못해 규칙 계산으로 협력사별 입고 초안 " + savedCount + "건을 만들었습니다. [입고] 목록에서 확인하세요."
+                        : "협력사별 AI 입고 초안 " + savedCount + "건이 생성되었습니다. [입고] 목록에서 확인하세요.";
+        return ResponseResult.successWithData(Map.of(
+                "savedCount", savedCount, "ruleBased", result.ruleBased(), "message", message));
     }
 
     @Operation(
@@ -116,7 +122,8 @@ public class AiInsightController {
     @ApiResponse(responseCode = "409", description = "이미 AI 초안이 존재함")
     @ApiResponse(responseCode = "503", description = "Gemini API 키 미설정")
     @PostMapping("/cs-classify/{inquiryId}")
-    public ResponseEntity<?> triggerCsClassificationForOne(@PathVariable("inquiryId") Long inquiryId) {
+    public ResponseEntity<?> triggerCsClassificationForOne(@PathVariable("inquiryId") Long inquiryId,
+            @AuthenticationPrincipal CustomUserDetails principal) {
         log.info("[AI CS 자동화] 단건 트리거 요청 수신 — inquiryId={}", inquiryId);
         aiCsService.processSingleInquiry(inquiryId);
         return ResponseResult.successWithData(Map.of(

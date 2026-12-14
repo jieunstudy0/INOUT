@@ -18,6 +18,10 @@ import org.springframework.data.repository.query.Param;
 
 public interface OrderRequestRepository extends JpaRepository<OrderRequest, Long> {
 
+    /** 매장 발주만 센다 (본사 입고 요청은 [입고]에서 따로 센다). status가 null이면 [발주 관리] 목록과 같이 직원 기안(REQUESTED)을 뺀 전부 */
+    @Query("SELECT COUNT(o) FROM OrderRequest o WHERE (o.status = :status OR (:status IS NULL AND o.status <> com.jstudy.inout.order.entity.OrderStatus.REQUESTED)) AND (o.orderType IS NULL OR o.orderType <> com.jstudy.inout.order.entity.OrderType.HQ_PURCHASE)")
+    long countStoreOrders(@Param("status") OrderStatus status);
+
     @EntityGraph(attributePaths = {"orderDetails", "orderDetails.item", "requestUser", "requestUser.store"})
     List<OrderRequest> findAllByRequestUser_IdOrderByRequestDateDesc(Long userId);
 
@@ -73,6 +77,13 @@ public interface OrderRequestRepository extends JpaRepository<OrderRequest, Long
     @EntityGraph(attributePaths = {"orderDetails", "orderDetails.item", "requestUser", "requestUser.store"})
     @Query("select o from OrderRequest o where o.id = :id")
     Optional<OrderRequest> findByIdForUpdateWithDetails(@Param("id") Long id);
+
+    /** 아직 입고가 끝나지 않은 자체 공장 생산 요청 (공장 화면) */
+    @Query("SELECT DISTINCT o FROM OrderRequest o JOIN FETCH o.vendor v LEFT JOIN FETCH o.orderDetails d LEFT JOIN FETCH d.item " +
+           "WHERE o.orderType = com.jstudy.inout.order.entity.OrderType.HQ_PURCHASE " +
+           "AND o.status IN (com.jstudy.inout.order.entity.OrderStatus.APPROVED, com.jstudy.inout.order.entity.OrderStatus.PARTIAL) " +
+           "AND v.type = com.jstudy.inout.stock.entity.VendorType.FACTORY ORDER BY o.requestDate DESC")
+    List<OrderRequest> findOpenProductionRequests();
 
     /** 오늘 들어온 매장 발주. 금액 합계(sumTodayOrderAmount)와 같은 상태만 센다 (OrderStatus.SENT_TO_HQ) */
     @Query("SELECT COUNT(o) FROM OrderRequest o WHERE o.requestDate >= :startOfDay AND o.status IN :statuses AND (o.orderType IS NULL OR o.orderType <> com.jstudy.inout.order.entity.OrderType.HQ_PURCHASE)")

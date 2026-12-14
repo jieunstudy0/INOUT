@@ -34,5 +34,14 @@ public class StockUpdate {
 
     @Size(max = 255, message = "사진 경로가 너무 깁니다.")
     private String imageUrl;
+
+    /** 협력사 id. 비워 두면(null) 지금 협력사를 그대로 둔다 (예전 화면이 보내지 않아도 지워지지 않게) */
+    private Long vendorId;
+
+    /** 대체 협력사 id 목록. 비워 두면(null) 그대로 둔다 (빈 목록 = 모두 지움) */
+    private java.util.List<Long> backupVendorIds;
+
+    /** 생산 공장 id. null = 그대로, 0 = 없앰, 그 밖 = 그 공장으로 (자체 공장만) */
+    private Long factoryId;
     
 }
