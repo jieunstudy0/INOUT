@@ -14,6 +14,7 @@ import com.jstudy.inout.leave.entity.LeaveStatus;
 import com.jstudy.inout.leave.entity.LeaveType;
 import com.jstudy.inout.leave.repository.AnnualLeaveRepository;
 import com.jstudy.inout.leave.service.AnnualLeaveService;
+import com.jstudy.inout.notification.NotificationAwait;
 import com.jstudy.inout.notification.repository.NotificationRepository;
 import com.jstudy.inout.order.entity.OrderDetail;
 import com.jstudy.inout.order.entity.OrderDetailStatus;
@@ -157,7 +158,7 @@ class OwnerResolveFlowTest {
         ChangeRequest r = load(id);
         assertThat(r.getStatus()).isEqualTo(ChangeRequestStatus.DONE);
         assertThat(r.getResponseMessage()).contains("12개에서 9개로");
-        assertThat(notificationRepository.findAllByRecipientId(employee.getId())).isNotEmpty();
+        assertThat(NotificationAwait.inbox(notificationRepository, employee.getId(), 1)).isNotEmpty();
     }
 
     @Test
