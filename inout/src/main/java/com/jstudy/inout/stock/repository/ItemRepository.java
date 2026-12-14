@@ -54,7 +54,4 @@ public interface ItemRepository extends JpaRepository<Item, Long> {
 
     @Query("SELECT COUNT(i) FROM Item i WHERE i.deleted = false")
     long countActiveItems();
-
-    @Query("SELECT i FROM Item i WHERE i.deleted = false AND i.currentStock > 0 AND i.currentStock <= i.minStockLevel")
-    List<Item> findLowStockItemsAboveZero();
 }

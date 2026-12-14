@@ -70,6 +70,12 @@ public interface DeliveryRepository extends JpaRepository<Delivery, Long> {
     List<Delivery> findPendingReceiptsByStore(@Param("storeId") Long storeId,
                                               @Param("completedSince") LocalDateTime completedSince);
 
+    /** 매장으로 나가는 이 상태의 배송을 오래 기다린 것부터 */
+    @Query("SELECT d FROM Delivery d JOIN FETCH d.orderRequest o JOIN FETCH o.requestUser u LEFT JOIN FETCH u.store " +
+           "WHERE d.status = :status AND (o.orderType IS NULL OR o.orderType <> com.jstudy.inout.order.entity.OrderType.HQ_PURCHASE) " +
+           "ORDER BY d.createdAt ASC, d.id ASC")
+    List<Delivery> findOldestStoreDeliveries(@Param("status") DeliveryStatus status, Pageable pageable);
+
     List<Delivery> findByOrderRequest_IdIn(java.util.Collection<Long> orderIds);
 
     /**
@@ -254,5 +260,8 @@ public interface DeliveryRepository extends JpaRepository<Delivery, Long> {
             """)
     long countByStoreIdAndStatus(@Param("storeId") Long storeId, @Param("status") DeliveryStatus status);
 
-    long countByStatus(DeliveryStatus status);
+    /** 기준 시각 이후 매장에 도착한 배송 */
+    @Query("SELECT COUNT(d) FROM Delivery d WHERE d.orderRequest.requestUser.store.id = :storeId " +
+           "AND d.status = com.jstudy.inout.delivery.entity.DeliveryStatus.COMPLETED AND d.deliveredAt >= :since")
+    long countArrivedByStore(@Param("storeId") Long storeId, @Param("since") LocalDateTime since);
 }

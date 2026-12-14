@@ -59,16 +59,15 @@ class DashboardOwnerControllerTest {
                 .ownerName("점주1")
                 .storeName("지점 1호")
                 .storeId(10L)
-                .todayOrderCount(3)
+                .draftCount(3)
                 .shippingDeliveryCount(2)
-                .pendingLeaveCount(1)
                 .build());
 
         // when & then
         mockMvc.perform(get("/api/owner/dashboard/summary"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.body.storeName").value("지점 1호"))
-                .andExpect(jsonPath("$.body.todayOrderCount").value(3))
+                .andExpect(jsonPath("$.body.draftCount").value(3))
                 .andExpect(jsonPath("$.body.shippingDeliveryCount").value(2));
     }
 

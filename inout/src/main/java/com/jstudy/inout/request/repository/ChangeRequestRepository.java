@@ -79,6 +79,12 @@ public interface ChangeRequestRepository extends JpaRepository<ChangeRequest, Lo
            countQuery = "SELECT COUNT(r) FROM ChangeRequest r" + HQ_INBOX)
     Page<ChangeRequest> findHqInbox(@Param("f") InboxFilter filter, Pageable pageable);
 
+    /** 본사가 처리할 이 종류의 요청을 오래 기다린 것부터 */
+    @Query("SELECT r FROM ChangeRequest r JOIN FETCH r.store WHERE r.handler = com.jstudy.inout.request.entity.ChangeRequestCategory.Handler.HQ " +
+           "AND r.category = :category AND r.status IN :statuses ORDER BY r.createdAt ASC, r.id ASC")
+    List<ChangeRequest> findOldestForHq(@Param("category") ChangeRequestCategory category,
+                                        @Param("statuses") Collection<ChangeRequestStatus> statuses, Pageable pageable);
+
     /** 본사 받은 요청함의 매장·종류별 건수 (매장 이름순) */
     @Query("SELECT new com.jstudy.inout.request.dto.InboxCount(s.id, s.name, r.category, r.issueType, COUNT(r), " +
            "SUM(CASE WHEN r.status IN (com.jstudy.inout.request.entity.ChangeRequestStatus.REQUESTED, " +

@@ -82,7 +82,4 @@ public interface AnnualLeaveRepository extends JpaRepository<AnnualLeave, Long> 
     List<AnnualLeave> findByUserIdAndStatus(
             @Param("userId") Long userId,
             @Param("status") LeaveStatus status);
-
-    @Query("SELECT COUNT(a) FROM AnnualLeave a WHERE a.user.store.id = :storeId AND a.status = :status")
-    long countByStoreIdAndStatus(@Param("storeId") Long storeId, @Param("status") LeaveStatus status);
 }

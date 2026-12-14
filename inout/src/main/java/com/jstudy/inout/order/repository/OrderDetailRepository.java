@@ -31,6 +31,13 @@ public interface OrderDetailRepository extends JpaRepository<OrderDetail, Long> 
             @Param("detailId") Long orderDetailId,
             @Param("orderId") Long orderId);
 
+    /** AI가 제안했고 아직 정하지 않은 본사 입고 품목 수. AI 어시스턴트가 만든 점주 발주 초안도 isAiSuggested라서 발주 종류로 거른다 */
+    @Query("SELECT COUNT(d) FROM OrderDetail d " +
+           "WHERE d.isAiSuggested = true " +
+           "AND d.status = com.jstudy.inout.order.entity.OrderDetailStatus.WAITING " +
+           "AND d.orderRequest.orderType = com.jstudy.inout.order.entity.OrderType.HQ_PURCHASE")
+    long countWaitingHqPurchaseDraftItems();
+
     /**
      * 기간 안에 본사가 승인해 매장으로 내보낸 수량을 상품별로 더한다 → [itemId, 수량].
      * 본사 구매 발주(AI 초안)는 들어오는 물건이라 빼고, 창고 조정·폐기 같은 기록은 처음부터 세지 않는다.
@@ -56,6 +63,4 @@ public interface OrderDetailRepository extends JpaRepository<OrderDetail, Long> 
            "AND d.status <> com.jstudy.inout.order.entity.OrderDetailStatus.REJECTED " +
            "GROUP BY d.item.itemId")
     List<Object[]> sumOnOrderHqPurchaseByItem();
-
-    long countByIsAiSuggestedTrueAndStatus(com.jstudy.inout.order.entity.OrderDetailStatus status);
 }

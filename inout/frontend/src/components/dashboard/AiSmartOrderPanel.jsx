@@ -38,24 +38,36 @@ export default function AiSmartOrderPanel({ onAdded }) {
     }
   };
 
+  /**
+   * 추천 품목을 하나씩 담는다. 한 품목이 실패해도 멈추지 않고 나머지를 계속 담은 뒤,
+   * 담은 개수와 못 담은 품목 이름을 한 번에 알려 준다. (예전에는 첫 실패에서 멈추고, 앞에서 하나도 못 담았으면 아무 안내도 없었다)
+   */
   const addAll = async () => {
-    if (items.length === 0) return;
+    const targets = items.filter((i) => i?.itemId && i?.recommendQty > 0);
+    if (targets.length === 0) return;
     setAddingAll(true);
+    const failed = [];
     let ok = 0;
     try {
-      for (const item of items) {
-        await addToCart(item.itemId, item.recommendQty);
-        ok += 1;
-      }
-      Toast.success(`스마트 추천 ${ok}개 품목을 장바구니에 담았습니다.`);
-      onAdded?.();
-    } catch {
-      if (ok > 0) {
-        Toast.info(`${ok}개까지 담은 뒤 오류가 발생했습니다.`);
-        onAdded?.();
+      for (const item of targets) {
+        try {
+          // silent: 품목마다 오류 알림이 쌓이지 않게 하고, 끝에 한 번만 정리해서 알린다
+          await addToCart(item.itemId, item.recommendQty, { silent: true });
+          ok += 1;
+        } catch {
+          failed.push(item.itemName);
+        }
       }
     } finally {
       setAddingAll(false);
+    }
+    if (ok > 0) onAdded?.();
+    if (failed.length === 0) {
+      Toast.success(`스마트 추천 ${ok}개 품목을 장바구니에 담았습니다.`);
+    } else if (ok > 0) {
+      Toast.warning(`${ok}개 품목을 담았습니다. 담지 못한 품목: ${failed.join(', ')}`);
+    } else {
+      Toast.error(`추천 품목을 담지 못했습니다 (${failed.join(', ')}). 잠시 후 다시 시도해 주세요.`);
     }
   };
 

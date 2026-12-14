@@ -1,15 +1,12 @@
 package com.jstudy.inout.dashboard.service;
 
 import com.jstudy.inout.common.auth.entity.User;
-import com.jstudy.inout.common.auth.entity.UserStatus;
 import com.jstudy.inout.common.auth.repository.UserRepository;
 import com.jstudy.inout.common.exception.ErrorCode;
 import com.jstudy.inout.common.exception.InoutException;
 import com.jstudy.inout.dashboard.dto.DashboardOwnerResponse;
 import com.jstudy.inout.delivery.entity.DeliveryStatus;
 import com.jstudy.inout.delivery.repository.DeliveryRepository;
-import com.jstudy.inout.leave.entity.LeaveStatus;
-import com.jstudy.inout.leave.repository.AnnualLeaveRepository;
 import com.jstudy.inout.order.entity.OrderStatus;
 import com.jstudy.inout.order.repository.OrderRequestRepository;
 import com.jstudy.inout.payment.repository.DepositAccountRepository;
@@ -27,7 +24,6 @@ public class DashboardOwnerService {
     private final UserRepository userRepository;
     private final OrderRequestRepository orderRequestRepository;
     private final DeliveryRepository deliveryRepository;
-    private final AnnualLeaveRepository annualLeaveRepository;
     private final DepositAccountRepository depositAccountRepository;
 
     public DashboardOwnerResponse getSummary(Long ownerUserId) {
@@ -40,6 +36,7 @@ public class DashboardOwnerService {
 
         Long storeId = owner.getStore().getId();
         LocalDateTime startOfDay = LocalDate.now().atStartOfDay();
+        LocalDateTime startOfMonth = LocalDate.now().withDayOfMonth(1).atStartOfDay();
 
         long depositBalance = depositAccountRepository.findByStoreId(storeId)
                 .map(account -> account.getBalance())
@@ -50,14 +47,16 @@ public class DashboardOwnerService {
                 .storeName(owner.getStore().getName())
                 .storeId(storeId)
                 .depositBalance(depositBalance)
-                .todayOrderCount(orderRequestRepository.countTodayOrdersByStoreId(storeId, startOfDay))
+                .draftCount(orderRequestRepository.countByStoreIdAndStatus(storeId, OrderStatus.REQUESTED))
+                .draftAmount(orderRequestRepository.sumDraftAmountByStore(storeId))
+                .monthOrderAmount(orderRequestRepository.sumSentAmountByStore(
+                        storeId, startOfMonth, startOfMonth.plusMonths(1), OrderStatus.SENT_TO_HQ))
+                .lastMonthOrderAmount(orderRequestRepository.sumSentAmountByStore(
+                        storeId, startOfMonth.minusMonths(1), startOfMonth, OrderStatus.SENT_TO_HQ))
                 .pendingOrderCount(orderRequestRepository.countByStoreIdAndStatus(storeId, OrderStatus.ORDERED))
                 .readyDeliveryCount(deliveryRepository.countByStoreIdAndStatus(storeId, DeliveryStatus.READY))
                 .shippingDeliveryCount(deliveryRepository.countByStoreIdAndStatus(storeId, DeliveryStatus.SHIPPING))
-                .completedDeliveryCount(deliveryRepository.countByStoreIdAndStatus(storeId, DeliveryStatus.COMPLETED))
-                .pendingLeaveCount(annualLeaveRepository.countByStoreIdAndStatus(storeId, LeaveStatus.PENDING))
-                .staffCount(userRepository.countByStore_IdAndStatusNot(storeId, UserStatus.RESIGNED))
-                .lockedStaffCount(userRepository.countByStore_IdAndIsLockedTrueAndStatusNot(storeId, UserStatus.RESIGNED))
+                .arrivedTodayCount(deliveryRepository.countArrivedByStore(storeId, startOfDay))
                 .build();
     }
 }

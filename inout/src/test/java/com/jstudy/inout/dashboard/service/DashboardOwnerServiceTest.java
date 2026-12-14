@@ -8,14 +8,11 @@ import static org.mockito.BDDMockito.given;
 
 import com.jstudy.inout.common.auth.entity.Store;
 import com.jstudy.inout.common.auth.entity.User;
-import com.jstudy.inout.common.auth.entity.UserStatus;
 import com.jstudy.inout.common.auth.repository.UserRepository;
 import com.jstudy.inout.common.exception.InoutException;
 import com.jstudy.inout.dashboard.dto.DashboardOwnerResponse;
 import com.jstudy.inout.delivery.entity.DeliveryStatus;
 import com.jstudy.inout.delivery.repository.DeliveryRepository;
-import com.jstudy.inout.leave.entity.LeaveStatus;
-import com.jstudy.inout.leave.repository.AnnualLeaveRepository;
 import com.jstudy.inout.order.entity.OrderStatus;
 import com.jstudy.inout.order.repository.OrderRequestRepository;
 import com.jstudy.inout.payment.entity.DepositAccount;
@@ -37,7 +34,6 @@ class DashboardOwnerServiceTest {
     @Mock private UserRepository userRepository;
     @Mock private OrderRequestRepository orderRequestRepository;
     @Mock private DeliveryRepository deliveryRepository;
-    @Mock private AnnualLeaveRepository annualLeaveRepository;
     @Mock private DepositAccountRepository depositAccountRepository;
 
     @Test
@@ -49,23 +45,19 @@ class DashboardOwnerServiceTest {
         given(userRepository.findById(5L)).willReturn(Optional.of(owner));
         given(depositAccountRepository.findByStoreId(10L))
                 .willReturn(Optional.of(DepositAccount.builder().store(store).balance(50_000_000L).build()));
-        given(orderRequestRepository.countTodayOrdersByStoreId(eq(10L), any())).willReturn(4L);
+        given(orderRequestRepository.countByStoreIdAndStatus(10L, OrderStatus.REQUESTED)).willReturn(4L);
         given(orderRequestRepository.countByStoreIdAndStatus(10L, OrderStatus.ORDERED)).willReturn(2L);
         given(deliveryRepository.countByStoreIdAndStatus(10L, DeliveryStatus.READY)).willReturn(1L);
         given(deliveryRepository.countByStoreIdAndStatus(10L, DeliveryStatus.SHIPPING)).willReturn(3L);
-        given(deliveryRepository.countByStoreIdAndStatus(10L, DeliveryStatus.COMPLETED)).willReturn(5L);
-        given(annualLeaveRepository.countByStoreIdAndStatus(10L, LeaveStatus.PENDING)).willReturn(2L);
-        given(userRepository.countByStore_IdAndStatusNot(10L, UserStatus.RESIGNED)).willReturn(6L);
-        given(userRepository.countByStore_IdAndIsLockedTrueAndStatusNot(10L, UserStatus.RESIGNED)).willReturn(1L);
+        given(deliveryRepository.countArrivedByStore(eq(10L), any())).willReturn(5L);
 
         // when
         DashboardOwnerResponse response = dashboardOwnerService.getSummary(5L);
 
         // then
         assertThat(response.getStoreName()).isEqualTo("지점 1호");
-        assertThat(response.getTodayOrderCount()).isEqualTo(4L);
+        assertThat(response.getDraftCount()).isEqualTo(4L);
         assertThat(response.getShippingDeliveryCount()).isEqualTo(3L);
-        assertThat(response.getPendingLeaveCount()).isEqualTo(2L);
         assertThat(response.getDepositBalance()).isEqualTo(50_000_000L);
     }
 

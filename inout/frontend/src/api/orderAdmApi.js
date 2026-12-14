@@ -79,18 +79,3 @@ export function approveAiSuggestedItems(orderId, items) {
   }));
   return processItems(orderId, payload);
 }
-
-function getList(status) {
-  const params = status ? { status } : {};
-  return unwrap(client.get('/admin/orders', { errorContext: '발주 목록을 불러오지 못했습니다.', params }));
-}
-
-export function getListByStatuses(statuses) {
-  if (!Array.isArray(statuses) || statuses.length === 0) return getList(null);
-  if (statuses.length === 1) return getList(statuses[0]);
-  return Promise.all(statuses.map((s) => getList(s))).then((results) => {
-    const merged = results.reduce((acc, r) => acc.concat(Array.isArray(r) ? r : []), []);
-    merged.sort((a, b) => new Date(b.requestDate) - new Date(a.requestDate));
-    return merged;
-  });
-}

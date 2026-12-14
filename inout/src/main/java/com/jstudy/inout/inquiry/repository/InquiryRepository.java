@@ -83,8 +83,4 @@ public interface InquiryRepository extends JpaRepository<Inquiry, Long> {
             @Param("searchId") Long searchId,
             @Param("pattern") String pattern,
             Pageable pageable);
-
-    long countByIsReadFalse();
-
-    long countByAiDraftAnswerIsNotNull();
 }

@@ -36,14 +36,4 @@ public interface StockUsageHistoryRepository extends JpaRepository<StockUsageHis
     @Query("SELECT DISTINCT s.item.itemId FROM StockUsageHistory s " +
            "WHERE s.processDate >= :since AND s.item.deleted = false")
     List<Long> findItemIdsUsedSince(@Param("since") LocalDateTime since);
-
-    int countByProcessDateAfter(LocalDateTime startOfDay);
-
-    
-    
-int countByUserIdAndProcessDateAfter(Long userId, LocalDateTime processDate);
-
-    
-    List<StockUsageHistory> findByUser_IdAndProcessDateAfterOrderByProcessDateDesc(
-            Long userId, LocalDateTime processDate, Pageable pageable);
 }

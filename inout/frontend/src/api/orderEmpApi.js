@@ -12,7 +12,3 @@ export function getEmpOrderDetail(orderId) {
 export function cancelEmpOrder(orderId) {
   return unwrap(client.patch(`/emp/orders/${orderId}/cancel`));
 }
-
-export function getMyOrderHistory() {
-  return unwrap(client.get('/emp/orders', { errorContext: '발주 목록을 불러오지 못했습니다.' }));
-}

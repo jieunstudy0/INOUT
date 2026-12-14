@@ -1,6 +1,5 @@
 package com.jstudy.inout.stock.repository;
 
-import java.time.LocalDateTime;
 import java.util.List;
 import org.springframework.data.jpa.repository.JpaRepository;
 import com.jstudy.inout.stock.entity.StockReceivingHistory;
@@ -12,6 +11,5 @@ public interface StockReceivingHistoryRepository extends JpaRepository<StockRece
 	List<StockReceivingHistory> findAllByUser_Id(Long userId);
 
 	List<StockReceivingHistory> findAllByUser_Store_Id(Long storeId);
-
-    int countByProcessDateAfter(LocalDateTime startOfDay);
+	
 }

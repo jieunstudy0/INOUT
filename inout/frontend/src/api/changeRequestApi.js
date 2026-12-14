@@ -127,7 +127,3 @@ export function askReceipt(requestId) {
 export function receiveForStore(requestId, lines) {
   return unwrap(client.post(`/change-requests/${requestId}/receipt`, { lines }));
 }
-
-export function getMyChangeRequests(page = 0) {
-  return unwrap(client.get('/change-requests/mine', { errorContext: '보낸 요청을 불러오지 못했습니다.', params: { page } }));
-}

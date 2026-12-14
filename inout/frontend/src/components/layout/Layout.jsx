@@ -58,7 +58,7 @@ export default function Layout() {
           getDashboardSummary(),
           getAdminDepositList({ page: 0, size: 1 }).catch(() => null),
         ]);
-        setUnreadInquiryCount(dash?.unreadInquiryCount ?? dash?.waitingCsInquiryCount ?? 0);
+        setUnreadInquiryCount(dash?.waitingInquiryCount ?? 0);
         setTotalDeposit(deposit?.summary?.totalBalance ?? deposit?.totalBalance ?? null);
         if (dash?.userName) setDisplayName(dash.userName);
       } catch {

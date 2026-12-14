@@ -6,6 +6,7 @@ import jakarta.persistence.LockModeType;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
@@ -139,10 +140,40 @@ public interface OrderRequestRepository extends JpaRepository<OrderRequest, Long
     @Query("SELECT COUNT(o) FROM OrderRequest o WHERE o.requestDate >= :startOfDay AND o.status IN :statuses AND (o.orderType IS NULL OR o.orderType <> com.jstudy.inout.order.entity.OrderType.HQ_PURCHASE)")
     long countTodayOrders(@Param("startOfDay") java.time.LocalDateTime startOfDay, @Param("statuses") Collection<OrderStatus> statuses);
 
+    /** 점주가 결제할 직원 기안의 금액 합계 */
+    @Query("SELECT COALESCE(SUM(o.totalPrice), 0) FROM OrderRequest o JOIN o.requestUser u " +
+           "WHERE u.store.id = :storeId AND o.status = com.jstudy.inout.order.entity.OrderStatus.REQUESTED")
+    long sumDraftAmountByStore(@Param("storeId") Long storeId);
+
+    /** 한 매장이 from 이상 to 미만에 본사로 보낸 발주 금액 */
+    @Query("SELECT COALESCE(SUM(o.totalPrice), 0) FROM OrderRequest o JOIN o.requestUser u " +
+           "WHERE u.store.id = :storeId AND o.requestDate >= :from AND o.requestDate < :to AND o.status IN :statuses")
+    long sumSentAmountByStore(@Param("storeId") Long storeId, @Param("from") LocalDateTime from, @Param("to") LocalDateTime to,
+                              @Param("statuses") Collection<OrderStatus> statuses);
+
+    /** 이 상태의 매장 발주를 오래 기다린 것부터 */
+    @EntityGraph(attributePaths = {"requestUser", "requestUser.store"})
+    @Query("SELECT o FROM OrderRequest o WHERE o.status = :status AND (o.orderType IS NULL OR o.orderType <> com.jstudy.inout.order.entity.OrderType.HQ_PURCHASE) " +
+           "ORDER BY o.requestDate ASC, o.id ASC")
+    List<OrderRequest> findOldestStoreOrders(@Param("status") OrderStatus status, Pageable pageable);
+
+    /** 매장이 적은 배송 요청 기한이 until까지인데 아직 도착하지 않은 발주. 기한이 빠른 것(이미 지난 것)부터 */
+    @EntityGraph(attributePaths = {"requestUser", "requestUser.store"})
+    @Query(value = "SELECT o FROM OrderRequest o WHERE " + DUE + " ORDER BY o.deliveryDueDate ASC, o.id ASC",
+           countQuery = "SELECT COUNT(o) FROM OrderRequest o WHERE " + DUE)
+    Page<OrderRequest> findDueOrders(@Param("until") LocalDate until, @Param("statuses") Collection<OrderStatus> statuses, Pageable pageable);
+
     String DUE = "o.deliveryDueDate <= :until AND o.status IN :statuses " +
             "AND (o.orderType IS NULL OR o.orderType <> com.jstudy.inout.order.entity.OrderType.HQ_PURCHASE) " +
             "AND NOT EXISTS (SELECT 1 FROM Delivery d WHERE d.orderRequest = o " +
             "AND d.status = com.jstudy.inout.delivery.entity.DeliveryStatus.COMPLETED)";
+
+    /** 본사가 아직 정하지 않은 품목이 남은 부분 처리 발주. 모두 정해진 부분 처리는 할 일이 아니다 */
+    @Query("SELECT COUNT(o) FROM OrderRequest o WHERE o.status = com.jstudy.inout.order.entity.OrderStatus.PARTIAL " +
+           "AND (o.orderType IS NULL OR o.orderType <> com.jstudy.inout.order.entity.OrderType.HQ_PURCHASE) " +
+           "AND EXISTS (SELECT 1 FROM OrderDetail d WHERE d.orderRequest = o AND d.status IN (" +
+           "com.jstudy.inout.order.entity.OrderDetailStatus.WAITING, com.jstudy.inout.order.entity.OrderDetailStatus.DELAYED))")
+    long countUndecidedPartialOrders();
 
     @Query("SELECT COUNT(o) FROM OrderRequest o JOIN o.requestUser u WHERE u.store.id = :storeId AND o.status = :status")
     long countByStoreIdAndStatus(@Param("storeId") Long storeId, @Param("status") OrderStatus status);
@@ -184,45 +215,4 @@ public interface OrderRequestRepository extends JpaRepository<OrderRequest, Long
            "ORDER BY orderCount DESC, s.name ASC")
     List<Object[]> findTopStoreOrderFrequency(@Param("startDate") LocalDateTime startDate, @Param("statuses") Collection<OrderStatus> statuses,
                                               Pageable pageable);
-
-    long countByStatus(OrderStatus status);
-
-    @Query("SELECT COUNT(o) FROM OrderRequest o WHERE o.requestDate >= :startOfDay")
-    long countTodayOrders(@Param("startOfDay") java.time.LocalDateTime startOfDay);
-
-    @Query("SELECT COUNT(o) FROM OrderRequest o JOIN o.requestUser u WHERE u.store.id = :storeId AND o.requestDate >= :startOfDay")
-    long countTodayOrdersByStoreId(@Param("storeId") Long storeId, @Param("startOfDay") java.time.LocalDateTime startOfDay);
-
-    @org.springframework.data.jpa.repository.EntityGraph(attributePaths = {"requestUser", "requestUser.store"})
-    @Query("SELECT o FROM OrderRequest o ORDER BY o.requestDate DESC")
-    java.util.List<OrderRequest> findRecentOrders(org.springframework.data.domain.Pageable pageable);
-
-    @org.springframework.data.jpa.repository.EntityGraph(attributePaths = {"requestUser", "requestUser.store"})
-    @Query("SELECT o FROM OrderRequest o WHERE o.status = :status ORDER BY o.requestDate DESC")
-    java.util.List<OrderRequest> findRecentOrdersByStatus(@Param("status") OrderStatus status, org.springframework.data.domain.Pageable pageable);
-
-    @Query("SELECT YEAR(o.requestDate) as year, MONTH(o.requestDate) as month, SUM(o.totalPrice) as totalAmount " +
-           "FROM OrderRequest o " +
-           "WHERE o.status IN ('ORDERED', 'APPROVED', 'PARTIAL', 'PAID', 'COMPLETED') AND o.requestDate >= :startDate " +
-           "GROUP BY YEAR(o.requestDate), MONTH(o.requestDate) " +
-           "ORDER BY year ASC, month ASC")
-    List<Object[]> findMonthlyOrderAmountTrend(@Param("startDate") LocalDateTime startDate);
-
-    @Query("SELECT COALESCE(s.name, '미지정 매장') as storeName, COUNT(o) as orderCount " +
-           "FROM OrderRequest o JOIN o.requestUser u LEFT JOIN u.store s " +
-           "WHERE o.requestDate >= :startDate " +
-           "GROUP BY s.name " +
-           "ORDER BY orderCount DESC")
-    List<Object[]> findTopStoreOrderFrequency(@Param("startDate") LocalDateTime startDate, Pageable pageable);
-
-    long countByRequestUser_Id(Long userId);
-
-    
-    long countByRequestUser_IdAndStatus(Long userId, OrderStatus status);
-
-    
-    long countByRequestUser_IdAndStatusIn(Long userId, List<OrderStatus> statuses);
-
-    List<OrderRequest> findAllByRequestUser_IdAndStatusInOrderByRequestDateDesc(
-            Long userId, List<OrderStatus> statuses, Pageable pageable);
 }
