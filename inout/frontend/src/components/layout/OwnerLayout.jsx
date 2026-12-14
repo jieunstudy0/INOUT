@@ -7,8 +7,7 @@ import SideNav from './SideNav';
 import { OWNER_MENU } from './navMenus';
 import { logout } from '../../api/authApi';
 import { getOwnerDashboardSummary } from '../../api/dashboardOwnerApi';
-import { requestOwnerCharge } from '../../api/depositOwnerApi';
-import { Toast } from '../../utils/toast';
+import ChargeModal from '../deposit/ChargeModal';
 import {
   dispatchHeaderRefresh,
   subscribeHeaderRefresh,
@@ -18,59 +17,6 @@ import {
 import { clearSession } from '../../utils/session';
 import { confirmDialog } from '../../utils/dialog';
 import { clearAuthImageCache } from '../../utils/authImageCache';
-
-function ChargeModal({ open, onClose, onSuccess }) {
-  const [amount, setAmount] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-  if (!open) return null;
-  const raw = Number(String(amount).replace(/,/g, '')) || 0;
-
-  const submit = async () => {
-    if (raw <= 0) {
-      Toast.error('충전 신청 금액을 입력해 주세요.');
-      return;
-    }
-    setSubmitting(true);
-    try {
-      await requestOwnerCharge({ amount: raw });
-      Toast.success('예치금 충전 신청이 완료되었습니다. 본사 승인 후 반영됩니다.');
-      setAmount('');
-      onSuccess?.();
-      onClose();
-    } catch {
-      /* interceptor */
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-[2px]" onClick={onClose} />
-      <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-md p-6">
-        <h3 className="text-lg font-bold text-slate-800 mb-1">예치금 충전 신청</h3>
-        <p className="text-sm text-slate-500 mb-4">본사 관리자 승인 후 매장 예치금에 반영됩니다.</p>
-        <input
-          type="text"
-          inputMode="numeric"
-          value={amount}
-          onChange={(e) => {
-            const digits = e.target.value.replace(/[^0-9]/g, '');
-            setAmount(digits ? Number(digits).toLocaleString('ko-KR') : '');
-          }}
-          placeholder="신청 금액"
-          className="w-full px-4 py-3 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-400/40 focus:border-sky-400"
-        />
-        <div className="flex gap-2 mt-5">
-          <button type="button" onClick={onClose} className="flex-1 py-2.5 text-sm font-medium bg-slate-100 text-slate-600 rounded-xl">취소</button>
-          <button type="button" onClick={submit} disabled={submitting} className="flex-1 py-2.5 text-sm font-bold bg-sky-600 text-white rounded-xl hover:bg-sky-700 disabled:opacity-50">
-            {submitting ? '신청 중...' : '충전 신청'}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
 
 /** 점주 레이아웃: 상단 메뉴 + 가운데 본문 */
 export default function OwnerLayout() {
@@ -160,6 +106,7 @@ export default function OwnerLayout() {
       <ChargeModal
         key={chargeOpen ? 'open' : 'closed'}
         open={chargeOpen}
+        balance={depositBalance}
         onClose={() => setChargeOpen(false)}
         onSuccess={() => {
           refreshSummary();

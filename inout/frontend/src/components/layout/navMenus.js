@@ -36,11 +36,18 @@ export const EMP_MENU = {
       ],
     },
     {
+      key: 'money',
+      label: '예치금',
+      items: [
+        { path: '/emp/deposit', label: '매장 예치금', desc: '매장 예치금 잔액과 사용 내역', end: true },
+        { path: '/emp/deposit/requests', label: '충전 요청', desc: '점주에게 보낸 충전 요청과 처리 결과' },
+      ],
+    },
+    {
       key: 'me',
       label: '내 근무',
       items: [
         { path: '/emp/leaves', label: '연차 관리', desc: '연차 신청과 남은 연차' },
-        { path: '/emp/deposit', label: '매장 예치금', desc: '매장 예치금 잔액과 사용 내역' },
         { path: '/emp/profile', label: '내 정보', desc: '연락처·비밀번호 변경' },
       ],
     },
@@ -90,6 +97,7 @@ export const OWNER_MENU = {
       label: '예치금',
       items: [
         { path: '/owner/deposit', label: '예치금 관리', desc: '잔액·충전 신청·사용 내역', end: true },
+        { path: '/owner/deposit/requests', label: '직원 충전 요청', desc: '직원이 보낸 충전 요청과 알림' },
       ],
     },
   ],
@@ -139,7 +147,9 @@ export const ADMIN_MENU = {
       key: 'money',
       label: '예치금',
       items: [
-        { path: '/admin/deposit', label: '예치금 관리', desc: '매장 충전 승인·잔액 현황' },
+        { path: '/admin/deposit/charges', label: '충전 승인 대기', desc: '점주 충전 신청을 사유와 함께 보고 승인·반려' },
+        { path: '/admin/deposit/history', label: '거래 이력', desc: '전 가맹점 충전·결제·환불 내역과 이번 달 합계' },
+        { path: '/admin/deposit/manual', label: '수동 지급', desc: '신청 없이 본사가 가맹점 예치금에 직접 지급' },
       ],
     },
   ],

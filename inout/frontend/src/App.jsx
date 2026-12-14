@@ -35,13 +35,17 @@ import ProfileEmpPage from './pages/ProfileEmpPage';
 import StockUseEmpPage from './pages/StockUseEmpPage';
 import StockUseEmpDetailPage from './pages/StockUseEmpDetailPage';
 import DepositEmpPage from './pages/DepositEmpPage';
+import DepositRequestsEmpPage from './pages/DepositRequestsEmpPage';
 import PaymentEmpPage from './pages/PaymentEmpPage';
 import InquiryDetailEmpPage from './pages/InquiryDetailEmpPage';
 import UserAdmPage from './pages/UserAdmPage';
 import InquiryDetailAdmPage from './pages/InquiryDetailAdmPage';
 import InquiryOwnerPage from './pages/InquiryOwnerPage';
 import InquiryDetailOwnerPage from './pages/InquiryDetailOwnerPage';
-import DepositAdmPage from './pages/DepositAdmPage';
+import DepositChargesAdmPage from './pages/admin/deposit/DepositChargesAdmPage';
+import DepositChargeDetailAdmPage from './pages/admin/deposit/DepositChargeDetailAdmPage';
+import DepositHistoryAdmPage from './pages/admin/deposit/DepositHistoryAdmPage';
+import DepositManualAdmPage from './pages/admin/deposit/DepositManualAdmPage';
 import DeliveryAdmPage from './pages/DeliveryAdmPage';
 import InboundAdmPage from './pages/InboundAdmPage';
 import InboundDetailAdmPage from './pages/InboundDetailAdmPage';
@@ -58,6 +62,7 @@ import VacationEmpDetailPage from './pages/VacationEmpDetailPage';
 import VacationAdmPage from './pages/VacationAdmPage';
 import OwnerDashboard from './pages/owner/OwnerDashboard';
 import OwnerUserManagement from './pages/OwnerUserManagement';
+import OwnerDepositRequestsPage from './pages/owner/OwnerDepositRequestsPage';
 import OwnerDepositManagement from './pages/OwnerDepositManagement';
 import OwnerOrderList from './pages/OwnerOrderList';
 import OwnerLeaveApproval from './pages/OwnerLeaveApproval';
@@ -126,7 +131,11 @@ export default function App() {
           <Route path="/admin/users" element={<UserAdmPage />} />
           <Route path="/admin/users/:userId" element={<UserDetailAdmPage />} />
           <Route path="/admin/inquiries/:inquiryId" element={<InquiryDetailAdmPage />} />
-          <Route path="/admin/deposit" element={<DepositAdmPage />} />
+          <Route path="/admin/deposit" element={<Navigate to="/admin/deposit/charges" replace />} />
+          <Route path="/admin/deposit/charges" element={<DepositChargesAdmPage />} />
+          <Route path="/admin/deposit/charges/:chargeId" element={<DepositChargeDetailAdmPage />} />
+          <Route path="/admin/deposit/history" element={<DepositHistoryAdmPage />} />
+          <Route path="/admin/deposit/manual" element={<DepositManualAdmPage />} />
           <Route path="/admin/delivery" element={<DeliveryAdmPage />} />
           <Route path="/admin/delivery/:orderId" element={<DeliveryDetailAdmPage />} />
           <Route path="/admin/receipts" element={<ReceiptsAdmPage />} />
@@ -162,6 +171,7 @@ export default function App() {
           <Route path="/emp/leaves/:id" element={<VacationEmpDetailPage />} />
           <Route path="/emp/profile" element={<ProfileEmpPage />} />
           <Route path="/emp/deposit" element={<DepositEmpPage />} />
+          <Route path="/emp/deposit/requests" element={<DepositRequestsEmpPage />} />
           <Route path="/emp/payment/:orderId" element={<PaymentEmpPage />} />
         </Route>
 
@@ -179,6 +189,7 @@ export default function App() {
           <Route path="users" element={<OwnerUserManagement />} />
           <Route path="users/:userId" element={<UserDetailOwnerPage />} />
           <Route path="deposit" element={<OwnerDepositManagement />} />
+          <Route path="deposit/requests" element={<OwnerDepositRequestsPage />} />
           <Route path="orders" element={<OwnerOrderList />} />
           <Route path="orders/:orderId" element={<OrderDetailStorePage role="owner" />} />
           <Route path="deliveries" element={<DeliveryStorePage role="owner" />} />

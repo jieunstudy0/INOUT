@@ -20,4 +20,9 @@ public interface ChargeRequestRepository extends JpaRepository<ChargeRequest, Lo
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select c from ChargeRequest c where c.id = :id")
     Optional<ChargeRequest> findByIdForUpdate(@Param("id") Long id);
+
+    /** 같은 매장(신청한 점주의 매장)의 충전 신청, 최근 순 */
+    @Query("SELECT c FROM ChargeRequest c JOIN FETCH c.requestUser u LEFT JOIN FETCH u.store s "
+            + "WHERE s.id = :storeId ORDER BY c.requestDate DESC")
+    List<ChargeRequest> findRecentByStore(@Param("storeId") Long storeId);
 }
