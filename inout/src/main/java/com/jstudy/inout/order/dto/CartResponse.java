@@ -16,6 +16,7 @@ public class CartResponse {
     @Builder
     public static class CartItemResponse {
         private Long cartId; 
+        private Long itemId;
         private String itemName;    
         private Integer quantity;    
         private Long unitPrice; 
@@ -24,6 +25,7 @@ public class CartResponse {
         public static CartItemResponse from(CartDetail cartDetail) {
             return CartItemResponse.builder()
                     .cartId(cartDetail.getCartDetailId())
+                    .itemId(cartDetail.getItem().getItemId())
                     .itemName(cartDetail.getItem().getName())
                     .quantity(cartDetail.getQuantity())
                     .unitPrice(cartDetail.getItem().getUnitPrice())

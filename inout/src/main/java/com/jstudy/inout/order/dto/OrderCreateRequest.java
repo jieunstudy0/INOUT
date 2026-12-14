@@ -1,5 +1,6 @@
 package com.jstudy.inout.order.dto;
 
+import java.time.LocalDate;
 import java.util.List;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.Size;
@@ -18,6 +19,9 @@ public class OrderCreateRequest {
     private List<Long> cartDetailIds;
 
     private String memo;
+
+    /** 배송 요청 기한 (정하지 않았으면 null) */
+    private LocalDate deliveryDueDate;
 
     @Size(max = 100)
     private String receiverName;

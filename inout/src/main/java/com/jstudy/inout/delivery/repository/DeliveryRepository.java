@@ -18,6 +18,19 @@ public interface DeliveryRepository extends JpaRepository<Delivery, Long> {
 
     Optional<Delivery> findByOrderRequest_Id(Long orderId);
 
+    /** 본사 배송 상세: 발주와 발주한 사람·매장·협력사·승인한 사람·받은 사람을 함께 */
+    @Query("""
+            SELECT d FROM Delivery d
+            JOIN FETCH d.orderRequest o
+            JOIN FETCH o.requestUser u
+            LEFT JOIN FETCH u.store
+            LEFT JOIN FETCH o.vendor
+            LEFT JOIN FETCH o.processUser
+            LEFT JOIN FETCH d.receivedBy
+            WHERE o.id = :orderId
+            """)
+    Optional<Delivery> findDetailByOrderId(@Param("orderId") Long orderId);
+
     @Query("""
             SELECT d
             FROM Delivery d
@@ -56,6 +69,8 @@ public interface DeliveryRepository extends JpaRepository<Delivery, Long> {
             """)
     List<Delivery> findPendingReceiptsByStore(@Param("storeId") Long storeId,
                                               @Param("completedSince") LocalDateTime completedSince);
+
+    List<Delivery> findByOrderRequest_IdIn(java.util.Collection<Long> orderIds);
 
     @Query(value = "SELECT d FROM Delivery d JOIN FETCH d.orderRequest o JOIN FETCH o.requestUser u LEFT JOIN FETCH u.store WHERE d.status = :status AND (o.orderType IS NULL OR o.orderType <> com.jstudy.inout.order.entity.OrderType.HQ_PURCHASE)",
            countQuery = "SELECT COUNT(d) FROM Delivery d JOIN d.orderRequest o WHERE d.status = :status AND (o.orderType IS NULL OR o.orderType <> com.jstudy.inout.order.entity.OrderType.HQ_PURCHASE)")

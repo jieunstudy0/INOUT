@@ -15,6 +15,7 @@ import com.jstudy.inout.common.auth.repository.UserRepository;
 import com.jstudy.inout.common.auth.util.UserDisplayNames;
 import com.jstudy.inout.common.exception.ErrorCode;
 import com.jstudy.inout.common.exception.InoutException;
+import com.jstudy.inout.common.util.SearchKeyword;
 import com.jstudy.inout.delivery.service.DeliveryService;
 import com.jstudy.inout.order.dto.*;
 import com.jstudy.inout.order.dto.OrderProcessRequest.ItemStatusUpdate;
@@ -34,14 +35,24 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.net.URLEncoder;
 import java.time.format.DateTimeFormatter;
+import java.util.EnumSet;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.function.Function;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import java.util.Comparator;
+import java.util.HashSet;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class OrderAdmService {
-    private static final String AI_VENDOR_NAME = "(주)본사지정협력사";
-    private static final String AI_VENDOR_PHONE = "02-0000-0000";
-    private static final String AI_INBOUND_ADDRESS = "본사 중앙창고 (AI 자동발주 입고)";
 
     private final OrderRequestRepository orderRequestRepository;
     private final OrderDetailRepository orderDetailRepository;
@@ -52,42 +63,68 @@ public class OrderAdmService {
     private final DeliveryService deliveryService;
     private final DepositService depositService; 
     private final ApplicationEventPublisher eventPublisher;
+    private final EntityManager entityManager;
 
     @Transactional(readOnly = true)
     public List<OrderAdminResponse> getAllOrders(OrderStatus status) {
+        return getAllOrders(status, null);
+    }
+
+    /**
+     * 본사 발주 목록. type으로 매장 발주([발주 관리])와 본사 구매 발주([상품·재고 › 입고])를 나눠 본다. null이면 둘 다.
+     */
+    @Transactional(readOnly = true)
+    public List<OrderAdminResponse> getAllOrders(OrderStatus status, OrderType type) {
+        List<OrderRequest> orders = findForAdmin(status);
+        if (type != null) {
+            orders = orders.stream().filter(o -> o.getOrderType() == type).toList();
+        }
+        return toAdminResponses(orders);
+    }
+
+    /** 본사 [발주 관리] 목록 한 쪽. 매장 발주만, 최근에 주문한 순. statuses가 비면 직원 기안(REQUESTED)을 뺀 전부. keyword는 주문번호·요청자·매장·품목 이름 */
+    @Transactional(readOnly = true)
+    public Page<OrderAdminResponse> getStoreOrderPage(List<OrderStatus> statuses, String keyword, int page, int size) {
+        Set<OrderStatus> wanted = statuses == null || statuses.isEmpty()
+                ? EnumSet.allOf(OrderStatus.class) : EnumSet.copyOf(statuses);
+        wanted.remove(OrderStatus.REQUESTED);   // 점주가 결제하기 전의 기안은 본사에 보이지 않는다
+        Pageable pageable = PageRequest.of(page, size);
+        if (wanted.isEmpty()) {
+            return Page.empty(pageable);
+        }
+        SearchKeyword search = SearchKeyword.of(keyword);
+        Page<Long> ids = orderRequestRepository.findStoreOrderIds(wanted, search.id(), search.pattern(), pageable);
+        if (ids.isEmpty()) {
+            return new PageImpl<>(List.of(), pageable, ids.getTotalElements());
+        }
+        // IN 조회는 순서를 지키지 않으므로 번호 순서대로 다시 맞춘다
+        Map<Long, OrderRequest> byId = orderRequestRepository.findAllWithDetailsByIdIn(ids.getContent()).stream()
+                .collect(Collectors.toMap(OrderRequest::getId, Function.identity()));
+        List<OrderRequest> orders = ids.getContent().stream().map(byId::get).filter(Objects::nonNull).toList();
+        return new PageImpl<>(toAdminResponses(orders), pageable, ids.getTotalElements());
+    }
+
+    private List<OrderRequest> findForAdmin(OrderStatus status) {
         List<OrderRequest> orders;
         if (status == null) {
             // 본사: 일반 직원 기안(REQUESTED) 제외 — 점주 결제 완료(ORDERED) 이상만
             orders = orderRequestRepository.findAllHqVisibleWithDetailsOrderByDateDesc(OrderStatus.REQUESTED);
         } else if (status == OrderStatus.REQUESTED) {
-            // REQUESTED 요청 = AI 자동 발주 초안 조회 전용
-            // (일반 직원 기안은 관리자 목록에서 제외, AI 제안 초안만 표시)
-            orders = orderRequestRepository.findAllAiProposedOrderByDateDesc();
+            orders = List.of();   // 직원 기안은 점주가 결제하기 전이라 본사 목록에 없다 (AI 입고 초안은 [입고]에서 본다)
         } else {
             orders = orderRequestRepository.findAllWithDetailsByStatusOrderByDateDesc(status);
         }
+        return orders;
+    }
 
+    private List<OrderAdminResponse> toAdminResponses(List<OrderRequest> orders) {
         return orders.stream().map(order -> {
             String repItemName = "상품 없음";
             int itemCount = 0;
-            boolean aiSuggested = false;
-            List<OrderAdminResponse.AiReasonItem> aiReasonItems = List.of();
 
             if (order.getOrderDetails() != null && !order.getOrderDetails().isEmpty()) {
                 repItemName = order.getOrderDetails().get(0).getItem().getName();
                 itemCount = order.getOrderDetails().size();
-                aiSuggested = order.getOrderDetails().stream().anyMatch(OrderDetail::isAiSuggested);
-
-                if (aiSuggested) {
-                    // 품목별 AI 추천 근거를 목록 뷰에도 전달해 근거 콜아웃을 렌더링한다.
-                    aiReasonItems = order.getOrderDetails().stream()
-                            .filter(d -> d.isAiSuggested()
-                                    && d.getAiReason() != null
-                                    && !d.getAiReason().isBlank())
-                            .map(d -> new OrderAdminResponse.AiReasonItem(
-                                    d.getItem().getName(), d.getAiReason()))
-                            .collect(Collectors.toList());
-                }
             }
             return OrderAdminResponse.builder()
                     .orderRequestId(order.getId())
@@ -98,8 +135,9 @@ public class OrderAdmService {
                     .totalPrice(order.getTotalPrice())
                     .representativeItemName(repItemName)
                     .itemCount(itemCount)
-                    .aiSuggested(aiSuggested)
-                    .aiReasonItems(aiReasonItems)
+                    .quantityKey(order.quantityKey())
+                    .orderType(order.getOrderType())
+                    .deliveryDueDate(order.getDeliveryDueDate())
                     .build();
         }).collect(Collectors.toList());
     }
@@ -108,7 +146,7 @@ public class OrderAdmService {
     public OrderAdminDetailResponse getOrderDetail(Long orderId) {
         OrderRequest order = orderRequestRepository.findByIdWithDetails(orderId)
                 .orElseThrow(() -> new InoutException(ErrorCode.ORDER_NOT_FOUND));
-        boolean aiSuggestedOrder = isAiSuggestedOrder(order);
+        boolean aiSuggestedOrder = order.isHqPurchase();
 
         List<OrderAdminDetailResponse.ItemDto> items =
                 (order.getOrderDetails() == null ? List.<OrderDetail>of() : order.getOrderDetails())
@@ -116,12 +154,19 @@ public class OrderAdmService {
                         .orderDetailId(d.getOrderDetailId())
                         .itemId(d.getItem().getItemId())
                         .itemName(d.getItem().getName())
+                        .imageUrl(d.getItem().getImageUrl())
                         .quantity(d.getRequestQuantity())
                         .priceSnapshot(d.getItemPriceSnapshot())
                         .subTotal(d.getItemPriceSnapshot() != null ? d.getItemPriceSnapshot() * d.getRequestQuantity() : 0L)
                         .status(d.getStatus())
+                        .processReason(d.getProcessReason())
                         .isAiSuggested(d.isAiSuggested())
                         .aiReason(d.getAiReason())
+                        .receivedQuantity(d.getReceivedQuantity())
+                        .hqStock(d.getItem().getCurrentStock())
+                        .lineNote(d.getLineNote())
+                        .lotNo(d.getLotNo())
+                        .expiryDate(d.getExpiryDate())
                         .build())
                 .collect(Collectors.toList());
 
@@ -132,17 +177,22 @@ public class OrderAdmService {
                 .storeName(UserDisplayNames.storeName(order.getRequestUser()))
                 .employeeName(UserDisplayNames.displayName(order.getRequestUser()))
                 .totalPrice(order.getTotalPrice())
+                .quantityKey(order.quantityKey())
                 .rejectReason(order.getRejectReason())
+                .deliveryDueDate(order.getDeliveryDueDate())
                 .aiSuggestedOrder(aiSuggestedOrder)
-                .vendorName(aiSuggestedOrder ? resolveVendorName(order) : null)
+                .vendorName(aiSuggestedOrder ? order.vendorName() : null)
                 .expectedInboundAt(aiSuggestedOrder
-                        ? resolveExpectedInboundAt(order)
+                        ? order.expectedInboundAt()
                         : null)
-                .inboundStatusLabel(aiSuggestedOrder
-                        ? (order.getStatus() == OrderStatus.APPROVED || order.getStatus() == OrderStatus.PARTIAL
-                                ? "승인 완료"
-                                : "입고/배송 대기")
-                        : null)
+                .inboundStatusLabel(aiSuggestedOrder ? hqInboundLabel(order) : null)
+                .production(order.isProduction())
+                .productionStage(order.getProductionStage())
+                .productionStartedAt(order.getProductionStartedAt())
+                .productionShippedAt(order.getProductionShippedAt())
+                .inboundPurposeLabel(order.getInboundPurpose() == null ? null : order.getInboundPurpose().getLabel())
+                .desiredInboundDate(order.getDesiredInboundDate())
+                .allowPartialInbound(aiSuggestedOrder ? order.allowsPartialInbound() : null)
                 .items(items)
                 .build();
     }
@@ -158,60 +208,84 @@ public class OrderAdmService {
                 .orElseThrow(() -> new InoutException(ErrorCode.ORDER_NOT_FOUND));
         User adminUser = userRepository.findById(adminId)
                 .orElseThrow(() -> new InoutException(ErrorCode.ADMIN_NOT_FOUND));
-        boolean aiOrder = isAiSuggestedOrder(order);
+        boolean hqPurchase = order.isHqPurchase();
 
         if (order.getStatus() == OrderStatus.REQUESTED) {
-            if (!aiOrder) {
+            if (!hqPurchase) {
                 throw new InoutException(ErrorCode.NOT_PAID_ORDER);
             }
             // AI 자동발주 초안은 HQ 구매발주이므로 결제 없이 승인 처리 가능
-            ensureAiProcurementSnapshot(order);
+            order.prepareHqPurchaseSnapshot();
+        } else if (!order.getStatus().isAwaitingHq() && order.getStatus() != OrderStatus.PARTIAL) {
+            // 취소·반려되어 이미 환불된 발주의 품목을 다시 승인하거나 환불하지 않는다
+            throw new InoutException(ErrorCode.INVALID_ORDER_STATUS, "처리가 끝났거나 취소된 발주입니다. 품목을 바꿀 수 없습니다.");
         }
         if (request == null || request.items() == null || request.items().isEmpty()) {
             throw new InoutException(ErrorCode.EMPTY_ORDER_ITEMS, "처리할 발주 상세 항목이 없습니다.");
         }
+        order.requireSameQuantities(request.quantityKey());
 
-        for (ItemStatusUpdate update : request.items()) {
+        // 모두 검사한 뒤에만 바꾼다 (고른 품목 중 하나라도 처리할 수 없으면 아무것도 바꾸지 않는다)
+        List<ItemDecision> decisions = checkDecisions(orderId, request.items(), hqPurchase);
+        if (!hqPurchase) {
+            applyStoreDecisions(order, decisions, adminUser);
+        }
+        decisions.forEach(d -> d.detail().decide(d.target(), d.reason()));
+
+        // 매장 발주에서 대기로만 두었으면 아직 아무것도 정하지 않은 것이다 → 본사 승인 대기 그대로
+        boolean undecided = order.getOrderDetails().stream().noneMatch(d -> d.getStatus().isProcessed());
+        if (!hqPurchase && undecided) {
+            return;
+        }
+        updateOrderStatus(order);
+        publishOrderStateChanged(order);
+    }
+
+    private record ItemDecision(OrderDetail detail, OrderDetailStatus target, String reason) {
+    }
+
+    private List<ItemDecision> checkDecisions(Long orderId, List<ItemStatusUpdate> updates, boolean hqPurchase) {
+        Set<Long> seen = new HashSet<>();
+        List<ItemDecision> decisions = new ArrayList<>();
+        for (ItemStatusUpdate update : updates) {
+            if (!seen.add(update.orderDetailId())) {
+                throw new InoutException(ErrorCode.EMPTY_ORDER_ITEMS, "같은 품목이 두 번 들어 있습니다.");
+            }
             OrderDetail detail = orderDetailRepository
                     .findByOrderDetailIdAndOrderRequest_Id(update.orderDetailId(), orderId)
                     .orElseThrow(() -> new InoutException(ErrorCode.ORDER_DETAIL_NOT_FOUND));
-
             OrderDetailStatus current = detail.getStatus();
             OrderDetailStatus target = update.status();
-
-            if (current == target) continue;
-
-            if ((current == OrderDetailStatus.APPROVED || current == OrderDetailStatus.REJECTED)
-                    && target != current) {
+            if (target == null) {
+                throw new InoutException(ErrorCode.EMPTY_ORDER_ITEMS, "승인·반려·대기 중 하나를 골라 주세요.");
+            }
+            // 대기로 둔 품목에 [대기]를 다시 누르면 사유를 고치는 것이다. 그 밖에 같은 상태면 할 일이 없다
+            if (current == target && target != OrderDetailStatus.DELAYED) continue;
+            if (current.isProcessed()) {
                 throw new InoutException(ErrorCode.ALREADY_PROCESSED_DETAIL);
             }
-
-            if (target == OrderDetailStatus.WAITING && current != OrderDetailStatus.WAITING) {
+            if (target == OrderDetailStatus.WAITING) {
                 throw new InoutException(ErrorCode.WAITING_ROLLBACK_FORBIDDEN);
             }
-
-            if (current == OrderDetailStatus.APPROVED && !aiOrder) {
-                restoreItemStock(detail, adminUser, orderId);
-            } else if (current == OrderDetailStatus.REJECTED && !aiOrder) {
-                reclaimRefundedDeposit(order, detail, adminId); 
+            String reason = null;
+            if (!hqPurchase && target == OrderDetailStatus.REJECTED) {
+                reason = ProcessReason.require(update.reason(), ErrorCode.REJECT_REASON_REQUIRED, "반려 사유");
+            } else if (!hqPurchase && target == OrderDetailStatus.DELAYED) {
+                reason = ProcessReason.require(update.reason(), ErrorCode.HOLD_REASON_REQUIRED, "대기 사유");
             }
-
-            if (target == OrderDetailStatus.APPROVED) {
-                if (!aiOrder) {
-                    approveItemStock(detail, adminUser, orderId);
-                }
-            } else if (target == OrderDetailStatus.REJECTED) {
-                if (!aiOrder) {
-                    issuePartialRefund(order, detail, adminId);
-                }
-            } else if (target == OrderDetailStatus.WAITING) {
-                log.info("주문 상세 {}번 항목이 대기(WAITING) 상태로 복구되었습니다.", detail.getOrderDetailId());
-            }
-            detail.updateStatus(target);
+            decisions.add(new ItemDecision(detail, target, reason));
         }
+        return decisions;
+    }
 
-        updateOrderStatus(order);
-        publishOrderStateChanged(order);
+    /** 매장 발주: 승인은 본사 재고에서 빼고, 반려는 그 품목 금액을 환불한다. 락은 상품 번호 순서로 잡는다 (서로 기다리며 멈추지 않게) */
+    private void applyStoreDecisions(OrderRequest order, List<ItemDecision> decisions, User adminUser) {
+        decisions.stream().filter(d -> d.target() == OrderDetailStatus.APPROVED)
+                .map(ItemDecision::detail)
+                .sorted(Comparator.comparing(detail -> detail.getItem().getItemId()))
+                .forEach(detail -> approveItemStock(detail, adminUser, order.getId()));
+        decisions.stream().filter(d -> d.target() == OrderDetailStatus.REJECTED)
+                .forEach(d -> issuePartialRefund(order, d.detail(), adminUser.getId()));
     }
 
     public BulkOrderResponse bulkApproveOrders(BulkOrderRequest request, Long adminId) {
@@ -219,13 +293,17 @@ public class OrderAdmService {
         int autoRejectCount = 0;
         List<BulkOrderResponse.FailedOrder> failures = new ArrayList<>();
 
-        for (Long orderId : request.getOrderIds()) {
+        if (request.orders() == null || request.orders().isEmpty()) {
+            throw new InoutException(ErrorCode.EMPTY_SELECTION, "승인할 발주를 골라 주세요.");
+        }
+        for (BulkOrderRequest.Pick pick : request.orders()) {
+            Long orderId = pick.orderId();
             try {
-                boolean approved = orderApprovalTxService.processSingleOrderApproval(orderId, adminId);
+                boolean approved = orderApprovalTxService.processSingleOrderApproval(orderId, adminId, pick.quantityKey());
                 if (approved) successCount++;
                 else autoRejectCount++;
             } catch (NotEnoughStockException e) {
-                orderApprovalTxService.processSingleOrderRejection(orderId, adminId, "자동 반려: " + e.getMessage());
+                orderApprovalTxService.processSingleOrderRejection(orderId, adminId, "자동 반려: " + e.getMessage(), pick.quantityKey());
                 failures.add(BulkOrderResponse.FailedOrder.builder().orderId(orderId).reason("재고 부족").build());
             } catch (InoutException e) {
                 // 승인 대기가 아닌 발주 등 — 이 건만 건너뛰고 나머지는 계속 처리한다
@@ -245,21 +323,21 @@ public class OrderAdmService {
      * 본사 최종 승인 — ORDERED → APPROVED (재고 차감·배송 생성)
      */
     @Transactional
-    public void approveOrder(Long orderId, Long adminId) {
+    public void approveOrder(Long orderId, Long adminId, OrderApproveRequest request) {
         OrderRequest order = orderRequestRepository.findById(orderId)
                 .orElseThrow(() -> new InoutException(ErrorCode.ORDER_NOT_FOUND));
-        boolean aiDraftBypass = isAiSuggestedOrder(order) && order.getStatus() == OrderStatus.REQUESTED;
+        boolean aiDraftBypass = order.isHqPurchase() && order.getStatus() == OrderStatus.REQUESTED;
         if (!(order.getStatus().isAwaitingHq() || aiDraftBypass)) {
             throw new InoutException(ErrorCode.INVALID_ORDER_STATUS, "본사 승인 대기 상태의 발주만 승인할 수 있습니다.");
         }
-        boolean ok = orderApprovalTxService.processSingleOrderApproval(orderId, adminId);
+        boolean ok = orderApprovalTxService.processSingleOrderApproval(orderId, adminId, request == null ? null : request.quantityKey());
         if (!ok) {
             throw new InoutException(ErrorCode.STOCK_SHORTAGE, "재고 부족으로 승인이 거부되었습니다. 발주가 자동 반려·환불 처리되었습니다.");
         }
     }
 
     /**
-     * 본사 반려 — ORDERED → REJECTED + 예치금 전액 환불
+     * 본사 반려 — ORDERED → REJECTED + 예치금 전액 환불. 사유는 필수이고 점주·직원에게 보인다
      */
     public void rejectOrder(Long orderId, Long adminId, OrderRejectRequest request) {
         OrderRequest peek = orderRequestRepository.findById(orderId)
@@ -267,33 +345,23 @@ public class OrderAdmService {
         if (!peek.getStatus().isAwaitingHq()) {
             throw new InoutException(ErrorCode.INVALID_ORDER_STATUS, "본사 승인 대기 상태의 발주만 반려할 수 있습니다.");
         }
-        String reason = (request != null && request.getReason() != null && !request.getReason().isBlank())
-                ? request.getReason().trim()
-                : "본사 발주 반려";
-        orderApprovalTxService.processSingleOrderRejection(orderId, adminId, reason);
+        String reason = ProcessReason.require(request == null ? null : request.getReason(), ErrorCode.REJECT_REASON_REQUIRED, "반려 사유");
+        orderApprovalTxService.processSingleOrderRejection(orderId, adminId, reason, request.getQuantityKey());
     }
 
     private void approveItemStock(OrderDetail detail, User adminUser, Long orderId) {
         Item item = itemRepository.findByIdWithLock(detail.getItem().getItemId())
                 .orElseThrow(() -> new InoutException(ErrorCode.ITEM_NOT_FOUND));
-
+        entityManager.refresh(item, LockModeType.PESSIMISTIC_WRITE);
+        if (item.getCurrentStock() < detail.getRequestQuantity()) {
+            throw new InoutException(ErrorCode.STOCK_SHORTAGE, "본사 재고가 모자라 아무 품목도 처리하지 않았습니다. "
+                    + item.getName() + " (재고 " + item.getCurrentStock() + "개, 발주 " + detail.getRequestQuantity() + "개)");
+        }
         item.removeStock(detail.getRequestQuantity());
 
         StockUsageHistory usage = StockUsageHistory.builder()
                 .item(item).user(adminUser).usageQuantity(detail.getRequestQuantity())
                 .resultStock(item.getCurrentStock()).memo("발주 승인 차감 (#" + orderId + ")").build();
-        usageHistoryRepository.save(usage);
-    }
-
-    private void restoreItemStock(OrderDetail detail, User adminUser, Long orderId) {
-        Item item = itemRepository.findByIdWithLock(detail.getItem().getItemId())
-                .orElseThrow(() -> new InoutException(ErrorCode.ITEM_NOT_FOUND));
-
-        item.addStock(detail.getRequestQuantity());
-
-        StockUsageHistory usage = StockUsageHistory.builder()
-                .item(item).user(adminUser).usageQuantity(-detail.getRequestQuantity()) 
-                .resultStock(item.getCurrentStock()).memo("발주 승인 취소/원상복구 (#" + orderId + ")").build();
         usageHistoryRepository.save(usage);
     }
 
@@ -306,18 +374,6 @@ public class OrderAdmService {
                         .description("품목 반려 부분 환불 (#" + order.getId() + " - " + detail.getItem().getName() + ")")
                         .build()
         );
-    }
-
-    private void reclaimRefundedDeposit(OrderRequest order, OrderDetail detail, Long adminId) {
-        long reclaimAmount = detail.getItemPriceSnapshot() * detail.getRequestQuantity();
-               
-        depositService.deductDeposit(
-                order.getRequestUser().getId(), 
-                adminId, 
-                reclaimAmount, 
-                "주문 반려 취소로 인한 예치금 재결제 (#" + order.getId() + ")"
-        );
-        log.info("환불된 예치금 재회수 완료. 금액: {}", reclaimAmount);
     }
 
     private void updateOrderStatus(OrderRequest order) {
@@ -337,81 +393,98 @@ public class OrderAdmService {
             }
         }
 
+        boolean hqPurchase = order.isHqPurchase();
         if (allApproved) {
             order.updateStatus(OrderStatus.APPROVED);
-            deliveryService.createDeliveryIfAbsentForCompletedOrder(order);
-            if (isAiSuggestedOrder(order)) {
-                deliveryService.markAiInboundWaiting(order.getId());
-            }
         } else if (allRejected) {
             order.updateStatus(OrderStatus.REJECTED);
+            if (!order.isHqPurchase()) {
+                order.updateRejectReason(joinReasons(order));
+            }
         } else {
             order.updateStatus(OrderStatus.PARTIAL);
-            if (!hasWaitingOrDelayed) {
+        }
+        if (!hasWaitingOrDelayed && !allRejected) {
+            if (hqPurchase) {
+                // 본사 구매 발주: 고른 품목만 협력사에 주문한다 → 금액도 승인한 품목 합계로
+                order.updateTotalPrice(approvedTotal(order));
+                deliveryService.startHqInbound(order);
+            } else {
                 deliveryService.createDeliveryIfAbsentForCompletedOrder(order);
-                if (isAiSuggestedOrder(order)) {
-                    deliveryService.markAiInboundWaiting(order.getId());
-                }
             }
         }
         order.updateProcessDate(LocalDateTime.now());
+    }
+
+    /** 품목별로 모두 반려한 발주의 반려 사유 = 품목 사유를 겹치지 않게 이은 것 (목록·엑셀·메일에서 쓴다) */
+    private static String joinReasons(OrderRequest order) {
+        String joined = order.getOrderDetails().stream().map(OrderDetail::getProcessReason)
+                .filter(Objects::nonNull).distinct().collect(Collectors.joining(" / "));
+        return joined.length() > 255 ? joined.substring(0, 254) + "…" : joined;
+    }
+
+    private static long approvedTotal(OrderRequest order) {
+        return order.getOrderDetails().stream()
+                .filter(d -> d.getStatus() == OrderDetailStatus.APPROVED)
+                .mapToLong(d -> (d.getItemPriceSnapshot() == null ? 0L : d.getItemPriceSnapshot()) * (d.getRequestQuantity() == null ? 0 : d.getRequestQuantity()))
+                .sum();
+    }
+
+    /** 본사 구매 발주가 지금 어느 단계인지 */
+    /** 일부만 받고 남은 수량을 기다리는 중이면 "일부 입고 · 남은 n개 기다리는 중" */
+    private static String partialInboundLabel(OrderRequest order, String otherwise) {
+        List<OrderDetail> approved = order.getOrderDetails().stream()
+                .filter(d -> d.getStatus() == OrderDetailStatus.APPROVED).toList();
+        boolean someReceived = approved.stream().anyMatch(d -> d.inboundReceived() > 0);
+        int remaining = approved.stream().mapToInt(OrderDetail::inboundRemaining).sum();
+        return someReceived && remaining > 0 ? "일부 입고 · 남은 " + remaining + "개 기다리는 중" : otherwise;
+    }
+
+    private static String inboundWaitingLabel(OrderRequest order) {
+        if (!order.isProduction()) {
+            return order.isAwaitingSupplier() ? "협력사 수락 대기" : "협력사 배송 중 · 입고 대기";
+        }
+        return order.getProductionStage() == com.jstudy.inout.order.entity.ProductionStage.SHIPPED
+                ? "공장 출고 · 입고 대기" : order.getProductionStage().getLabel();
+    }
+
+    static String hqInboundLabel(OrderRequest order) {
+        boolean waiting = order.getOrderDetails().stream().anyMatch(d -> d.getStatus().isWaiting());
+        return switch (order.getStatus()) {
+            case COMPLETED -> {
+                long short_ = order.getOrderDetails().stream()
+                        .filter(d -> d.getStatus() == OrderDetailStatus.APPROVED && d.getReceivedQuantity() != null
+                                && d.getReceivedQuantity() < d.getRequestQuantity())
+                        .count();
+                yield short_ > 0 ? "본사 창고 입고 완료 · 덜 받은 품목 " + short_ + "개" : "본사 창고 입고 완료";
+            }
+            case REJECTED -> "전체 반려";
+            case CANCELLED -> order.isProduction() ? "생산 불가" : "협력사 거절";
+            case APPROVED -> partialInboundLabel(order, inboundWaitingLabel(order));
+            case PARTIAL -> waiting ? "품목 검토 중" : partialInboundLabel(order, inboundWaitingLabel(order));
+            default -> "AI 초안 · 승인 전";
+        };
     }
 
     private void publishOrderStateChanged(OrderRequest order) {
         eventPublisher.publishEvent(new OrderStateChangedEvent(order.getId()));
     }
 
-    private static boolean isAiSuggestedOrder(OrderRequest order) {
-        if (order.getOrderDetails() == null || order.getOrderDetails().isEmpty()) {
-            return false;
-        }
-        // 결제/승인 우회는 "주문 내 모든 품목이 AI 제안인 순수 AI 발주"일 때만 허용한다.
-        return order.getOrderDetails().stream().allMatch(OrderDetail::isAiSuggested);
-    }
 
-    private static void ensureAiProcurementSnapshot(OrderRequest order) {
-        String name = order.getReceiverName();
-        String phone = order.getReceiverPhone();
-        String address = order.getDestinationAddress();
-        boolean missing = name == null || name.isBlank()
-                || phone == null || phone.isBlank()
-                || address == null || address.isBlank()
-                || "미정".equals(name)
-                || "미정".equals(phone)
-                || (address != null && address.startsWith("미정"));
-        if (missing) {
-            order.updateReceiverSnapshot(AI_VENDOR_NAME, AI_VENDOR_PHONE, AI_INBOUND_ADDRESS);
-        }
-        String memo = order.getMemo();
-        if (memo == null || !memo.contains("가상공급처")) {
-            order.updateMemo((memo == null ? "" : memo + " ") + "[가상공급처:" + AI_VENDOR_NAME + "]");
-        }
-    }
 
-    private static String resolveVendorName(OrderRequest order) {
-        String receiverName = order.getReceiverName();
-        if (receiverName == null || receiverName.isBlank() || "미정".equals(receiverName)) {
-            return AI_VENDOR_NAME;
-        }
-        return receiverName;
-    }
 
-    private static LocalDateTime resolveExpectedInboundAt(OrderRequest order) {
-        LocalDateTime base = order.getProcessDate() != null
-                ? order.getProcessDate()
-                : (order.getRequestDate() != null ? order.getRequestDate() : LocalDateTime.now());
-        return base.plusDays(3);
-    }
 
     @Transactional(readOnly = true)
     public void exportOrdersToExcel(HttpServletResponse response) throws IOException {
-    	List<OrderRequest> orders = orderRequestRepository.findAllWithDetailsOrderByDateDesc();
+        // [발주 관리]에서 내려받는 파일이라 매장 발주만 넣는다 (본사 입고 요청은 [입고]에서 본다)
+        List<OrderRequest> orders = orderRequestRepository.findAllWithDetailsOrderByDateDesc().stream()
+                .filter(o -> !o.isHqPurchase()).toList();
 
         Workbook workbook = new XSSFWorkbook();
         Sheet sheet = workbook.createSheet("발주 내역");
 
         Row headerRow = sheet.createRow(0);
-        String[] headers = {"주문번호", "매장명", "신청자", "신청일시", "상태", "총 금액", "반려 사유"};
+        String[] headers = {"주문번호", "매장명", "신청자", "신청일시", "상태", "총 금액", "반려 사유", "배송 요청 기한"};
 
         CellStyle headerStyle = workbook.createCellStyle();
         Font font = workbook.createFont();
@@ -440,6 +513,7 @@ public class OrderAdmService {
             row.createCell(5).setCellValue(order.getTotalPrice());
             row.createCell(6).setCellValue(
                     order.getRejectReason() != null ? order.getRejectReason() : "");
+            row.createCell(7).setCellValue(order.getDeliveryDueDate() != null ? order.getDeliveryDueDate().toString() : "");
         }
 
         for (int i = 0; i < headers.length; i++) {

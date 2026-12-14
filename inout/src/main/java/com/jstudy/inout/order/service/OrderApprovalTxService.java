@@ -36,9 +36,6 @@ import com.jstudy.inout.stock.exception.NotEnoughStockException;
 @Service
 @RequiredArgsConstructor
 public class OrderApprovalTxService {
-    private static final String AI_VENDOR_NAME = "(주)본사지정협력사";
-    private static final String AI_VENDOR_PHONE = "02-0000-0000";
-    private static final String AI_INBOUND_ADDRESS = "본사 중앙창고 (AI 자동발주 입고)";
 
     private final OrderRequestRepository orderRequestRepository;
     private final StockUsageHistoryRepository usageHistoryRepository;
@@ -56,12 +53,12 @@ public class OrderApprovalTxService {
             @CacheEvict(value = CacheConfig.STOCK_LIST, allEntries = true),
             @CacheEvict(value = CacheConfig.DASHBOARD_SUMMARY, allEntries = true)
     })
-    public boolean processSingleOrderApproval(Long orderId, Long adminId) {
+    public boolean processSingleOrderApproval(Long orderId, Long adminId, String seenKey) {
         OrderRequest order = orderRequestRepository.findByIdForUpdateWithDetails(orderId)
                 .orElseThrow(() -> new InoutException(ErrorCode.ORDER_NOT_FOUND));
         User adminUser = userRepository.findById(adminId)
                 .orElseThrow(() -> new InoutException(ErrorCode.ADMIN_NOT_FOUND));
-        boolean aiSuggestedOrder = isAiSuggestedOrder(order);
+        boolean aiSuggestedOrder = order.isHqPurchase();
 
         // 잠금을 잡은 뒤에 상태를 다시 확인한다. 일괄 승인은 앞에서 상태를 보지 않고,
         // 단건 승인도 잠금 전에 본 상태라 그사이 반려·취소됐을 수 있다.
@@ -70,6 +67,7 @@ public class OrderApprovalTxService {
         if (!(order.getStatus().isAwaitingHq() || aiDraft)) {
             throw new InoutException(ErrorCode.INVALID_ORDER_STATUS, "본사 승인 대기 상태의 발주만 승인할 수 있습니다.");
         }
+        order.requireSameQuantities(seenKey);   // 재고를 보기 전에 검사한다. 본 적 없는 수량 때문에 자동 반려되지 않게
 
         List<OrderDetail> waitingDetails = order.getOrderDetails().stream()
                 .filter(detail -> detail.getStatus().isWaiting())
@@ -83,14 +81,13 @@ public class OrderApprovalTxService {
         }
 
         if (aiSuggestedOrder) {
-            ensureAiProcurementSnapshot(order);
+            order.prepareHqPurchaseSnapshot();
             for (OrderDetail detail : waitingDetails) {
                 detail.updateStatus(OrderDetailStatus.APPROVED);
             }
             order.updateStatus(OrderStatus.APPROVED);
             order.updateProcessDate(LocalDateTime.now());
-            deliveryService.createDeliveryIfAbsentForCompletedOrder(order);
-            deliveryService.markAiInboundWaiting(order.getId());
+            deliveryService.startHqInbound(order);
             publishOrderStateChanged(order);
             return true;
         }
@@ -158,31 +155,34 @@ public class OrderApprovalTxService {
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     @CacheEvict(value = CacheConfig.DASHBOARD_SUMMARY, allEntries = true)
-    public void processSingleOrderRejection(Long orderId, Long adminId, String reason) {
+    public void processSingleOrderRejection(Long orderId, Long adminId, String reason, String seenKey) {
         OrderRequest order = orderRequestRepository.findByIdForUpdateWithDetails(orderId)
                 .orElseThrow(() -> new InoutException(ErrorCode.ORDER_NOT_FOUND));
 
-        if (order.getStatus().isAwaitingHq()) {
-            // 전액 환불은 품목별 처리(부분 환불·차감)가 하나도 없을 때만 맞다
-            requireAllWaiting(order, order.getOrderDetails().stream()
-                    .filter(detail -> detail.getStatus().isWaiting())
-                    .toList());
-            depositService.refundDeposit(
-                    order.getRequestUser().getId(),
-                    adminId,                   
-                    DepositDto.RefundRequest.builder()
-                            .amount(order.getTotalPrice())
-                            .description("관리자 전체 반려로 인한 예치금 환불 (주문번호: #" + orderId + ")")
-                            .build()
-            );
+        // 잠근 뒤에 상태를 다시 본다. 그사이 다른 관리자가 승인했거나 점주가 취소했으면 환불 없이 '반려'로만 덮어쓰게 된다
+        if (!order.getStatus().isAwaitingHq()) {
+            throw new InoutException(ErrorCode.INVALID_ORDER_STATUS, "본사 승인 대기 상태의 발주만 반려할 수 있습니다.");
         }
+        order.requireSameQuantities(seenKey);
+        // 전액 환불은 품목별 처리(부분 환불·차감)가 하나도 없을 때만 맞다. 대기로 둔 품목은 돈·재고가 그대로라 괜찮다
+        requireAllWaiting(order, order.getOrderDetails().stream()
+                .filter(detail -> detail.getStatus().canUpdate())
+                .toList());
+        depositService.refundDeposit(
+                order.getRequestUser().getId(),
+                adminId,                   
+                DepositDto.RefundRequest.builder()
+                        .amount(order.getTotalPrice())
+                        .description("관리자 전체 반려로 인한 예치금 환불 (주문번호: #" + orderId + ")")
+                        .build()
+        );
 
         order.updateStatus(OrderStatus.REJECTED);
         order.updateRejectReason(reason);
         order.updateProcessDate(LocalDateTime.now());
 
         for (OrderDetail detail : order.getOrderDetails()) {
-            detail.updateStatus(OrderDetailStatus.REJECTED);
+            detail.decide(OrderDetailStatus.REJECTED, null);   // 사유는 발주에 남긴다. 대기로 두며 적은 사유는 지운다
         }
 
         publishOrderStateChanged(order);
@@ -199,30 +199,5 @@ public class OrderApprovalTxService {
         eventPublisher.publishEvent(new OrderStateChangedEvent(order.getId()));
     }
 
-    private static boolean isAiSuggestedOrder(OrderRequest order) {
-        if (order.getOrderDetails() == null || order.getOrderDetails().isEmpty()) {
-            return false;
-        }
-        // 결제/재고 차감 우회는 모든 품목이 AI 제안인 경우에만 허용.
-        return order.getOrderDetails().stream().allMatch(OrderDetail::isAiSuggested);
-    }
 
-    private static void ensureAiProcurementSnapshot(OrderRequest order) {
-        String name = order.getReceiverName();
-        String phone = order.getReceiverPhone();
-        String address = order.getDestinationAddress();
-        boolean missing = name == null || name.isBlank()
-                || phone == null || phone.isBlank()
-                || address == null || address.isBlank()
-                || "미정".equals(name)
-                || "미정".equals(phone)
-                || (address != null && address.startsWith("미정"));
-        if (missing) {
-            order.updateReceiverSnapshot(AI_VENDOR_NAME, AI_VENDOR_PHONE, AI_INBOUND_ADDRESS);
-        }
-        String memo = order.getMemo();
-        if (memo == null || !memo.contains("가상공급처")) {
-            order.updateMemo((memo == null ? "" : memo + " ") + "[가상공급처:" + AI_VENDOR_NAME + "]");
-        }
-    }
 }

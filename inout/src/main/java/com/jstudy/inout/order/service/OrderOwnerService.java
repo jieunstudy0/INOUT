@@ -1,5 +1,6 @@
 package com.jstudy.inout.order.service;
 
+import java.time.LocalDate;
 import com.jstudy.inout.notification.entity.NotificationType;
 import com.jstudy.inout.notification.service.NotificationEvent.Target;
 import com.jstudy.inout.notification.service.Notifier;
@@ -30,7 +31,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -60,11 +60,11 @@ public class OrderOwnerService {
 
     public OrderAdminDetailResponse getStoreOrderDetail(Long ownerUserId, Long orderId) {
         OrderRequest order = requireStoreOrder(ownerUserId, orderId);
-        return toDetail(order);
+        return OrderAdminDetailResponse.forStore(order);
     }
 
     /**
-     * 직원 기안(REQUESTED) 수정 후 예치금 결제 → ORDERED
+     * 직원 기안(REQUESTED)을 수량·배송 요청 기한까지 확인해 예치금으로 결제하고 본사에 승인을 요청한다 → ORDERED
      */
     @Transactional
     public Long modifyAndApprove(Long ownerUserId, Long orderId, OwnerOrderModifyRequest request) {
@@ -79,6 +79,8 @@ public class OrderOwnerService {
         if (request == null || request.getItems() == null || request.getItems().isEmpty()) {
             throw new InoutException(ErrorCode.EMPTY_ORDER_ITEMS, "결제할 품목이 없습니다.");
         }
+        // 직원이 적은 기한이 그사이 지났으면 여기서 걸린다 → 점주가 다시 정하거나 비운다
+        order.updateDeliveryDueDate(OrderRequest.checkDueDate(request.getDeliveryDueDate(), LocalDate.now()));
 
         Map<Long, Integer> qtyByItemId = new HashMap<>();
         for (OwnerOrderModifyRequest.ItemLine line : request.getItems()) {
@@ -148,10 +150,11 @@ public class OrderOwnerService {
     }
 
     /**
-     * 직원 기안 반려 (미결제 → 예치금 환불 없음)
+     * 직원 기안 반려 (미결제 → 예치금 환불 없음). 사유는 필수이고 직원에게 보인다
      */
     @Transactional
     public void rejectDraft(Long ownerUserId, Long orderId, OrderRejectRequest request) {
+        String reason = ProcessReason.require(request == null ? null : request.getReason(), ErrorCode.REJECT_REASON_REQUIRED, "반려 사유");
         User owner = requireOwner(ownerUserId);
         OrderRequest order = orderRequestRepository.findByIdForUpdateWithDetails(orderId)
                 .orElseThrow(() -> new InoutException(ErrorCode.ORDER_NOT_FOUND));
@@ -161,9 +164,6 @@ public class OrderOwnerService {
             throw new InoutException(ErrorCode.INVALID_ORDER_STATUS, "직원 기안(승인 대기) 상태의 발주만 반려할 수 있습니다.");
         }
 
-        String reason = (request != null && StringUtils.hasText(request.getReason()))
-                ? request.getReason().trim()
-                : "점주 기안 반려";
         order.updateStatus(OrderStatus.REJECTED);
         order.updateRejectReason(reason);
         order.updateProcessDate(LocalDateTime.now());
@@ -173,7 +173,7 @@ public class OrderOwnerService {
         }
         notifier.send(NotificationType.ORDER_REJECTED, "발주 #" + order.getId() + " 기안을 점주가 반려했습니다",
                 "사유는 발주 내역에서 확인해 주세요.", ownerUserId,
-                Target.user(order.getRequestUser().getId(), "/emp/orders"));
+                Target.user(order.getRequestUser().getId(), "/emp/orders/" + order.getId()));
     }
 
     /**
@@ -267,36 +267,6 @@ public class OrderOwnerService {
         }
     }
 
-    private OrderAdminDetailResponse toDetail(OrderRequest order) {
-        List<OrderAdminDetailResponse.ItemDto> items =
-                (order.getOrderDetails() == null ? List.<OrderDetail>of() : order.getOrderDetails())
-                        .stream()
-                        .map(d -> OrderAdminDetailResponse.ItemDto.builder()
-                                .orderDetailId(d.getOrderDetailId())
-                                .itemId(d.getItem().getItemId())
-                                .itemName(d.getItem().getName())
-                                .quantity(d.getRequestQuantity())
-                                .priceSnapshot(d.getItemPriceSnapshot())
-                                .subTotal(d.getItemPriceSnapshot() != null
-                                        ? d.getItemPriceSnapshot() * d.getRequestQuantity() : 0L)
-                                .status(d.getStatus())
-                                .isAiSuggested(d.isAiSuggested())
-                                .aiReason(d.getAiReason())
-                                .build())
-                        .collect(Collectors.toList());
-
-        return OrderAdminDetailResponse.builder()
-                .orderRequestId(order.getId())
-                .requestDate(order.getRequestDate())
-                .status(order.getStatus())
-                .storeName(UserDisplayNames.storeName(order.getRequestUser()))
-                .employeeName(UserDisplayNames.displayName(order.getRequestUser()))
-                .totalPrice(order.getTotalPrice())
-                .rejectReason(order.getRejectReason())
-                .items(items)
-                .build();
-    }
-
     private OrderAdminResponse toListItem(OrderRequest order) {
         String repItemName = "상품 없음";
         int itemCount = 0;
@@ -313,6 +283,7 @@ public class OrderOwnerService {
                 .totalPrice(order.getTotalPrice())
                 .representativeItemName(repItemName)
                 .itemCount(itemCount)
+                .deliveryDueDate(order.getDeliveryDueDate())
                 .build();
     }
 

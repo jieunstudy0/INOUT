@@ -42,6 +42,9 @@ class OrderAdmControllerTest {
     @Autowired private MockMvc mockMvc;
     @Autowired private ObjectMapper objectMapper;
     @MockBean private OrderAdmService orderAdmService;
+    @MockBean private com.jstudy.inout.order.service.HqInboundService hqInboundService;
+    @MockBean private com.jstudy.inout.order.service.HqPurchaseService hqPurchaseService;
+    @MockBean private com.jstudy.inout.order.service.HqProductionService hqProductionService;
 
     private CustomUserDetails adminDetails;
 
@@ -73,7 +76,7 @@ class OrderAdmControllerTest {
     @DisplayName("관리자 발주 목록 전체 조회 API")
     void getAllOrderRequests() throws Exception {
         OrderAdminResponse response = OrderAdminResponse.builder().orderRequestId(1L).storeName("본점").build();
-        given(orderAdmService.getAllOrders(null)).willReturn(List.of(response));
+        given(orderAdmService.getAllOrders(null, null)).willReturn(List.of(response));
 
         mockMvc.perform(get("/api/admin/orders"))
                 .andExpect(status().isOk())
@@ -96,7 +99,7 @@ class OrderAdmControllerTest {
     @Test
     @DisplayName("선택된 발주 건 일괄 승인 API")
     void bulkApprove() throws Exception {
-        BulkOrderRequest request = new BulkOrderRequest();
+        BulkOrderRequest request = new BulkOrderRequest(List.of(new BulkOrderRequest.Pick(1L, "11:3")));
         BulkOrderResponse response = BulkOrderResponse.builder()
                 .successCount(3).autoRejectCount(1).failureCount(0).build();
 

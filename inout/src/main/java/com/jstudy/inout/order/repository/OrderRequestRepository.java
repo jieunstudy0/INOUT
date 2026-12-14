@@ -37,8 +37,54 @@ public interface OrderRequestRepository extends JpaRepository<OrderRequest, Long
 	        "ORDER BY o.requestDate DESC")
 	 List<OrderRequest> findAllWithDetailsOrderByDateDesc();
 
+	 /**
+	  * 본사 [발주 관리] 한 쪽에 담을 매장 발주 번호. 품목(1:N)을 함께 가져오며 쪽을 나누면
+	  * Hibernate가 전부 읽은 뒤 메모리에서 자르므로, 번호만 먼저 나누고 내용은 {@link #findAllWithDetailsByIdIn}으로 가져온다.
+	  * pattern이 null이 아니면 주문번호(orderId)·요청자·매장·품목 이름 중 하나가 맞는 것만 (SearchKeyword).
+	  */
+	 @Query(value = """
+	        SELECT o.id FROM OrderRequest o LEFT JOIN o.requestUser u LEFT JOIN u.store s
+	        WHERE o.status IN :statuses
+	          AND (o.orderType IS NULL OR o.orderType <> com.jstudy.inout.order.entity.OrderType.HQ_PURCHASE)
+	          AND (:pattern IS NULL OR o.id = :orderId
+	               OR LOWER(u.name) LIKE :pattern ESCAPE '!'
+	               OR LOWER(s.name) LIKE :pattern ESCAPE '!'
+	               OR EXISTS (SELECT 1 FROM OrderDetail d WHERE d.orderRequest = o AND LOWER(d.item.name) LIKE :pattern ESCAPE '!'))
+	        ORDER BY o.requestDate DESC, o.id DESC
+	        """,
+	        countQuery = """
+	        SELECT COUNT(o) FROM OrderRequest o LEFT JOIN o.requestUser u LEFT JOIN u.store s
+	        WHERE o.status IN :statuses
+	          AND (o.orderType IS NULL OR o.orderType <> com.jstudy.inout.order.entity.OrderType.HQ_PURCHASE)
+	          AND (:pattern IS NULL OR o.id = :orderId
+	               OR LOWER(u.name) LIKE :pattern ESCAPE '!'
+	               OR LOWER(s.name) LIKE :pattern ESCAPE '!'
+	               OR EXISTS (SELECT 1 FROM OrderDetail d WHERE d.orderRequest = o AND LOWER(d.item.name) LIKE :pattern ESCAPE '!'))
+	        """)
+	 Page<Long> findStoreOrderIds(@Param("statuses") Collection<OrderStatus> statuses, @Param("orderId") Long orderId,
+	                              @Param("pattern") String pattern, Pageable pageable);
+
+	 /** 직원 [발주 내역] 한 쪽에 담을 발주 번호, 최근 순. storeId면 그 매장 전부(점주·다른 직원이 올린 것 포함), userId면 그 사람이 올린 것만. 쓰지 않는 쪽은 null */
+	 @Query(value = "SELECT o.id FROM OrderRequest o JOIN o.requestUser u WHERE " + STAFF_ORDERS + " ORDER BY o.requestDate DESC, o.id DESC",
+	        countQuery = "SELECT COUNT(o) FROM OrderRequest o JOIN o.requestUser u WHERE " + STAFF_ORDERS)
+	 Page<Long> findStaffOrderIds(@Param("storeId") Long storeId, @Param("userId") Long userId, Pageable pageable);
+
 	 String STAFF_ORDERS = "(:storeId IS NULL OR u.store.id = :storeId) AND (:userId IS NULL OR u.id = :userId) " +
 	         "AND (o.orderType IS NULL OR o.orderType <> com.jstudy.inout.order.entity.OrderType.HQ_PURCHASE)";
+
+	 @EntityGraph(attributePaths = {"orderDetails", "orderDetails.item", "requestUser", "requestUser.store"})
+	 @Query("SELECT o FROM OrderRequest o WHERE o.id IN :ids")
+	 List<OrderRequest> findAllWithDetailsByIdIn(@Param("ids") Collection<Long> ids);
+
+	 /** 본사 [입고]: 공장·협력사에 낸 요청 전부 (AI 초안 포함), 최근에 요청한 순 */
+	 @Query("SELECT DISTINCT o FROM OrderRequest o " +
+	        "JOIN FETCH o.requestUser u " +
+	        "LEFT JOIN FETCH o.vendor " +
+	        "LEFT JOIN FETCH o.orderDetails d " +
+	        "LEFT JOIN FETCH d.item " +
+	        "WHERE o.orderType = com.jstudy.inout.order.entity.OrderType.HQ_PURCHASE " +
+	        "ORDER BY o.requestDate DESC, o.id DESC")
+	 List<OrderRequest> findAllHqPurchasesWithDetails();
 
 	 /** 본사 목록: 직원 미결제 기안(REQUESTED) 제외 */
 	 @Query("SELECT DISTINCT o FROM OrderRequest o " +
@@ -136,20 +182,6 @@ public interface OrderRequestRepository extends JpaRepository<OrderRequest, Long
                                               Pageable pageable);
 
     long countByStatus(OrderStatus status);
-
-	 /**
-	  * AI 자동 발주로 생성된 REQUESTED 초안만 반환.
-	  * (isAiSuggested=true 인 OrderDetail이 1개 이상 존재하는 OrderRequest)
-	  */
-	 @Query("SELECT DISTINCT o FROM OrderRequest o " +
-	        "JOIN FETCH o.requestUser u " +
-	        "LEFT JOIN FETCH u.store " +
-	        "LEFT JOIN FETCH o.orderDetails d " +
-	        "LEFT JOIN FETCH d.item " +
-	        "WHERE o.status = 'REQUESTED' " +
-	        "AND EXISTS (SELECT 1 FROM OrderDetail d2 WHERE d2.orderRequest = o AND d2.isAiSuggested = true) " +
-	        "ORDER BY o.requestDate DESC")
-	 List<OrderRequest> findAllAiProposedOrderByDateDesc();
 
     @Query("SELECT COUNT(o) FROM OrderRequest o WHERE o.requestDate >= :startOfDay")
     long countTodayOrders(@Param("startOfDay") java.time.LocalDateTime startOfDay);

@@ -261,19 +261,4 @@ public class DeliveryService {
                 : deliveryRepository.findByUserIdWithOrder(userId, pageable);
         return page.map(DeliveryDto::toListItem);
     }
-
-    /**
-     * AI 본사 자동발주 승인 직후 배송/입고 대기 상태를 명시하기 위해
-     * 가상 송장과 함께 SHIPPING 상태로 전환한다.
-     */
-    @Transactional
-    public void markAiInboundWaiting(Long orderId) {
-        Delivery delivery = deliveryRepository.findByOrderIdForUpdate(orderId)
-                .orElseThrow(() -> new InoutException(ErrorCode.DELIVERY_NOT_FOUND));
-        if (delivery.getStatus() != DeliveryStatus.READY) {
-            return;
-        }
-        String trackingNumber = generateCjStyleTrackingNumber();
-        delivery.startShipping("가상 공급처 운송", trackingNumber, LocalDateTime.now());
-    }
 }

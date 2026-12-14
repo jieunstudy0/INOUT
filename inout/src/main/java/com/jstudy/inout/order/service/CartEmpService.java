@@ -73,7 +73,9 @@ public class CartEmpService {
     }
 
     private void addItemToCartInternal(Cart cart, Item item, int quantity) {
-        Optional<CartDetail> existingDetail = cartDetailRepository.findByCartAndItem(cart, item);
+        // 지금 담겨 있는 줄에만 수량을 더한다. 삭제·발주된 줄은 건드리지 않고 새 줄을 만든다.
+        Optional<CartDetail> existingDetail =
+                cartDetailRepository.findFirstByCartAndItemAndDeletedFalseOrderByCartDetailIdDesc(cart, item);
 
         if (existingDetail.isPresent()) {
             existingDetail.get().updateQuantity(existingDetail.get().getQuantity() + quantity);
@@ -110,7 +112,8 @@ public class CartEmpService {
 	public void deleteSelectedCartItems(Long userId, List<Long> cartDetailIds) {
 	    if (cartDetailIds == null || cartDetailIds.isEmpty()) return;
 
-	    cartDetailRepository.updateDeletedStatusInBatch(cartDetailIds);
+	    // 내 장바구니 항목만 지운다 — 다른 직원의 cartDetailId를 보내도 지워지지 않는다
+	    cartDetailRepository.updateDeletedStatusInBatchByUserId(cartDetailIds, userId);
 	}
 
 	@Transactional
