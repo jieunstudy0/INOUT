@@ -494,7 +494,7 @@ public void sendOrderStateEmail(OrderStateChangedEvent event)
 - **DTO 전부**, 락이 없는 **Repository 전부**, 단순 조회 **Controller**
 - `*Runner` 6개: 서버가 뜰 때 예전 데이터를 정리하는 일회성 코드(데이터 마이그레이션)
 - `DummyData*`, `MassData*`: 테스트용 데이터 생성
-- `PaymentService`, `PaymentController`, `ChargeEmpController`, `OrderApprovedEvent`, `OrderDeliveryEventListener`, `AiOrderApproval*`: 레거시이거나 사용되지 않는 코드 (CLASS_MAP에 정리 대상으로 적혀 있음)
+- `PaymentService`, `PaymentController`, `ChargeEmpController`, `AiOrderApproval*`: 레거시이거나 사용되지 않는 코드 (CLASS_MAP에 정리 대상으로 적혀 있음)
 
 ---
 
