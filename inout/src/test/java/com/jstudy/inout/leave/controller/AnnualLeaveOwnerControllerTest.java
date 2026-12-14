@@ -2,7 +2,6 @@ package com.jstudy.inout.leave.controller;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.BDDMockito.given;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -18,6 +17,7 @@ import com.jstudy.inout.common.exception.ErrorCode;
 import com.jstudy.inout.common.exception.InoutException;
 import com.jstudy.inout.leave.dto.AnnualLeaveDto;
 import com.jstudy.inout.leave.entity.LeaveStatus;
+import com.jstudy.inout.leave.entity.LeaveType;
 import com.jstudy.inout.leave.service.AnnualLeaveService;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
@@ -73,11 +73,13 @@ class AnnualLeaveOwnerControllerTest {
                 .employeeName("직원1")
                 .status(LeaveStatus.PENDING)
                 .build();
-        given(annualLeaveService.getLeaveListByStore(eq(10L), isNull(), any()))
+        given(annualLeaveService.getLeaveListByStore(eq(10L),
+                eq(new AnnualLeaveService.Filter(LeaveStatus.PENDING, LeaveType.SICK, "직원")), any()))
                 .willReturn(new PageImpl<>(List.of(item), PageRequest.of(0, 10), 1));
 
         // when & then
-        mockMvc.perform(get("/api/owner/vacation"))
+        mockMvc.perform(get("/api/owner/vacation")
+                        .param("status", "PENDING").param("type", "SICK").param("keyword", " 직원 "))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.body.content[0].employeeName").value("직원1"));
     }

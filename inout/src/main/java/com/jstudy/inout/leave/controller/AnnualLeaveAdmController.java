@@ -3,6 +3,7 @@ package com.jstudy.inout.leave.controller;
 import com.jstudy.inout.common.dto.ResponseResult;
 import com.jstudy.inout.leave.dto.AnnualLeaveDto;
 import com.jstudy.inout.leave.entity.LeaveStatus;
+import com.jstudy.inout.leave.entity.LeaveType;
 import com.jstudy.inout.leave.service.AnnualLeaveService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -38,9 +39,16 @@ public class AnnualLeaveAdmController {
     public ResponseEntity<?> getLeaveList(
             @Parameter(description = "연차 상태 필터, 생략 시 전체 조회")
             @RequestParam(name = "status", required = false) LeaveStatus status,
+            @Parameter(description = "연차를 쓴 매장 필터, 생략 시 전 매장")
+            @RequestParam(name = "storeId", required = false) Long storeId,
+            @Parameter(description = "연차 종류 필터 (ANNUAL·HALF_DAY·SICK), 생략 시 전체")
+            @RequestParam(name = "type", required = false) LeaveType type,
+            @Parameter(description = "직원 이름 일부, 생략 시 전체")
+            @RequestParam(name = "keyword", required = false) String keyword,
             @PageableDefault(size = 10, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
 
-        Page<AnnualLeaveDto.ListItem> result = annualLeaveService.getLeaveList(status, pageable);
+        Page<AnnualLeaveDto.ListItem> result = annualLeaveService.getLeaveListForHq(
+                storeId, new AnnualLeaveService.Filter(status, type, keyword), pageable);
         return ResponseResult.success("연차 신청 목록 조회가 완료되었습니다.", result);
     }
 

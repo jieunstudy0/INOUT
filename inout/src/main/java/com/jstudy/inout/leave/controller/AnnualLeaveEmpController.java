@@ -66,7 +66,7 @@ public class AnnualLeaveEmpController {
     @ApiResponse(responseCode = "200", description = "조회 성공")
     @GetMapping("/remaining")
     public ResponseEntity<?> getRemainingLeaveDays(@AuthenticationPrincipal CustomUserDetails principal) {
-        int remaining = annualLeaveService.getRemainingLeaveDays(getUserId(principal));
+        double remaining = annualLeaveService.getRemainingLeaveDays(getUserId(principal));
         return ResponseResult.success("잔여 연차 조회가 완료되었습니다.", remaining);
     }
 

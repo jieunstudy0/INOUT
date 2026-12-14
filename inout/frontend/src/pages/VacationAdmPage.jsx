@@ -1,5 +1,8 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { getVacationList } from '../api/vacationAdmApi.js';
+import { getStores } from '../api/adminUserApi';
+import ListSearch from '../components/common/ListSearch';
+import { LEAVE_TYPE_LABEL, LEAVE_TYPE_SELECT } from '../utils/leave';
 import Spinner from '../components/common/Spinner';
 import EmptyState from '../components/common/EmptyState';
 
@@ -11,19 +14,15 @@ const TABS = [
   { key: 'APPROVED', label: '승인' },
   { key: 'REJECTED', label: '반려' },
   { key: 'HOLD', label: '보류' },
+  { key: 'CANCELLED', label: '취소' },
 ];
-
-const TYPE_LABEL = {
-  ANNUAL: '연차',
-  HALF_DAY: '반차',
-  SICK: '병가',
-};
 
 const STATUS_META = {
   PENDING: { label: '대기', dot: 'bg-amber-400', cls: 'bg-amber-50 text-amber-700 border border-amber-200' },
   APPROVED: { label: '승인', dot: 'bg-emerald-500', cls: 'bg-emerald-50 text-emerald-700 border border-emerald-200' },
   REJECTED: { label: '반려', dot: 'bg-rose-500', cls: 'bg-rose-50 text-rose-700 border border-rose-200' },
   HOLD: { label: '보류', dot: 'bg-slate-400', cls: 'bg-slate-100 text-slate-600 border border-slate-200' },
+  CANCELLED: { label: '취소', dot: 'bg-slate-300', cls: 'bg-white text-slate-500 border border-slate-200' },
 };
 
 function LeaveStatusBadge({ status }) {
@@ -72,7 +71,7 @@ function VacationTable({ leaves }) {
         <table className="min-w-full divide-y divide-slate-200">
           <thead className="bg-slate-50">
             <tr>
-              {['신청자', '연차기간', '종류', '신청일자', '상태'].map((label) => (
+              {['매장', '신청자', '연차기간', '종류', '신청일자', '상태'].map((label) => (
                 <th key={label} className="px-5 py-3 text-left text-[11px] font-semibold text-slate-500 uppercase tracking-wider whitespace-nowrap">
                   {label}
                 </th>
@@ -82,11 +81,23 @@ function VacationTable({ leaves }) {
           <tbody className="divide-y divide-slate-100 bg-white">
             {leaves.map((leave) => (
               <tr key={leave.leaveId} className="hover:bg-slate-50 transition-colors">
-                <td className="px-5 py-3.5"><span className="text-sm font-semibold text-slate-800">{leave.employeeName}</span></td>
+                <td className="px-5 py-3.5">
+                  {/* 연차를 쓴 매장: 신청할 때의 소속 매장 (직원이 나중에 옮겨도 바뀌지 않는다) */}
+                  <span className="text-sm font-medium text-slate-700 whitespace-nowrap">{leave.storeName || '-'}</span>
+                </td>
+                <td className="px-5 py-3.5"><span className="text-sm font-semibold text-slate-800 whitespace-nowrap">{leave.employeeName}</span></td>
                 <td className="px-5 py-3.5"><span className="text-sm text-slate-700 whitespace-nowrap">{formatDate(leave.startDate)} ~ {formatDate(leave.endDate)}</span></td>
-                <td className="px-5 py-3.5"><span className="text-sm text-slate-600">{TYPE_LABEL[leave.type] || leave.type}</span></td>
+                <td className="px-5 py-3.5"><span className="text-sm text-slate-600 whitespace-nowrap">{LEAVE_TYPE_LABEL[leave.type] || leave.type}</span></td>
                 <td className="px-5 py-3.5 text-xs text-slate-500 whitespace-nowrap">{formatDateTime(leave.createdAt)}</td>
-                <td className="px-5 py-3.5"><LeaveStatusBadge status={leave.status} /></td>
+                <td className="px-5 py-3.5">
+                  <LeaveStatusBadge status={leave.status} />
+                  {leave.status === 'REJECTED' && leave.rejectReason && (
+                    <p className="mt-1 text-xs text-rose-600 max-w-[200px] truncate" title={leave.rejectReason}>반려: {leave.rejectReason}</p>
+                  )}
+                  {leave.status === 'HOLD' && leave.holdReason && (
+                    <p className="mt-1 text-xs text-slate-500 max-w-[200px] truncate" title={leave.holdReason}>보류: {leave.holdReason}</p>
+                  )}
+                </td>
               </tr>
             ))}
           </tbody>
@@ -103,21 +114,45 @@ export default function VacationAdmPage() {
   const [page, setPage] = useState(0);
   const [totalPages, setTotalPages] = useState(0);
   const [activeTab, setActiveTab] = useState(null);
+  const [stores, setStores] = useState([]);
+  const [filter, setFilter] = useState({ storeId: '', type: '', q: '' });
+  const [total, setTotal] = useState(0);
 
-  const load = useCallback((pg, status) => {
+  useEffect(() => { getStores().then((s) => setStores(s || [])).catch(() => {}); }, []);
+
+  // 늦게 온 예전 응답이 지금 조건의 목록을 덮지 않게 한다
+  const latest = useRef(0);
+  const load = useCallback(() => {
+    const seq = ++latest.current;
     setLoading(true);
-    getVacationList({ status: status || undefined, page: pg, size: PAGE_SIZE })
+    getVacationList({
+      status: activeTab || undefined,
+      storeId: filter.storeId || undefined,
+      type: filter.type || undefined,
+      keyword: filter.q || undefined,
+      page,
+      size: PAGE_SIZE,
+    })
       .then((data) => {
+        if (seq !== latest.current) return;
         setLeaves(data.content || []);
         setTotalPages(data.totalPages || 0);
+        setTotal(data.totalElements || 0);
       })
-      .catch(() => { setLeaves([]); })
-      .finally(() => setLoading(false));
-  }, []);
+      .catch(() => {
+        if (seq !== latest.current) return;
+        setLeaves([]);
+        setTotalPages(0);
+        setTotal(0);
+      })
+      .finally(() => { if (seq === latest.current) setLoading(false); });
+  }, [activeTab, filter, page]);
 
-  useEffect(() => { load(page, activeTab); }, [page, activeTab, load]);
+  useEffect(() => { load(); }, [load]);
 
   const handleTabChange = (key) => { setActiveTab(key); setPage(0); };
+  const handleFilter = (next) => { setFilter(next); setPage(0); };
+  const filtered = Object.values(filter).some(Boolean);
 
   return (
     <div className="space-y-5 max-w-7xl mx-auto">
@@ -130,7 +165,7 @@ export default function VacationAdmPage() {
         </div>
         <button
           type="button"
-          onClick={() => load(page, activeTab)}
+          onClick={load}
           className="flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-xl bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 hover:border-slate-300 transition-all shadow-sm"
         >
           새로고침
@@ -141,7 +176,8 @@ export default function VacationAdmPage() {
         본사 화면은 조회 전용입니다. 연차 심사가 필요하면 해당 매장 점주 계정에서 처리하세요.
       </div>
 
-      <div className="flex flex-wrap gap-1 bg-white rounded-2xl border border-slate-200 shadow-sm p-1.5 w-fit">
+      {/* 상단 대표 메뉴와 같은 모양의 상태 탭 (점주 연차 관리와 같다) */}
+      <div role="tablist" aria-label="연차 상태" className="flex flex-wrap border-b border-slate-200">
         {TABS.map((tab) => {
           const isActive = activeTab === tab.key;
           const meta = tab.key ? STATUS_META[tab.key] : null;
@@ -149,17 +185,23 @@ export default function VacationAdmPage() {
             <button
               key={String(tab.key)}
               type="button"
+              role="tab"
+              aria-selected={isActive}
               onClick={() => handleTabChange(tab.key)}
-              className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-semibold transition-all ${
-                isActive ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-500 hover:bg-slate-100 hover:text-slate-700'
+              className={`relative flex items-center gap-1.5 px-4 py-3 text-[15px] transition-colors ${
+                isActive ? 'text-slate-900 font-semibold' : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              {meta && <span className={`w-2 h-2 rounded-full ${isActive ? 'bg-white/70' : meta.dot}`} />}
+              {meta && <span className={`w-2 h-2 rounded-full ${meta.dot}`} aria-hidden="true" />}
               {tab.label}
+              <span className={`absolute left-4 right-4 -bottom-px h-[3px] bg-indigo-600 transition-opacity ${isActive ? 'opacity-100' : 'opacity-0'}`} />
             </button>
           );
         })}
       </div>
+
+      <ListSearch value={filter} onChange={handleFilter} placeholder="직원 이름" total={loading ? null : total}
+        selects={[{ key: 'storeId', label: '연차를 쓴 매장', all: '모든 매장', options: stores.map((s) => [s.id, s.name]) }, LEAVE_TYPE_SELECT]} />
 
       {loading && (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm flex items-center justify-center py-20 gap-3 text-slate-400">
@@ -169,7 +211,7 @@ export default function VacationAdmPage() {
 
       {!loading && leaves.length === 0 && (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm">
-          <EmptyState message={activeTab ? `'${STATUS_META[activeTab]?.label}' 상태의 연차 신청이 없습니다.` : '연차 신청 내역이 없습니다.'} />
+          <EmptyState message={filtered ? '조건에 맞는 연차 신청이 없습니다.' : activeTab ? `'${STATUS_META[activeTab]?.label}' 상태의 연차 신청이 없습니다.` : '연차 신청 내역이 없습니다.'} />
         </div>
       )}
 

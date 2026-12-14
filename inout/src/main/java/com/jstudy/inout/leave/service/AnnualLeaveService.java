@@ -12,6 +12,7 @@ import com.jstudy.inout.leave.entity.AnnualLeave;
 import com.jstudy.inout.leave.entity.LeaveStatus;
 import com.jstudy.inout.leave.entity.LeaveType;
 import com.jstudy.inout.leave.repository.AnnualLeaveRepository;
+import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -43,7 +44,7 @@ public class AnnualLeaveService {
                 .orElseThrow(() -> new InoutException(ErrorCode.USER_NOT_FOUND));
 
         boolean overlapping = annualLeaveRepository.existsOverlapping(
-                userId, request.getStartDate(), request.getEndDate(), LeaveStatus.REJECTED);
+                userId, request.getStartDate(), request.getEndDate(), null);
         if (overlapping) {
             throw new InoutException(ErrorCode.LEAVE_PERIOD_OVERLAP);
         }
@@ -80,11 +81,17 @@ public class AnnualLeaveService {
         return AnnualLeaveDto.toDetail(leave);
     }
 
-    public Page<AnnualLeaveDto.ListItem> getLeaveList(LeaveStatus status, Pageable pageable) {
-        Page<AnnualLeave> page = (status != null)
-                ? annualLeaveRepository.findByStatusWithUser(status, pageable)
-                : annualLeaveRepository.findAllWithUser(pageable);
-        return page.map(AnnualLeaveDto::toListItem);
+    /** 목록 조건. 비어 있으면(null) 그 조건을 쓰지 않는다. keyword는 직원 이름의 일부 */
+    public record Filter(LeaveStatus status, LeaveType type, String keyword) {
+        public Filter {
+            keyword = StringUtils.hasText(keyword) ? keyword.trim() : null;
+        }
+    }
+
+    /** 본사 연차 현황: 모든 매장. storeId는 연차를 쓴 매장이고, 항목마다 그 매장 이름이 함께 온다 */
+    public Page<AnnualLeaveDto.ListItem> getLeaveListForHq(Long storeId, Filter f, Pageable pageable) {
+        return annualLeaveRepository.findForHq(storeId, f.status(), f.type(), f.keyword(), pageable)
+                .map(AnnualLeaveDto::toListItem);
     }
 
     public AnnualLeaveDto.DetailResponse getLeaveDetail(Long leaveId) {
@@ -93,11 +100,9 @@ public class AnnualLeaveService {
         return AnnualLeaveDto.toDetail(leave);
     }
 
-    public Page<AnnualLeaveDto.ListItem> getLeaveListByStore(Long storeId, LeaveStatus status, Pageable pageable) {
-        Page<AnnualLeave> page = (status != null)
-                ? annualLeaveRepository.findByStoreIdAndStatusWithUser(storeId, status, pageable)
-                : annualLeaveRepository.findByStoreIdWithUser(storeId, pageable);
-        return page.map(AnnualLeaveDto::toListItem);
+    public Page<AnnualLeaveDto.ListItem> getLeaveListByStore(Long storeId, Filter f, Pageable pageable) {
+        return annualLeaveRepository.findForOwner(storeId, f.status(), f.type(), f.keyword(), pageable)
+                .map(AnnualLeaveDto::toListItem);
     }
 
     public AnnualLeaveDto.DetailResponse getLeaveDetailByStore(Long storeId, Long leaveId) {
@@ -111,16 +116,8 @@ public class AnnualLeaveService {
     public AnnualLeaveDto.DetailResponse processLeave(
             Long leaveId, Long processorId, AnnualLeaveDto.ProcessRequest request) {
 
-        AnnualLeave leave = annualLeaveRepository.findByIdWithUser(leaveId)
-                .orElseThrow(() -> new InoutException(ErrorCode.LEAVE_NOT_FOUND));
-
-        User processor = userRepository.findById(processorId)
-                .orElseThrow(() -> new InoutException(ErrorCode.PROCESSOR_NOT_FOUND));
-
-        if (processor.getStore() == null) {
-            throw new InoutException(ErrorCode.STORE_REQUIRED, "소속 매장이 없는 계정은 연차를 처리할 수 없습니다.");
-        }
-        assertSameStore(processor.getStore().getId(), leave.getUser());
+        User processor = loadProcessor(processorId);
+        AnnualLeave leave = lockForProcessor(processor, leaveId);
 
         if (!leave.getStatus().isProcessable()) {
             throw new InoutException(ErrorCode.ALREADY_PROCESSED, "이미 처리된 연차 신청입니다.");
@@ -136,26 +133,89 @@ public class AnnualLeaveService {
         } else if (newStatus == LeaveStatus.APPROVED) {
             leave.approve(processor);
         } else if (newStatus == LeaveStatus.HOLD) {
-            leave.hold(processor);
+            // 보류도 반려처럼 사유를 받는다: 직원이 왜 기다려야 하는지 알 수 있게
+            if (!StringUtils.hasText(request.getHoldReason())) {
+                throw new InoutException(ErrorCode.HOLD_REASON_REQUIRED);
+            }
+            leave.hold(processor, request.getHoldReason().trim());
         } else {
             throw new InoutException(ErrorCode.INVALID_LEAVE_STATUS);
         }
 
         String result = newStatus == LeaveStatus.APPROVED ? "승인" : newStatus == LeaveStatus.REJECTED ? "반려" : "보류";
+        String why = newStatus == LeaveStatus.REJECTED ? leave.getRejectReason()
+                : newStatus == LeaveStatus.HOLD ? leave.getHoldReason() : null;
         notifier.send(NotificationType.LEAVE_DECIDED, "연차 신청이 " + result + "되었습니다",
-                leave.getStartDate() + " ~ " + leave.getEndDate(), processorId,
+                leave.getStartDate() + " ~ " + leave.getEndDate() + (why != null ? " · 사유: " + why : ""), processorId,
                 Target.user(leave.getUser().getId(), "/emp/leaves"));
         return AnnualLeaveDto.toDetail(leave);
     }
 
     /**
-     * 잔여 연차 = 기본 부여(15일) − 승인된 사용 일수.
-     * 반차는 0.5일로 계산하며, 결과는 반올림한 정수로 반환한다.
+     * 점주가 직원의 요청으로 날짜·종류를 바꾼다. 이미 승인한 연차도 된다. 바꾸면 승인된 연차가 된다.
+     * 알림은 보내지 않는다 (수정 요청의 처리 결과 알림이 간다).
      */
-    public int getRemainingLeaveDays(Long userId) {
+    @Transactional
+    public AnnualLeave changeByOwner(Long ownerId, Long leaveId, LocalDate startDate, LocalDate endDate, LeaveType type) {
+        User owner = loadProcessor(ownerId);
+        AnnualLeave leave = lockForProcessor(owner, leaveId);
+        requireOpen(leave);
+        if (startDate.isAfter(endDate)) {
+            throw new InoutException(ErrorCode.INVALID_LEAVE_PERIOD);
+        }
+        if (type == LeaveType.HALF_DAY && !startDate.equals(endDate)) {
+            throw new InoutException(ErrorCode.INVALID_LEAVE_PERIOD, "반차는 하루만 고를 수 있습니다.");
+        }
+        if (startDate.equals(leave.getStartDate()) && endDate.equals(leave.getEndDate()) && type == leave.getType()) {
+            throw new InoutException(ErrorCode.INVALID_LEAVE_PERIOD, "바꾼 내용이 없습니다. 날짜나 종류를 바꿔 주세요.");
+        }
+        if (annualLeaveRepository.existsOverlapping(leave.getUser().getId(), startDate, endDate, leaveId)) {
+            throw new InoutException(ErrorCode.LEAVE_PERIOD_OVERLAP, "이 직원이 신청한 다른 연차와 날짜가 겹칩니다.");
+        }
+        leave.changePeriod(owner, startDate, endDate, type);
+        return leave;
+    }
+
+    /** 점주가 직원의 요청으로 연차를 취소한다. 승인한 연차면 잔여 연차가 그만큼 돌아온다 */
+    @Transactional
+    public AnnualLeave cancelByOwner(Long ownerId, Long leaveId) {
+        User owner = loadProcessor(ownerId);
+        AnnualLeave leave = lockForProcessor(owner, leaveId);
+        requireOpen(leave);
+        leave.cancel(owner);
+        return leave;
+    }
+
+    private static void requireOpen(AnnualLeave leave) {
+        if (leave.getStatus().isClosed()) {
+            throw new InoutException(ErrorCode.ALREADY_PROCESSED, "이미 반려했거나 취소한 연차입니다.");
+        }
+    }
+
+    private User loadProcessor(Long processorId) {
+        User processor = userRepository.findById(processorId)
+                .orElseThrow(() -> new InoutException(ErrorCode.PROCESSOR_NOT_FOUND));
+        if (processor.getStore() == null) {
+            throw new InoutException(ErrorCode.STORE_REQUIRED, "소속 매장이 없는 계정은 연차를 처리할 수 없습니다.");
+        }
+        return processor;
+    }
+
+    private AnnualLeave lockForProcessor(User processor, Long leaveId) {
+        AnnualLeave leave = annualLeaveRepository.findByIdWithLock(leaveId)
+                .orElseThrow(() -> new InoutException(ErrorCode.LEAVE_NOT_FOUND));
+        assertSameStore(processor.getStore().getId(), leave.getUser());
+        return leave;
+    }
+
+    /**
+     * 잔여 연차 = 기본 부여(15일) − 승인된 사용 일수.
+     * 반차는 0.5일이다. 반올림하면 반차를 한 번 써도 15일로 보이므로 그대로 돌려준다.
+     */
+    public double getRemainingLeaveDays(Long userId) {
         List<AnnualLeave> approved = annualLeaveRepository.findByUserIdAndStatus(userId, LeaveStatus.APPROVED);
         double used = approved.stream().mapToDouble(this::toUsedDays).sum();
-        return Math.max(0, (int) Math.round(DEFAULT_ANNUAL_LEAVE_DAYS - used));
+        return Math.max(0, DEFAULT_ANNUAL_LEAVE_DAYS - used);
     }
 
     private double toUsedDays(AnnualLeave leave) {

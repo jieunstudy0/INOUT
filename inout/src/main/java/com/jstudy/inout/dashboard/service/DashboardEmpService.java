@@ -45,7 +45,7 @@ public class DashboardEmpService {
         long depositBalance = depositEmpService
                 .getMyDepositHistory(userId, PageRequest.of(0, 1))
                 .getCurrentBalance();
-        int remainingLeaveDays = annualLeaveService.getRemainingLeaveDays(userId);
+        int remainingLeaveDays = (int) annualLeaveService.getRemainingLeaveDays(userId);
 
         int cartItemCount = cartDetailRepository.countCartItemsByUserId(userId);
         int inProgressOrderCount = (int) orderRequestRepository.countByRequestUser_IdAndStatusIn(

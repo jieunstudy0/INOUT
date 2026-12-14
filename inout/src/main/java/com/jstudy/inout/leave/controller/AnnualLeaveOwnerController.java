@@ -6,6 +6,7 @@ import com.jstudy.inout.common.exception.ErrorCode;
 import com.jstudy.inout.common.exception.InoutException;
 import com.jstudy.inout.leave.dto.AnnualLeaveDto;
 import com.jstudy.inout.leave.entity.LeaveStatus;
+import com.jstudy.inout.leave.entity.LeaveType;
 import com.jstudy.inout.leave.service.AnnualLeaveService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -45,10 +46,15 @@ public class AnnualLeaveOwnerController {
             @AuthenticationPrincipal CustomUserDetails principal,
             @Parameter(description = "연차 상태 필터")
             @RequestParam(name = "status", required = false) LeaveStatus status,
+            @Parameter(description = "연차 종류 필터 (ANNUAL·HALF_DAY·SICK), 생략 시 전체")
+            @RequestParam(name = "type", required = false) LeaveType type,
+            @Parameter(description = "직원 이름 일부, 생략 시 전체")
+            @RequestParam(name = "keyword", required = false) String keyword,
             @PageableDefault(size = 10, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
 
         Long storeId = requireStoreId(principal);
-        Page<AnnualLeaveDto.ListItem> result = annualLeaveService.getLeaveListByStore(storeId, status, pageable);
+        Page<AnnualLeaveDto.ListItem> result = annualLeaveService.getLeaveListByStore(
+                storeId, new AnnualLeaveService.Filter(status, type, keyword), pageable);
         return ResponseResult.success("연차 신청 목록 조회가 완료되었습니다.", result);
     }
 
