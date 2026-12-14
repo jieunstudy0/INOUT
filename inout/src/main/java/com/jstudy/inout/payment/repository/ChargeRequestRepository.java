@@ -16,6 +16,9 @@ public interface ChargeRequestRepository extends JpaRepository<ChargeRequest, Lo
 
     List<ChargeRequest> findAllByStatusOrderByRequestDateDesc(ChargeStatus status);
 
+    /** 직원 충전 요청에 연결된, 본사 승인을 기다리는 신청이 있는지 */
+    boolean existsByChangeRequestIdAndStatus(Long changeRequestId, ChargeStatus status);
+
     /** 승인·반려 전에 행을 잠근다 — 같은 요청을 동시에 두 번 승인해 두 번 충전되지 않게 */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select c from ChargeRequest c where c.id = :id")

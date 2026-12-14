@@ -29,6 +29,7 @@ public class ChargeService {
     private final UserRepository userRepository;
     private final DepositService depositService;
     private final ChangeRequestService changeRequestService;
+    private final DepositChargeLinkGuard linkGuard;
     private final DepositAccountRepository depositAccountRepository;
     private final Notifier notifier;
 
@@ -55,6 +56,7 @@ public class ChargeService {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new InoutException(ErrorCode.USER_NOT_FOUND));
         if (changeRequestId != null) {
+            linkGuard.lockAndRequireFree(userId, changeRequestId, null);   // 같은 요청에 다른 충전이 이미 연결돼 있으면 막는다
             changeRequestService.markDepositChargeRequested(userId, changeRequestId, amount);
         }
 
