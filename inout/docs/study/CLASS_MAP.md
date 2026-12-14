@@ -40,7 +40,7 @@
 | 점주 직접 발주 | OrderOwnerService.createOwnerOrder · OwnerOrderCreateRequest |
 | 본사 승인 ① 단건·항목별 | ★OrderAdmController · ★OrderAdmService · OrderProcessRequest |
 | 본사 승인 ② 일괄 | ★OrderApprovalTxService · BulkOrderRequest · BulkOrderResponse |
-| 이벤트 알림 | OrderStateChangedEvent · OrderNotificationEventListener · (정리 대상) OrderApprovedEvent · OrderDeliveryEventListener |
+| 이벤트 알림 | OrderStateChangedEvent · OrderNotificationEventListener |
 | 운영 기능 | OrderAdmController(/excel) · common.config.OrderStatusRenameRunner |
 | (미사용 — 사용처 0곳, 2026-11-23 확인) | AiOrderApprovalRequest · AiOrderApprovalResponse · OrderResponse |
 
@@ -141,7 +141,7 @@
 
 ## 학습 중 확인할 개선 포인트 (회고 글 재료)
 
-- [ ] `OrderApprovedEvent`를 발행하는 코드가 없음 → `OrderDeliveryEventListener`는 실행되지 않는 리스너. 배송 생성은 서비스에서 직접 호출 중. 제거할지 이벤트로 통일할지 결정
+- [x] `OrderApprovedEvent`를 발행하는 코드가 없어 `OrderDeliveryEventListener`가 실행되지 않던 문제 → 두 파일 삭제 (2026-12-14). 배송은 승인과 같은 트랜잭션에서 서비스가 직접 만든다
 - [ ] 사용처 0곳인 클래스 정리 — `AiOrderApprovalRequest/Response` · `OrderResponse` · `StockType` · `StockDashboardResponse` · `PasswordResetCompleteRequest` (2026-11-23 운영·테스트 코드 전체 검색으로 확인)
 - [x] `DeliveryEmpController`, `AnnualLeaveEmpController`의 `@Operation` 한글이 `???`로 깨져 있던 문제 — 커밋 `eeff997`(2026-10-15)에서 복구, 2026-11-23 재확인
 - [ ] `CartEmpService.deleteSelectedCartItems`에 본인 소유 검증 누락 (확인됨) — `userId`를 받지만 쓰지 않고 `updateDeletedStatusInBatch(cartDetailIds)`가 ID만으로 삭제 처리한다. 다른 사용자의 장바구니 항목 ID를 넣으면 지워진다
