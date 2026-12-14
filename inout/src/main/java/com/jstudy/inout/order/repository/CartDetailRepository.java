@@ -27,8 +27,6 @@ public interface CartDetailRepository extends JpaRepository<CartDetail, Long> {
            "JOIN FETCH c.user u " +
            "WHERE u.id = :userId AND cd.deleted = false")
     List<CartDetail> findWithItemByCartUserIdNotDeleted(@Param("userId") Long userId);
-    
-    Optional<CartDetail> findByCartAndItem(Cart cart, Item item);
 
     @Modifying
     @Query("UPDATE CartDetail cd SET cd.deleted = true WHERE cd.cartDetailId IN :ids")
@@ -42,4 +40,7 @@ public interface CartDetailRepository extends JpaRepository<CartDetail, Long> {
     
     @Query("SELECT COUNT(c) FROM CartDetail c WHERE c.cart.user.id = :userId AND c.deleted = false")
     int countCartItemsByUserId(@Param("userId") Long userId);
+
+    
+    Optional<CartDetail> findByCartAndItem(Cart cart, Item item);
 }

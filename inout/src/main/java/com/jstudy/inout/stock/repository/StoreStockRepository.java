@@ -19,14 +19,6 @@ public interface StoreStockRepository extends JpaRepository<StoreStock, Long> {
            "WHERE s.store.id = :storeId AND i.deleted = false AND s.quantity <= s.minStockLevel")
     List<StoreStock> findLowStockByStore(@Param("storeId") Long storeId);
 
-    @Query("SELECT COUNT(s) FROM StoreStock s " +
-           "WHERE s.store.id = :storeId AND s.item.deleted = false AND s.quantity <= s.minStockLevel")
-    long countLowStockByStore(@Param("storeId") Long storeId);
-
-    @Query("SELECT COUNT(s) FROM StoreStock s " +
-           "WHERE s.store.id = :storeId AND s.item.deleted = false AND s.quantity = 0")
-    long countOutOfStockByStore(@Param("storeId") Long storeId);
-
     Optional<StoreStock> findByStore_IdAndItem_ItemId(Long storeId, Long itemId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

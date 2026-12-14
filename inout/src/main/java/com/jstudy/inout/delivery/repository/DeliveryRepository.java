@@ -39,6 +39,7 @@ public interface DeliveryRepository extends JpaRepository<Delivery, Long> {
 
     /**
      * 매장이 아직 수령 확인하지 않은 배송: 배송 중이거나, 기준 시각 이후 배송 완료된 것.
+     * 그리고 이미 받았지만 본사가 부족분을 보충 발송한 배송 (보충분 수령 확인).
      * (기능 도입 전 오래전에 완료된 배송까지 수령 대상으로 뜨지 않게 기간을 둔다.)
      */
     @Query("""
@@ -46,41 +47,23 @@ public interface DeliveryRepository extends JpaRepository<Delivery, Long> {
             JOIN FETCH d.orderRequest o
             JOIN FETCH o.requestUser u
             WHERE u.store.id = :storeId
-              AND d.receivedAt IS NULL
-              AND (d.status = com.jstudy.inout.delivery.entity.DeliveryStatus.SHIPPING
-                   OR (d.status = com.jstudy.inout.delivery.entity.DeliveryStatus.COMPLETED
-                       AND d.deliveredAt >= :completedSince))
+              AND ((d.receivedAt IS NULL
+                    AND (d.status = com.jstudy.inout.delivery.entity.DeliveryStatus.SHIPPING
+                         OR (d.status = com.jstudy.inout.delivery.entity.DeliveryStatus.COMPLETED
+                             AND d.deliveredAt >= :completedSince)))
+                   OR d.resendShippedAt IS NOT NULL)
             ORDER BY d.id DESC
             """)
     List<Delivery> findPendingReceiptsByStore(@Param("storeId") Long storeId,
                                               @Param("completedSince") LocalDateTime completedSince);
 
-    long countByStatus(DeliveryStatus status);
-
-    @Query(value = "SELECT d FROM Delivery d JOIN FETCH d.orderRequest WHERE d.status = :status",
-           countQuery = "SELECT COUNT(d) FROM Delivery d WHERE d.status = :status")
+    @Query(value = "SELECT d FROM Delivery d JOIN FETCH d.orderRequest o JOIN FETCH o.requestUser u LEFT JOIN FETCH u.store WHERE d.status = :status AND (o.orderType IS NULL OR o.orderType <> com.jstudy.inout.order.entity.OrderType.HQ_PURCHASE)",
+           countQuery = "SELECT COUNT(d) FROM Delivery d JOIN d.orderRequest o WHERE d.status = :status AND (o.orderType IS NULL OR o.orderType <> com.jstudy.inout.order.entity.OrderType.HQ_PURCHASE)")
     Page<Delivery> findByStatusWithOrder(@Param("status") DeliveryStatus status, Pageable pageable);
 
-    @Query(value = "SELECT d FROM Delivery d JOIN FETCH d.orderRequest",
-           countQuery = "SELECT COUNT(d) FROM Delivery d")
+    @Query(value = "SELECT d FROM Delivery d JOIN FETCH d.orderRequest o JOIN FETCH o.requestUser u LEFT JOIN FETCH u.store WHERE (o.orderType IS NULL OR o.orderType <> com.jstudy.inout.order.entity.OrderType.HQ_PURCHASE)",
+           countQuery = "SELECT COUNT(d) FROM Delivery d JOIN d.orderRequest o WHERE (o.orderType IS NULL OR o.orderType <> com.jstudy.inout.order.entity.OrderType.HQ_PURCHASE)")
     Page<Delivery> findAllWithOrder(Pageable pageable);
-
-    @Query(
-            value = """
-                    SELECT d
-                    FROM Delivery d
-                    JOIN FETCH d.orderRequest o
-                    JOIN FETCH o.requestUser u
-                    WHERE u.id = :userId
-                    """,
-            countQuery = """
-                    SELECT COUNT(d)
-                    FROM Delivery d
-                    JOIN d.orderRequest o
-                    JOIN o.requestUser u
-                    WHERE u.id = :userId
-                    """)
-    Page<Delivery> findByUserIdWithOrder(@Param("userId") Long userId, Pageable pageable);
 
     @Query(
             value = """
@@ -100,26 +83,6 @@ public interface DeliveryRepository extends JpaRepository<Delivery, Long> {
                     WHERE s.id = :storeId
                     """)
     Page<Delivery> findByStoreIdWithOrder(@Param("storeId") Long storeId, Pageable pageable);
-
-    @Query(
-            value = """
-                    SELECT d
-                    FROM Delivery d
-                    JOIN FETCH d.orderRequest o
-                    JOIN FETCH o.requestUser u
-                    WHERE u.id = :userId AND d.status = :status
-                    """,
-            countQuery = """
-                    SELECT COUNT(d)
-                    FROM Delivery d
-                    JOIN d.orderRequest o
-                    JOIN o.requestUser u
-                    WHERE u.id = :userId AND d.status = :status
-                    """)
-    Page<Delivery> findByUserIdAndStatusWithOrder(
-            @Param("userId") Long userId,
-            @Param("status") DeliveryStatus status,
-            Pageable pageable);
 
     @Query(
             value = """
@@ -152,4 +115,43 @@ public interface DeliveryRepository extends JpaRepository<Delivery, Long> {
             WHERE s.id = :storeId AND d.status = :status
             """)
     long countByStoreIdAndStatus(@Param("storeId") Long storeId, @Param("status") DeliveryStatus status);
+
+    long countByStatus(DeliveryStatus status);
+
+    @Query(
+            value = """
+                    SELECT d
+                    FROM Delivery d
+                    JOIN FETCH d.orderRequest o
+                    JOIN FETCH o.requestUser u
+                    WHERE u.id = :userId
+                    """,
+            countQuery = """
+                    SELECT COUNT(d)
+                    FROM Delivery d
+                    JOIN d.orderRequest o
+                    JOIN o.requestUser u
+                    WHERE u.id = :userId
+                    """)
+    Page<Delivery> findByUserIdWithOrder(@Param("userId") Long userId, Pageable pageable);
+
+    @Query(
+            value = """
+                    SELECT d
+                    FROM Delivery d
+                    JOIN FETCH d.orderRequest o
+                    JOIN FETCH o.requestUser u
+                    WHERE u.id = :userId AND d.status = :status
+                    """,
+            countQuery = """
+                    SELECT COUNT(d)
+                    FROM Delivery d
+                    JOIN d.orderRequest o
+                    JOIN o.requestUser u
+                    WHERE u.id = :userId AND d.status = :status
+                    """)
+    Page<Delivery> findByUserIdAndStatusWithOrder(
+            @Param("userId") Long userId,
+            @Param("status") DeliveryStatus status,
+            Pageable pageable);
 }

@@ -66,6 +66,47 @@ public class OrderDetail {
     @Column(name = "received_quantity")
     private Integer receivedQuantity;
 
+    /** 본사가 부족분을 보충 발송했고 매장이 아직 받지 않은 수량. 없으면 null 또는 0. */
+    @Column(name = "resend_pending_quantity")
+    private Integer resendPendingQuantity;
+
+    /** 지금까지 보충 발송한 수량 합계 (여러 번 보낼 수 있다) */
+    @Column(name = "resent_quantity")
+    private Integer resentQuantity;
+
+    /** 배송 이상으로 예치금에 환불한 수량 합계. 더 보낼 것이 아니므로 부족에서 뺀다 (없으면 null) */
+    @Column(name = "refunded_quantity")
+    private Integer refundedQuantity;
+
+    /** 도착했지만 파손되어 못 쓴다고 본사가 확인한 수량 합계 (없으면 null). 받은 수량에는 들어가지 않는다 */
+    @Column(name = "damaged_quantity")
+    private Integer damagedQuantity;
+
+    /** 덜 온 물건이 본사 창고에 남아 있어 본사 재고로 되돌린 수량 합계 (없으면 null) */
+    @Column(name = "returned_quantity")
+    private Integer returnedQuantity;
+
+    /** 품목별 요청 사항 (입고 요청 직접 작성에서만. 예: 유통기한 6개월 이상). 입고 검수 때 보여 준다 */
+    @Column(name = "line_note", length = 100)
+    private String lineNote;
+
+    /** 공장이 출고할 때 적은 로트 번호 (자체 공장 생산 요청만). 입고 검수 창에 채워 준다 */
+    @Column(name = "lot_no", length = 40)
+    private String lotNo;
+
+    /** 공장이 출고할 때 적은 유통기한 (선택) */
+    @Column(name = "expiry_date")
+    private java.time.LocalDate expiryDate;
+
+    /** 본사가 이 품목을 반려하거나 대기로 둔 사유. 승인했거나 아직 처리하지 않았으면 null */
+    @Column(name = "process_reason", length = 200)
+    private String processReason;
+
+    public void recordLot(String lotNo, java.time.LocalDate expiryDate) {
+        this.lotNo = lotNo;
+        this.expiryDate = expiryDate;
+    }
+
     @PrePersist
     protected void onCreate() {
         this.createdAt = LocalDateTime.now();
@@ -75,8 +116,96 @@ public class OrderDetail {
         this.status = newStatus;
     }
 
+    /** 본사가 품목 하나를 정한다. 승인하면 앞서 대기로 두며 남긴 사유는 지운다 */
+    public void decide(OrderDetailStatus newStatus, String reason) {
+        this.status = newStatus;
+        this.processReason = newStatus == OrderDetailStatus.APPROVED ? null : reason;
+    }
+
     public void recordReceived(int quantity) {
         this.receivedQuantity = quantity;
+    }
+
+    /** 본사 구매: 지금까지 창고에 받은 수량 (아직 안 받았으면 0) */
+    public int inboundReceived() {
+        return receivedQuantity == null ? 0 : receivedQuantity;
+    }
+
+    /** 본사 구매: 아직 들어오지 않은 수량 = 발주 수량 - 지금까지 받은 수량 */
+    public int inboundRemaining() {
+        return Math.max(0, requestQuantity - inboundReceived());
+    }
+
+    /** 본사 구매: 이번에 받은 만큼 더한다 (여러 번 나눠 받을 수 있다). 검사(0 ≤ 수량 ≤ 남은 수량)는 서비스가 먼저 한다. */
+    public void addInbound(int quantity) {
+        this.receivedQuantity = inboundReceived() + quantity;
+    }
+
+    /** 보충 발송 중인 수량 (없으면 0) */
+    public int resendPending() {
+        return resendPendingQuantity == null ? 0 : resendPendingQuantity;
+    }
+
+    /**
+     * 아직 채워지지 않은 부족 수량 = 발주 수량 - 받은 수량 - 보충 발송 중인 수량 - 환불한 수량.
+     * 수령 확인 전이면 0 (부족을 아직 모른다).
+     */
+    public int remainingShortage() {
+        if (receivedQuantity == null) {
+            return 0;
+        }
+        return Math.max(0, requestQuantity - receivedQuantity - resendPending() - refunded());
+    }
+
+    public int refunded() {
+        return refundedQuantity == null ? 0 : refundedQuantity;
+    }
+
+    public int damaged() {
+        return damagedQuantity == null ? 0 : damagedQuantity;
+    }
+
+    /**
+     * 본사가 보냈는데 어디 있는지 정해지지 않은 수량 = 보낸 수량 - 받은 수량 - 파손 확인 - 본사 재고로 되돌린 수량.
+     * 신고가 여러 건이어도 같은 물건을 두 번 되돌리거나 두 번 파손으로 세지 않게, 확인 수량은 이 값을 넘지 못한다.
+     */
+    public int unaccounted() {
+        if (receivedQuantity == null) {
+            return 0;
+        }
+        int sent = requestQuantity + (resentQuantity == null ? 0 : resentQuantity) - resendPending();
+        return Math.max(0, sent - receivedQuantity - damaged() - (returnedQuantity == null ? 0 : returnedQuantity));
+    }
+
+    // 아래 넷은 배송 이상 처리(DeliveryIssueService)에서 쓴다. 검사는 서비스가 먼저 한다.
+
+    /** 받았다고 적었지만 실제로는 못 받았거나 못 쓰는 수량을 받은 수량에서 뺀다 */
+    public void takeBackReceived(int quantity) {
+        this.receivedQuantity -= quantity;
+    }
+
+    public void addDamaged(int quantity) {
+        this.damagedQuantity = damaged() + quantity;
+    }
+
+    public void addReturnedToHq(int quantity) {
+        this.returnedQuantity = (returnedQuantity == null ? 0 : returnedQuantity) + quantity;
+    }
+
+    public void addRefunded(int quantity) {
+        this.refundedQuantity = refunded() + quantity;
+    }
+
+    /** 본사가 부족분을 보충 발송한다. 검사(0 < 수량 ≤ 남은 부족)는 서비스가 먼저 한다. */
+    public void startResend(int quantity) {
+        this.resendPendingQuantity = resendPending() + quantity;
+        this.resentQuantity = (resentQuantity == null ? 0 : resentQuantity) + quantity;
+    }
+
+    /** 매장이 보충분을 받았다. 받은 만큼 받은 수량에 더하고, 보충 중 수량은 비운다 (덜 왔으면 그만큼 다시 부족으로 남는다). */
+    public void receiveResend(int quantity) {
+        this.receivedQuantity = (receivedQuantity == null ? 0 : receivedQuantity) + quantity;
+        this.resendPendingQuantity = 0;
     }
 
     public void updateQuantity(int quantity) {

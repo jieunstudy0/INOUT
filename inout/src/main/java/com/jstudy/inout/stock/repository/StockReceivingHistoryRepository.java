@@ -11,8 +11,7 @@ public interface StockReceivingHistoryRepository extends JpaRepository<StockRece
 
 	List<StockReceivingHistory> findAllByUser_Id(Long userId);
 
-    int countByProcessDateAfter(LocalDateTime startOfDay);
-
 	List<StockReceivingHistory> findAllByUser_Store_Id(Long storeId);
-	
+
+    int countByProcessDateAfter(LocalDateTime startOfDay);
 }
