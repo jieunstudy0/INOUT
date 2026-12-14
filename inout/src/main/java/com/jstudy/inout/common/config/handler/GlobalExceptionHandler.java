@@ -3,7 +3,7 @@ package com.jstudy.inout.common.config.handler;
 import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.core.AuthenticationException;
@@ -47,10 +47,10 @@ public class GlobalExceptionHandler {
         return ResponseResult.fail(ErrorCode.AUTH_403);
     }
 
-    @ExceptionHandler(ObjectOptimisticLockingFailureException.class)
-    public ResponseEntity<?> handleOptimisticLockingFailureException(
-            ObjectOptimisticLockingFailureException exception) {
-        log.warn("Concurrency Conflict (Optimistic Lock): {}", exception.getMessage());
+    /** 버전 충돌, 잠금 대기 시간 초과, DB가 교착 상태를 풀려고 취소한 요청. 모두 되돌려졌으니 다시 시도하면 된다 */
+    @ExceptionHandler(ConcurrencyFailureException.class)
+    public ResponseEntity<?> handleConcurrencyFailure(ConcurrencyFailureException exception) {
+        log.warn("Concurrency Conflict ({}): {}", exception.getClass().getSimpleName(), exception.getMessage());
         return ResponseResult.fail(ErrorCode.CONCURRENCY_ERROR);
     }
 
