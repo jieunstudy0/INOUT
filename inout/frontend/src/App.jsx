@@ -48,6 +48,8 @@ import DepositHistoryAdmPage from './pages/admin/deposit/DepositHistoryAdmPage';
 import DepositManualAdmPage from './pages/admin/deposit/DepositManualAdmPage';
 import CardCancelsAdmPage from './pages/admin/deposit/CardCancelsAdmPage';
 import CardCancelDetailAdmPage from './pages/admin/deposit/CardCancelDetailAdmPage';
+import ContractDetailPage from './pages/ContractDetailPage';
+import ContractListPage from './pages/ContractListPage';
 import DeliveryAdmPage from './pages/DeliveryAdmPage';
 import InboundAdmPage from './pages/InboundAdmPage';
 import InboundDetailAdmPage from './pages/InboundDetailAdmPage';
@@ -148,6 +150,8 @@ export default function App() {
           {/* 예전 [이상 신고] 주소(예전 알림 링크 포함)는 [매장 수정 요청 (이상 신고)]의 배송 이상 탭으로 보낸다 */}
           <Route path="/admin/delivery-issues" element={<DeliveryIssuesRedirect />} />
           <Route path="/admin/leaves" element={<VacationAdmPage />} />
+          <Route path="/admin/contracts" element={<ContractListPage role="admin" />} />
+          <Route path="/admin/contracts/:id" element={<ContractDetailPage role="admin" />} />
           <Route path="/admin/notifications" element={<NotificationsPage />} />
           <Route path="/admin/requests" element={<ChangeRequestsPage role="admin" />} />
           <Route path="/admin/requests/:id" element={<ChangeRequestDetailPage role="admin" />} />
@@ -171,6 +175,8 @@ export default function App() {
           <Route path="/emp/inquiries" element={<InquiryEmpPage />} />
           <Route path="/emp/inquiries/new" element={<InquiryCreatePage />} />
           <Route path="/emp/inquiries/:inquiryId" element={<InquiryDetailEmpPage />} />
+          <Route path="/emp/contracts" element={<ContractListPage role="emp" />} />
+          <Route path="/emp/contracts/:id" element={<ContractDetailPage role="emp" />} />
           <Route path="/emp/leaves" element={<VacationEmpPage />} />
           <Route path="/emp/leaves/register" element={<VacationRegisterEmpPage />} />
           <Route path="/emp/leaves/drafts/:draftId" element={<VacationRegisterEmpPage />} />
@@ -204,6 +210,8 @@ export default function App() {
           <Route path="deliveries" element={<DeliveryStorePage role="owner" />} />
           <Route path="deliveries/:orderId" element={<DeliveryDetailStorePage role="owner" />} />
           <Route path="leaves" element={<OwnerLeaveApproval />} />
+          <Route path="contracts" element={<ContractListPage role="owner" />} />
+          <Route path="contracts/:id" element={<ContractDetailPage role="owner" />} />
           <Route path="store-stocks" element={<StoreStockOwnerPage />} />
           <Route path="store-stocks/:storeStockId" element={<StoreStockOwnerDetailPage />} />
           <Route path="stock-counts" element={<StockCountOwnerPage />} />

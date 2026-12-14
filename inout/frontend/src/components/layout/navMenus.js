@@ -47,6 +47,7 @@ export const EMP_MENU = {
       key: 'me',
       label: '내 근무',
       items: [
+        { path: '/emp/contracts', label: '근로계약서', desc: '계약서 작성·서명과 지난 계약서 보기' },
         { path: '/emp/leaves', label: '연차 관리', desc: '연차 신청과 남은 연차' },
         { path: '/emp/profile', label: '내 정보', desc: '연락처·비밀번호 변경' },
       ],
@@ -80,6 +81,7 @@ export const OWNER_MENU = {
       label: '직원',
       items: [
         { path: '/owner/users', label: '직원 관리', desc: '매장 직원 계정과 상태' },
+        { path: '/owner/contracts', label: '근로계약서', desc: '직원이 쓴 계약서 확인·수정·서명' },
         { path: '/owner/leaves', label: '연차 관리', desc: '직원 연차 승인·반려' },
       ],
     },
@@ -140,6 +142,7 @@ export const ADMIN_MENU = {
       items: [
         { path: '/admin/signups', label: '가입 승인', desc: '이메일 가입 신청의 역할·매장·재직 상태를 정해 승인' },
         { path: '/admin/users', label: '직원 관리', desc: '전체 계정과 소속 매장' },
+        { path: '/admin/contracts', label: '근로계약서', desc: '모든 매장의 계약서 조회·수정' },
         { path: '/admin/leaves', label: '연차 현황', desc: '전사 연차 현황' },
       ],
     },

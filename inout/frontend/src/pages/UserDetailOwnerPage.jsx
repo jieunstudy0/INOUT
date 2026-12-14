@@ -16,6 +16,7 @@ import { confirmDialog } from '../utils/dialog';
 import { HIRE_DATE_MIN, hireDateError, hireDateMax } from '../utils/hireDate';
 import { USER_STATUS } from '../utils/userStatus';
 import BackButton from '../components/common/BackButton';
+import WorkerContracts from '../components/contract/WorkerContracts';
 
 const inputCls = 'w-full px-3 py-2.5 text-sm border border-slate-300 rounded-[10px] focus:outline-none focus:ring-2 focus:ring-indigo-500/30 disabled:bg-slate-50 disabled:text-slate-500';
 const h3 = 'text-xl font-normal text-slate-900 pb-3 border-b border-slate-900';
@@ -243,6 +244,7 @@ function DetailView({ userId }) {
         </div>
       </form>
 
+      {!isOwnerAccount && <WorkerContracts role="owner" workerId={userId} headingClass={h3} />}
 
       {!isOwnerAccount && (
         <section className="space-y-3">
