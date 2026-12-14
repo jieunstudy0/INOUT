@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.jstudy.inout.common.auth.dto.CustomUserDetails;
+import com.jstudy.inout.common.auth.dto.PasswordResetCompleteRequest;
 import com.jstudy.inout.common.auth.dto.UserInput;
 import com.jstudy.inout.common.auth.dto.UserInputFind;
 import com.jstudy.inout.common.auth.dto.UserInputPassword;
@@ -63,13 +64,6 @@ public class UserController {
 	    return ResponseResult.success("회원가입 성공!", data);
 	}
 
-	@GetMapping("/public/check-email")
-	public ResponseEntity<?> checkEmailDuplicate(@RequestParam("email") String email) {
-	    authService.checkEmail(email); 
-	    return ResponseResult.successWithMessage("사용 가능한 이메일입니다."); 
-	}
-	
-
 	@PostMapping("/find")
 	public ResponseEntity<?> findUser(@RequestBody UserInputFind userInputFind) {
 	    
@@ -96,15 +90,13 @@ public class UserController {
 
 	@PostMapping("/resetPassword")
 	public ResponseEntity<?> resetPassword(
-	        @RequestParam("resetKey") String resetKey,
-	        @RequestParam("newPassword") String newPassword,
-	        @RequestParam("confirmPassword") String confirmPassword) {
-	   
-	    if (!newPassword.equals(confirmPassword)) {
+	        @RequestBody @Valid PasswordResetCompleteRequest request) { // 비밀번호가 주소(접속 기록)에 남지 않게 본문으로 받는다
+
+	    if (!request.getNewPassword().equals(request.getConfirmPassword())) {
 	        return ResponseResult.fail(ErrorCode.PASSWORD_MISMATCH);
 	    }
-	    
-	    authService.completePasswordReset(resetKey, newPassword);
+
+	    authService.completePasswordReset(request.getResetKey(), request.getNewPassword());
 
 	    Map<String, String> data = Map.of("redirectUrl", "/user/login");
 	    return ResponseResult.success("비밀번호가 성공적으로 변경되었습니다.", data);

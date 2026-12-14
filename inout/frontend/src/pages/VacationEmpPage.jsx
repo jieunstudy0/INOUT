@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { getMyLeaveList } from '../api/vacationEmpApi';
 import Spinner from '../components/common/Spinner';
 import EmptyState from '../components/common/EmptyState';
+import LeaveDraftList from '../components/leave/LeaveDraftList';
 import { useAppBasePath } from '../utils/appPaths';
 
 const PAGE_SIZE = 10;
@@ -18,6 +19,7 @@ const STATUS_META = {
   APPROVED: { label: '승인', dot: 'bg-emerald-500', cls: 'bg-emerald-50 text-emerald-700 border border-emerald-200' },
   REJECTED: { label: '반려', dot: 'bg-rose-500',    cls: 'bg-rose-50   text-rose-700   border border-rose-200'    },
   HOLD:     { label: '보류', dot: 'bg-slate-400',   cls: 'bg-slate-100 text-slate-600  border border-slate-200'   },
+  CANCELLED: { label: '취소', dot: 'bg-slate-300',  cls: 'bg-white text-slate-500 border border-slate-200' },
 };
 
 function LeaveStatusBadge({ status }) {
@@ -101,6 +103,8 @@ export default function VacationEmpPage() {
           연차 신청
         </button>
       </div>
+
+      <LeaveDraftList onSubmitted={() => { if (page === 0) load(0); else setPage(0); }} />
 
       {/* 콘텐츠 */}
       {loading ? (

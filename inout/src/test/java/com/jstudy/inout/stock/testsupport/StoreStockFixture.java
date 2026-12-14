@@ -198,6 +198,14 @@ public class StoreStockFixture {
         return order;
     }
 
+    /** 매장이 이미 수령 확인한 발주 (받은 수량은 적지 않는다) */
+    public OrderRequest receivedOrder(User requester, List<Item> orderItems, List<Integer> quantities) {
+        OrderRequest order = shippedOrder(requester, DeliveryStatus.SHIPPING, orderItems, quantities);
+        tx.executeWithoutResult(t -> deliveryRepository.findByOrderRequest_Id(order.getId()).orElseThrow()
+                .confirmReceipt(userRepository.findById(requester.getId()).orElseThrow(), LocalDateTime.now()));
+        return order;
+    }
+
     public List<OrderDetail> detailsOf(OrderRequest order) {
         return orderDetailRepository.findAll().stream()
                 .filter(d -> d.getOrderRequest().getId().equals(order.getId()))

@@ -20,6 +20,11 @@ public enum DeliveryIssueType {
         this.label = label;
     }
 
+    /** 발주를 가리키는 신고일 때 품목·수량으로 재고까지 처리하는 종류인지 */
+    public boolean changesStock() {
+        return this != OTHER;
+    }
+
     public String getLabel() {
         return label;
     }

@@ -2,8 +2,8 @@ package com.jstudy.inout.delivery.service;
 
 import com.jstudy.inout.delivery.dto.DeliveryTrackingDto;
 import com.jstudy.inout.delivery.entity.Delivery;
+import com.jstudy.inout.delivery.entity.DeliveryStatus;
 import com.jstudy.inout.delivery.repository.DeliveryRepository;
-import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -132,97 +132,64 @@ public class DeliveryTrackingService {
     }
 
     /**
-     * 승인/배송 시작 시각 기준으로 3일(72시간) 경과에 따라
-     * 집화처리 → 간선수송 → 배송출발 → 배송완료 단계로 동적으로 노출한다.
+     * 시연용 이동 내역. 실제 배송 기록(발송·배송 완료)과 어긋나지 않게 만든다.
+     * 발송 전이면 비어 있고, 배송 중이면 발송한 때부터 하루에 한 단계씩 '배송출발'까지만, 배송 완료면 완료한 때로 끝난다.
+     * (예전에는 승인 후 72시간이면 상태와 상관없이 '배송완료'로 나와, 배송 중인 건도 끝난 것처럼 보였다)
      */
     private DeliveryTrackingDto.TrackingResponse buildMockTimeline(
             String carrier, String trackingNumber, String note) {
         LocalDateTime now = LocalDateTime.now();
-        LocalDateTime startAt = resolveMockStartAt(trackingNumber, now);
-        long elapsedHours = Math.max(0L, Duration.between(startAt, now).toHours());
-
-        int stage;
-        String currentStatus;
-        if (elapsedHours < 24) {
-            stage = 1;
-            currentStatus = "집화처리";
-        } else if (elapsedHours < 48) {
-            stage = 2;
-            currentStatus = "간선수송";
-        } else if (elapsedHours < 72) {
-            stage = 3;
-            currentStatus = "배송출발";
-        } else {
-            stage = 4;
-            currentStatus = "배송완료";
-        }
-
+        Delivery delivery = findDelivery(trackingNumber);
         List<DeliveryTrackingDto.TrackingEvent> events = new ArrayList<>();
-        events.add(DeliveryTrackingDto.TrackingEvent.builder()
-                .time(startAt)
-                .location("서울특별시 송파구 집화센터")
-                .status("집화처리")
-                .description("상품이 집화센터에 등록되었습니다." + (note != null ? " (" + note + ")" : ""))
-                .build());
-        if (stage >= 2) {
-            events.add(DeliveryTrackingDto.TrackingEvent.builder()
-                    .time(startAt.plusHours(24))
-                    .location("옥천HUB")
-                    .status("간선수송")
-                    .description("옥천HUB로 이동 후 간선하차 처리되었습니다.")
-                    .build());
-        }
-        if (stage >= 3) {
-            events.add(DeliveryTrackingDto.TrackingEvent.builder()
-                    .time(startAt.plusHours(48))
-                    .location("배송지 관할 지점")
-                    .status("배송출발")
-                    .description("배송지 관할 지점에서 입고/배송 출발 처리되었습니다.")
-                    .build());
-        }
-        if (stage >= 4) {
-            events.add(DeliveryTrackingDto.TrackingEvent.builder()
-                    .time(startAt.plusHours(72))
-                    .location("본사 중앙창고")
-                    .status("배송완료")
-                    .description("가상 공급처 발주 건이 창고에 입고 완료되었습니다.")
-                    .build());
-        }
+        if (delivery == null || delivery.getStatus() != DeliveryStatus.READY) {
+            LocalDateTime start = delivery == null ? now : startOf(delivery, now);
+            LocalDateTime end = delivery == null || delivery.getStatus() != DeliveryStatus.COMPLETED ? null
+                    : delivery.getDeliveredAt() != null ? delivery.getDeliveredAt() : start.plusHours(72);
+            LocalDateTime until = end != null ? end : now;
 
+            events.add(event(start, "서울특별시 송파구 집화센터", "집화처리",
+                    "상품이 집화센터에 등록되었습니다." + (note != null ? " (" + note + ")" : "")));
+            if (start.plusHours(24).isBefore(until)) {
+                events.add(event(start.plusHours(24), "옥천HUB", "간선수송", "옥천HUB로 이동 후 간선하차 처리되었습니다."));
+            }
+            if (start.plusHours(48).isBefore(until)) {
+                events.add(event(start.plusHours(48), "배송지 관할 지점", "배송출발", "배송지 관할 지점에서 배송을 출발했습니다."));
+            }
+            if (end != null) {
+                events.add(event(end, delivery.getDestinationAddress(), "배송완료", "받는 곳에 도착했습니다."));
+            }
+        }
         return DeliveryTrackingDto.TrackingResponse.builder()
                 .carrier(carrier)
                 .trackingNumber(trackingNumber)
-                .currentStatus(currentStatus)
+                .currentStatus(events.isEmpty() ? "발송 전" : events.get(events.size() - 1).getStatus())
                 .mockFallback(true)
                 .events(events)
                 .build();
     }
 
-    private LocalDateTime resolveMockStartAt(String trackingNumber, LocalDateTime fallbackNow) {
-        if (!StringUtils.hasText(trackingNumber)) {
-            return fallbackNow;
-        }
-        List<Delivery> matched = deliveryRepository.findAllByTrackingNumberWithOrder(trackingNumber.trim());
-        if (matched == null || matched.isEmpty()) {
-            return fallbackNow;
-        }
-        // 혹시 과거 데이터에 중복 송장이 있어도 최신 건 기준으로 타임라인을 계산한다.
-        return resolveStartFromDelivery(matched.get(0));
+    private static DeliveryTrackingDto.TrackingEvent event(LocalDateTime time, String location, String status, String description) {
+        return DeliveryTrackingDto.TrackingEvent.builder()
+                .time(time).location(location).status(status).description(description).build();
     }
 
-    private LocalDateTime resolveStartFromDelivery(Delivery delivery) {
-        LocalDateTime approvedAt = delivery.getOrderRequest() != null
-                ? delivery.getOrderRequest().getProcessDate()
-                : null;
-        if (approvedAt != null) {
-            return approvedAt;
+    /** 혹시 과거 데이터에 중복 송장이 있어도 최신 건 기준으로 본다 */
+    private Delivery findDelivery(String trackingNumber) {
+        if (!StringUtils.hasText(trackingNumber)) {
+            return null;
         }
+        List<Delivery> matched = deliveryRepository.findAllByTrackingNumberWithOrder(trackingNumber.trim());
+        return matched == null || matched.isEmpty() ? null : matched.get(0);
+    }
+
+    private static LocalDateTime startOf(Delivery delivery, LocalDateTime now) {
         if (delivery.getShippedAt() != null) {
             return delivery.getShippedAt();
         }
-        if (delivery.getCreatedAt() != null) {
-            return delivery.getCreatedAt();
+        LocalDateTime approvedAt = delivery.getOrderRequest() != null ? delivery.getOrderRequest().getProcessDate() : null;
+        if (approvedAt != null) {
+            return approvedAt;
         }
-        return LocalDateTime.now();
+        return delivery.getCreatedAt() != null ? delivery.getCreatedAt() : now;
     }
 }

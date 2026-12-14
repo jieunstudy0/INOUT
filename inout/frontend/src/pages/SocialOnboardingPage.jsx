@@ -1,14 +1,18 @@
 import { useEffect, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { completeSocialOnboarding } from '../api/authApi';
 import { toFieldErrors } from '../api/apiClient';
-import { homePathByRole } from '../utils/roleUtils';
-import { Toast } from '../utils/toast';
+import { hireDateError } from '../utils/hireDate';
+import { clearSession } from '../utils/session';
+import HireDateField from '../components/auth/HireDateField';
+import PrivacyConsent from '../components/auth/PrivacyConsent';
+import SignupDone from '../components/auth/SignupDone';
+import SignupStoreField, { UNDECIDED } from '../components/auth/SignupStoreField';
 
 const ROLES = [
   {
     value: 'OWNER',
-    label: '점주',
+    label: '가맹점주',
     desc: '가맹점을 운영하며 발주 승인·직원 관리를 담당합니다.',
     icon: '🏪',
   },
@@ -20,6 +24,9 @@ const ROLES = [
   },
 ];
 
+const FIELD_INPUT = 'w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm bg-white outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100';
+const FIELD_LABEL = 'block text-sm font-semibold text-slate-700 mb-1';
+
 function parseTokenPayload(token) {
   try {
     if (!token) return {};
@@ -30,7 +37,6 @@ function parseTokenPayload(token) {
 }
 
 export default function SocialOnboardingPage() {
-  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
 
   const [accessToken] = useState(
@@ -42,6 +48,11 @@ export default function SocialOnboardingPage() {
   const [selectedRole, setSelectedRole] = useState('');
   const [phone, setPhone] = useState('');
   const [birthday, setBirthday] = useState('');
+  const [storeId, setStoreId] = useState('');
+  const [hireDate, setHireDate] = useState('');
+  const [storeLabel, setStoreLabel] = useState('');
+  const [agreed, setAgreed] = useState(false);
+  const [done, setDone] = useState(false);
   const [errors, setErrors] = useState({});
   const [submitting, setSubmitting] = useState(false);
 
@@ -73,6 +84,9 @@ export default function SocialOnboardingPage() {
       if (isNaN(d.getTime())) errs.birthday = '올바른 날짜를 입력해 주세요.';
       else if (d > now) errs.birthday = '생년월일은 오늘 이전이어야 합니다.';
     }
+    if (!storeId) errs.storeId = '근무할 매장을 골라 주세요. 모르면 "아직 정해지지 않았어요"를 고르세요.';
+    if (selectedRole === 'EMPLOYEE' && hireDateError(hireDate)) errs.hireDate = hireDateError(hireDate);
+    if (!agreed) errs.privacyAgreed = '개인정보 수집·이용에 동의해 주세요.';
     return errs;
   };
 
@@ -85,15 +99,14 @@ export default function SocialOnboardingPage() {
     }
     setSubmitting(true);
     try {
-      const result = await completeSocialOnboarding(selectedRole, phone.trim(), birthday, name.trim());
-      const newToken = result?.accessToken;
-      const newRole = result?.role || '';
-      if (newToken) {
-        localStorage.setItem('accessToken', newToken);
-        if (result?.refreshToken) localStorage.setItem('refreshToken', result.refreshToken);
-      }
-      Toast.success('회원가입이 완료되었습니다. 환영합니다!');
-      navigate(homePathByRole(newRole.replace('ROLE_', '')), { replace: true });
+      await completeSocialOnboarding({
+        name: name.trim(), role: selectedRole, phone: phone.trim(), birthday,
+        storeId: storeId === UNDECIDED ? null : Number(storeId),
+        hireDate: selectedRole === 'EMPLOYEE' ? hireDate : null, privacyAgreed: agreed,
+      });
+      // 가입 정보를 넣는 동안만 쓰던 임시 로그인을 지운다. 승인된 뒤 다시 로그인한다
+      clearSession();
+      setDone(true);
     } catch (err) {
       // 실패 토스트는 인터셉터가 띄운다. 서버 검증 오류는 입력칸 아래에도 표시한다
       // (프론트 검증과 규칙이 어긋났을 때의 안전망)
@@ -102,6 +115,16 @@ export default function SocialOnboardingPage() {
       setSubmitting(false);
     }
   };
+
+  if (done) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center py-12 px-4">
+        <div className="w-full max-w-lg bg-white rounded-3xl shadow-xl border border-slate-200 p-8 sm:p-10">
+          <SignupDone roleLabel={ROLES.find((r) => r.value === selectedRole)?.label} storeLabel={storeLabel} />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-slate-50 flex items-center justify-center py-12 px-4">
@@ -114,7 +137,7 @@ export default function SocialOnboardingPage() {
           </div>
           <h1 className="text-2xl font-bold text-slate-900">거의 다 왔어요!</h1>
           <p className="mt-1 text-sm text-slate-500">
-            역할과 추가 정보를 입력하면 바로 시작할 수 있어요.
+            가입을 신청하면 본사가 확인합니다. 승인된 뒤에 로그인할 수 있습니다.
           </p>
         </div>
 
@@ -157,7 +180,7 @@ export default function SocialOnboardingPage() {
           {/* 역할 선택 */}
           <div>
             <label className="block text-sm font-semibold text-slate-700 mb-2">
-              역할 선택 <span className="text-rose-500">*</span>
+              신청할 역할 <span className="text-rose-500">*</span>
             </label>
             <div className="grid grid-cols-2 gap-3">
               {ROLES.map((r) => (
@@ -221,13 +244,24 @@ export default function SocialOnboardingPage() {
             {errors.birthday && <p className="mt-1 text-xs text-rose-500">{errors.birthday}</p>}
           </div>
 
+          <SignupStoreField value={storeId} error={errors.storeId}
+            onChange={(value, label) => { setStoreId(value); setStoreLabel(label); setErrors((p) => ({ ...p, storeId: undefined })); }}
+            inputClass={FIELD_INPUT} labelClass={FIELD_LABEL} />
+
+          {selectedRole === 'EMPLOYEE' && (
+            <HireDateField value={hireDate} error={errors.hireDate} inputClass={FIELD_INPUT} labelClass={FIELD_LABEL}
+              onChange={(value) => { setHireDate(value); setErrors((p) => ({ ...p, hireDate: undefined })); }} />
+          )}
+
+          <PrivacyConsent checked={agreed} onChange={(v) => { setAgreed(v); setErrors((p) => ({ ...p, privacyAgreed: undefined })); }} error={errors.privacyAgreed} />
+
           {/* 제출 */}
           <button
             type="submit"
             disabled={submitting}
             className="w-full rounded-xl bg-indigo-600 py-3 text-sm font-semibold text-white shadow-md shadow-indigo-200 hover:bg-indigo-700 transition disabled:opacity-60 disabled:cursor-not-allowed"
           >
-            {submitting ? '처리 중…' : '가입 완료하기'}
+            {submitting ? '보내는 중…' : '가입 신청'}
           </button>
         </form>
       </div>

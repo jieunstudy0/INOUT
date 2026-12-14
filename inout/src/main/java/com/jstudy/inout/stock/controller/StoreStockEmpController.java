@@ -1,5 +1,6 @@
 package com.jstudy.inout.stock.controller;
 
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -8,10 +9,14 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 import com.jstudy.inout.common.auth.dto.CustomUserDetails;
 import com.jstudy.inout.common.dto.ResponseResult;
-import com.jstudy.inout.stock.dto.store.StoreStockDtos.ReceiveRequest;
+import com.jstudy.inout.request.dto.ChangeRequestDtos.ReceiptForm;
+import com.jstudy.inout.request.service.ActorRole;
+import com.jstudy.inout.request.service.ReceiptIssueService;
 import com.jstudy.inout.stock.dto.store.StoreStockDtos.UseRequest;
 import com.jstudy.inout.stock.service.StoreReceiptService;
 import com.jstudy.inout.stock.service.StoreStockService;
@@ -29,6 +34,7 @@ public class StoreStockEmpController {
 
     private final StoreStockService storeStockService;
     private final StoreReceiptService storeReceiptService;
+    private final ReceiptIssueService receiptIssueService;
 
     @Operation(summary = "매장 재고 목록")
     @GetMapping
@@ -43,6 +49,14 @@ public class StoreStockEmpController {
                                  @AuthenticationPrincipal CustomUserDetails principal) {
         storeStockService.use(principal.getUser().getId(), request);
         return ResponseResult.successWithMessage("매장 재고 사용 처리가 완료되었습니다.");
+    }
+
+    @Operation(summary = "매장 재고 한 건 (직원 상세 화면)", description = "소속 매장 재고만 볼 수 있습니다. 다른 매장 재고면 CROSS_STORE_FORBIDDEN.")
+    @GetMapping("/{storeStockId}")
+    public ResponseEntity<?> getStoreStock(@PathVariable("storeStockId") Long storeStockId,
+                                           @AuthenticationPrincipal CustomUserDetails principal) {
+        return ResponseResult.success("매장 재고 조회가 완료되었습니다.",
+                storeStockService.getStoreStock(principal.getUser().getId(), storeStockId));
     }
 
     @Operation(summary = "매장 재고 변경 이력 (최근 50건)")
@@ -60,13 +74,23 @@ public class StoreStockEmpController {
                 storeReceiptService.getPendingReceipts(principal.getUser().getId()));
     }
 
-    @Operation(summary = "배송 수령 확인",
-            description = "품목마다 실제로 받은 수량(0 ~ 발주 수량)을 입력하면 받은 만큼 매장 재고가 늘어납니다.")
-    @PostMapping("/receipts/{orderId}")
+    @Operation(summary = "수령 확인할 배송 한 건", description = "수령 확인 전에 먼저 보낸 이상 신고가 있으면 함께 돌려줍니다.")
+    @GetMapping("/receipts/{orderId}")
+    public ResponseEntity<?> getReceipt(@PathVariable("orderId") Long orderId,
+                                        @AuthenticationPrincipal CustomUserDetails principal) {
+        return ResponseResult.success("수령할 배송 조회가 완료되었습니다.",
+                receiptIssueService.getReceipt(principal.getUser().getId(), orderId));
+    }
+
+    @Operation(summary = "배송 수령 확인과 이상 신고",
+            description = "multipart: request(JSON) + photo(선택, jpg·png·webp, 10MB 이하). 정상 수량만 매장 재고에 들어가고, "
+                    + "덜 온 수량·파손·잘못 온 상품이 있으면 종류별 이상 신고가 함께 본사로 갑니다.")
+    @PostMapping(value = "/receipts/{orderId}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<?> receive(@PathVariable("orderId") Long orderId,
-                                     @RequestBody @Valid ReceiveRequest request,
+                                     @RequestPart("request") @Valid ReceiptForm request,
+                                     @RequestPart(value = "photo", required = false) MultipartFile photo,
                                      @AuthenticationPrincipal CustomUserDetails principal) {
         return ResponseResult.success("수령 확인이 완료되었습니다.",
-                storeReceiptService.receive(principal.getUser().getId(), orderId, request));
+                receiptIssueService.receive(principal.getUser().getId(), ActorRole.EMPLOYEE, orderId, request, photo));
     }
 }

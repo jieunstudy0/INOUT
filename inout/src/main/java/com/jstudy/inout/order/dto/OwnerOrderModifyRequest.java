@@ -1,5 +1,6 @@
 package com.jstudy.inout.order.dto;
 
+import java.time.LocalDate;
 import java.util.List;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
@@ -20,6 +21,9 @@ public class OwnerOrderModifyRequest {
     @NotEmpty(message = "수정할 품목 목록이 필요합니다.")
     @Valid
     private List<ItemLine> items;
+
+    /** 배송 요청 기한. 직원이 적은 날을 그대로 두거나 바꾼다. 비우면 기한 없음 */
+    private LocalDate deliveryDueDate;
 
     @Getter
     @Builder

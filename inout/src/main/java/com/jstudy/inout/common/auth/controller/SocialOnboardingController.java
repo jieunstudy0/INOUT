@@ -25,9 +25,9 @@ public class SocialOnboardingController {
     private final SocialOnboardingService socialOnboardingService;
 
     @Operation(
-            summary = "온보딩 완료",
-            description = "ROLE_GUEST 사용자가 역할(OWNER/EMPLOYEE)과 필수 프로필(전화·생년월일)을 제출하면 " +
-                          "ROLE_GUEST를 제거하고 선택 역할로 교체한 뒤 정식 JWT를 발급합니다."
+            summary = "소셜 가입 신청",
+            description = "처음 들어온 소셜 사용자(ROLE_GUEST)가 실명·연락처·생년월일과 신청할 역할·근무할 매장을 보냅니다. " +
+                          "이메일 가입과 같이 본사가 승인해야 로그인할 수 있으며, 로그인 토큰은 주지 않습니다."
     )
     @PostMapping("/complete-profile")
     @PreAuthorize("hasRole('GUEST')")
@@ -35,7 +35,7 @@ public class SocialOnboardingController {
             @AuthenticationPrincipal CustomUserDetails principal,
             @RequestBody @Valid SocialOnboardingRequest request
     ) {
-        var result = socialOnboardingService.complete(principal, request);
-        return ResponseResult.success("온보딩이 완료되었습니다. 환영합니다!", result);
+        socialOnboardingService.complete(principal.getUser().getId(), request);
+        return ResponseResult.successWithMessage("가입 신청이 접수되었습니다.");
     }
 }

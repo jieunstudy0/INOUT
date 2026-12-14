@@ -1,7 +1,7 @@
 package com.jstudy.inout.common.auth.dto;
 
+import com.jstudy.inout.common.auth.validation.NewPassword;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.Size;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -17,7 +17,7 @@ public class PasswordResetCompleteRequest {
     private String resetKey;
 
     @NotBlank(message = "새 비밀번호는 필수입니다.")
-    @Size(min = 8, max = 64, message = "새 비밀번호는 8자 이상 64자 이하로 입력해 주세요.")
+    @NewPassword
     private String newPassword;
 
     @NotBlank(message = "비밀번호 확인은 필수입니다.")

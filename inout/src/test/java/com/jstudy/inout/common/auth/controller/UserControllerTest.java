@@ -68,8 +68,9 @@ class UserControllerTest {
         UserInput userInput = UserInput.builder()
                 .email("test@test.com")
                 .name("김지은")
-                .password("pass123")
-                .confirmPassword("pass123")
+                .password("pass1234")
+                .confirmPassword("pass1234")
+                .role("EMPLOYEE").emailToken("token").privacyAgreed(true)
                 .phone("010-1111-2222")
                 .storeId(1L)
                 .birthday(LocalDate.of(1995, 1, 1))
@@ -85,17 +86,19 @@ class UserControllerTest {
     }
 
     @Test
-    @DisplayName("이메일 중복확인 API - 사용 가능한 이메일이면 성공 메시지를 반환한다")
-    void checkEmailDuplicate_Success() throws Exception {
-        // given
-        doNothing().when(authService).checkEmail("new@test.com"); 
+    @DisplayName("비밀번호 재설정 API - 새 비밀번호도 8자 이상이어야 하고, 주소가 아니라 본문으로 받는다")
+    void resetPassword_ruleAndBody() throws Exception {
+        mockMvc.perform(post("/api/user/resetPassword").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"resetKey\":\"key\",\"newPassword\":\"short1!\",\"confirmPassword\":\"short1!\"}"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(post("/api/user/resetPassword")
+                .param("resetKey", "key").param("newPassword", "longenough1!").param("confirmPassword", "longenough1!"));
+        org.mockito.Mockito.verifyNoInteractions(authService);
 
-        // when & then
-        mockMvc.perform(get("/api/user/public/check-email")
-                .param("email", "new@test.com"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.header.message").value("사용 가능한 이메일입니다."))
-                .andExpect(jsonPath("$.body").value(nullValue()));
+        mockMvc.perform(post("/api/user/resetPassword").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"resetKey\":\"key\",\"newPassword\":\"longenough1!\",\"confirmPassword\":\"longenough1!\"}"))
+                .andExpect(status().isOk());
+        org.mockito.Mockito.verify(authService).completePasswordReset("key", "longenough1!");
     }
 
     @Test

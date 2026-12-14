@@ -1,5 +1,12 @@
 package com.jstudy.inout.stock.entity;
 
+import java.time.LocalDateTime;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
+import com.jstudy.inout.common.auth.entity.User;
+import com.jstudy.inout.common.exception.ErrorCode;
+import com.jstudy.inout.common.exception.InoutException;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -61,10 +68,20 @@ public class StockCountLine {
     @Column(name = "system_qty", nullable = false)
     private Integer systemQty;
 
+    /**
+     * systemQty를 읽을 때 이 매장 재고에 있던 마지막 실사 이력 번호(없으면 0). 이보다 뒤의 실사 이력만 "만든 뒤 다른 실사로 고친 수량"이다.
+     * 시각으로 비교하면, 시각이 같게 찍히거나 다른 승인이 끝나기 직전에 만든 실사표에서 그 승인분을 놓친다.
+     * 이 칼럼이 생기기 전 실사표는 null이고, 예전처럼 만든 시각으로 비교한다.
+     */
+    @Column(name = "last_count_history_id")
+    private Long lastCountHistoryId;
+
     @Column(name = "min_stock_level", nullable = false)
     private Integer minStockLevel;
 
+    /** MySQL ENUM이면 새 이유를 저장하지 못해 VARCHAR로 둔다 (StockCountColumnRunner가 예전 칼럼을 넓힌다) */
     @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(nullable = false, length = 20)
     private StockCountReason reason;
 
@@ -84,8 +101,21 @@ public class StockCountLine {
     @Column(name = "applied_diff")
     private Integer appliedDiff;
 
+    /**
+     * 점주가 영수증(AI가 읽은 값)을 보고 실재고를 정정했다면, 정정 전 직원이 제출한 값. 정정하지 않았으면 null.
+     * 누가·언제 바꿨는지와 함께 남겨, 제출값과 정정값을 모두 확인할 수 있게 한다.
+     */
+    @Column(name = "corrected_from_qty")
+    private Integer correctedFromQty;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "corrected_by")
+    private User correctedBy;
+
+    private LocalDateTime correctedAt;
+
     @Builder
-    private StockCountLine(Integer lineNo, StoreStock storeStock, StockCountReason reason) {
+    private StockCountLine(Integer lineNo, StoreStock storeStock, StockCountReason reason, Long lastCountHistoryId) {
         Item item = storeStock.getItem();
         this.lineNo = lineNo;
         this.storeStock = storeStock;
@@ -94,6 +124,7 @@ public class StockCountLine {
         this.location = storeStock.getLocation();
         this.unitDescription = item.getUnitDescription();
         this.systemQty = storeStock.getQuantity();
+        this.lastCountHistoryId = lastCountHistoryId;
         this.minStockLevel = storeStock.getMinStockLevel();
         this.reason = reason;
     }
@@ -109,6 +140,39 @@ public class StockCountLine {
 
     void submitCount(Integer qty) {
         this.countedQty = qty;
+        // 반려 뒤 다시 제출하면 예전 정정 기록은 새 제출값과 맞지 않으므로 지운다
+        this.correctedFromQty = null;
+        this.correctedBy = null;
+        this.correctedAt = null;
+    }
+
+    /**
+     * 영수증 값으로 정정할 수 있는지 검사하고, 바뀔 양(영수증 값 - 제출값)을 돌려준다. 아무것도 바꾸지 않는다.
+     * AI가 확실히 읽은 값이 있고, 직원이 낸 값과 다르며, 아직 정정하지 않은 줄만 된다.
+     */
+    public int receiptCorrectionDelta() {
+        if (correctedFromQty != null) {
+            throw new InoutException(ErrorCode.STOCK_COUNT_RECEIPT_NOT_APPLICABLE, "이미 영수증 값으로 정정한 품목입니다.");
+        }
+        if (aiCountedQty == null || !Boolean.TRUE.equals(aiConfident)) {
+            throw new InoutException(ErrorCode.STOCK_COUNT_RECEIPT_NOT_APPLICABLE,
+                    "AI가 영수증 숫자를 확실히 읽지 못한 품목은 바꿀 수 없습니다. 반려해 다시 세어 달라고 해 주세요.");
+        }
+        if (countedQty == null || countedQty.equals(aiCountedQty)) {
+            throw new InoutException(ErrorCode.STOCK_COUNT_RECEIPT_NOT_APPLICABLE, "제출한 숫자와 영수증 숫자가 다른 품목만 바꿀 수 있습니다.");
+        }
+        return aiCountedQty - countedQty;
+    }
+
+    /** 검사(receiptCorrectionDelta)를 통과한 뒤 부른다. 반영된 줄이면 반영량(appliedDiff)도 함께 고친다. */
+    public void correctToReceipt(User owner, int delta) {
+        this.correctedFromQty = this.countedQty;
+        this.countedQty = this.aiCountedQty;
+        this.correctedBy = owner;
+        this.correctedAt = LocalDateTime.now();
+        if (this.appliedDiff != null) {
+            this.appliedDiff += delta;
+        }
     }
 
     public void markApplied(int diff) {

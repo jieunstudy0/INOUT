@@ -10,7 +10,8 @@ import com.jstudy.inout.common.auth.entity.UserStatus;
 public final class UserDisplayNames {
 
     public static final String RESIGNED_SUFFIX = "(퇴사자)";
-    public static final String NO_STORE_LABEL = "본점 (소속 없음)";
+    /** 매장이 없는 사람 (퇴사해서 매장에서 분리된 직원 등). 본사 관리자는 "인아웃 본사" 소속이라 여기에 해당하지 않는다 */
+    public static final String NO_STORE_LABEL = "소속 없음";
 
     private UserDisplayNames() {}
 

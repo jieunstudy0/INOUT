@@ -5,6 +5,7 @@ import {
   updateOwnerEmployeeStatus, updateOwnerEmployeeDepositLimit, unlockOwnerEmployee, resetOwnerEmployeePassword,
 } from '../api/ownerUserApi';
 import { toFieldErrors } from '../api/apiClient';
+import { PASSWORD_HINT, passwordError } from '../utils/passwordRule';
 import { Toast } from '../utils/toast';
 import Spinner from '../components/common/Spinner';
 import EmptyState from '../components/common/EmptyState';
@@ -12,6 +13,10 @@ import PhotoField from '../components/common/PhotoField';
 import Avatar from '../components/common/Avatar';
 import StatusPill from '../components/common/UserStatusPill';
 import { confirmDialog } from '../utils/dialog';
+import { HIRE_DATE_MIN, hireDateError, hireDateMax } from '../utils/hireDate';
+import { USER_STATUS } from '../utils/userStatus';
+import BackButton from '../components/common/BackButton';
+import WorkerContracts from '../components/contract/WorkerContracts';
 
 const inputCls = 'w-full px-3 py-2.5 text-sm border border-slate-300 rounded-[10px] focus:outline-none focus:ring-2 focus:ring-indigo-500/30 disabled:bg-slate-50 disabled:text-slate-500';
 const h3 = 'text-xl font-normal text-slate-900 pb-3 border-b border-slate-900';
@@ -23,7 +28,7 @@ function Err({ msg }) {
 /** 직원 등록 (/owner/users/new): 사진까지 받고, 계정을 만든 뒤 사진을 저장한다. */
 function CreateView() {
   const navigate = useNavigate();
-  const [form, setForm] = useState({ email: '', name: '', password: '', confirmPassword: '', phone: '', birthday: '', profileImageUrl: '' });
+  const [form, setForm] = useState({ email: '', name: '', password: '', confirmPassword: '', phone: '', birthday: '', hireDate: '', profileImageUrl: '' });
   const [errors, setErrors] = useState({});
   const [saving, setSaving] = useState(false);
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
@@ -31,13 +36,15 @@ function CreateView() {
   const save = async (e) => {
     e.preventDefault();
     if (!form.profileImageUrl) { Toast.warning('직원 사진을 올려 주세요.'); return; }
+    if (hireDateError(form.hireDate)) { Toast.warning(hireDateError(form.hireDate)); return; }
+    if (passwordError(form.password)) { Toast.warning(passwordError(form.password)); return; }
     if (form.password !== form.confirmPassword) { Toast.warning('비밀번호 확인이 일치하지 않습니다.'); return; }
     setSaving(true);
     setErrors({});
     try {
       const { profileImageUrl, ...account } = form;
       const id = await createOwnerEmployee(account);
-      await updateOwnerUserBasicInfo(id, { name: form.name, phone: form.phone, profileImageUrl });
+      await updateOwnerUserBasicInfo(id, { name: form.name, phone: form.phone, profileImageUrl, hireDate: form.hireDate });
       Toast.success('직원을 등록했습니다.');
       navigate(`/owner/users/${id}`, { replace: true });
     } catch (err) {
@@ -50,7 +57,7 @@ function CreateView() {
   return (
     <div className="space-y-8 max-w-4xl">
       <div>
-        <Link to="/owner/users" className="text-sm text-slate-500 hover:text-slate-900">‹ 직원 관리</Link>
+        <BackButton to="/owner/users" />
         <h2 className="mt-2 text-3xl font-normal text-slate-900">직원 등록</h2>
       </div>
       <form onSubmit={save} className="grid grid-cols-1 md:grid-cols-[200px_1fr] gap-8">
@@ -65,9 +72,10 @@ function CreateView() {
           <div className="grid grid-cols-2 gap-4">
             <label className="block text-sm text-slate-700">이름<input value={form.name} onChange={set('name')} className={`${inputCls} mt-1.5`} /><Err msg={errors.name} /></label>
             <label className="block text-sm text-slate-700">연락처<input value={form.phone} onChange={set('phone')} placeholder="010-0000-0000" className={`${inputCls} mt-1.5`} /><Err msg={errors.phone} /></label>
-            <label className="block text-sm text-slate-700">비밀번호<input type="password" value={form.password} onChange={set('password')} className={`${inputCls} mt-1.5`} /><Err msg={errors.password} /></label>
+            <label className="block text-sm text-slate-700">비밀번호<input type="password" value={form.password} placeholder={PASSWORD_HINT} onChange={set('password')} className={`${inputCls} mt-1.5`} /><Err msg={errors.password} /></label>
             <label className="block text-sm text-slate-700">비밀번호 확인<input type="password" value={form.confirmPassword} onChange={set('confirmPassword')} className={`${inputCls} mt-1.5`} /><Err msg={errors.confirmPassword} /></label>
             <label className="block text-sm text-slate-700">생년월일<input type="date" value={form.birthday} onChange={set('birthday')} className={`${inputCls} mt-1.5`} /><Err msg={errors.birthday} /></label>
+            <label className="block text-sm text-slate-700">입사일<input type="date" min={HIRE_DATE_MIN} max={hireDateMax()} value={form.hireDate} onChange={set('hireDate')} className={`${inputCls} mt-1.5`} /><Err msg={errors.hireDate} /></label>
           </div>
           <div className="flex gap-2 pt-2">
             <button type="submit" disabled={saving} className="px-7 py-2.5 text-sm font-semibold rounded-full bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50">{saving ? '등록 중...' : '등록'}</button>
@@ -83,7 +91,7 @@ function CreateView() {
 function DetailView({ userId }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [basic, setBasic] = useState({ name: '', phone: '', profileImageUrl: '' });
+  const [basic, setBasic] = useState({ name: '', phone: '', profileImageUrl: '', hireDate: '' });
   const [status, setStatus] = useState('ACTIVE');
   const [limit, setLimit] = useState({ unlimited: true, value: '' });
   const [errors, setErrors] = useState({});
@@ -94,7 +102,7 @@ function DetailView({ userId }) {
     getOwnerUserDetail(userId)
       .then((u) => {
         setUser(u);
-        setBasic({ name: u.name || '', phone: u.phone || '', profileImageUrl: u.profileImageUrl || '' });
+        setBasic({ name: u.name || '', phone: u.phone || '', profileImageUrl: u.profileImageUrl || '', hireDate: u.hireDate || '' });
         setStatus(u.status === 'LEAVE' ? 'ON_LEAVE' : u.status);
         setLimit({ unlimited: u.dailyDepositLimit == null, value: u.dailyDepositLimit == null ? '' : String(u.dailyDepositLimit) });
       })
@@ -109,15 +117,38 @@ function DetailView({ userId }) {
   const save = async (e) => {
     e.preventDefault();
     if (!basic.profileImageUrl) { Toast.warning('직원 사진을 올려 주세요.'); return; }
+    if (basic.hireDate && hireDateError(basic.hireDate)) { Toast.warning(hireDateError(basic.hireDate)); return; }
     const nextLimit = limit.unlimited ? null : Number(limit.value);
     if (!limit.unlimited && (limit.value === '' || Number.isNaN(nextLimit) || nextLimit < 0)) {
       Toast.warning('1일 예치금 한도는 0 이상 숫자로 입력해 주세요.');
       return;
     }
+    // 재직 상태(로그인 가능 여부)나 예치금 한도가 바뀌면 바뀌는 내용을 보여 주고 확인을 받는다
+    const statusChanged = !isOwnerAccount && status !== user.status;
+    const limitChanged = !isOwnerAccount && nextLimit !== (user.dailyDepositLimit ?? null);
+    if (statusChanged || limitChanged) {
+      const label = (st) => USER_STATUS[st]?.label || st;
+      const limitText = (v) => (v == null ? '제한 없음' : `${Number(v).toLocaleString('ko-KR')}원`);
+      const okSave = await confirmDialog('바뀐 내용으로 저장할까요?', {
+        title: '직원 정보 변경 확인',
+        subtitle: user.name,
+        details: [
+          statusChanged ? { label: '재직 상태', value: `${label(user.status)} → ${label(status)}`, tone: status !== 'ACTIVE' ? 'danger' : undefined } : null,
+          limitChanged ? { label: '1일 예치금 한도', value: `${limitText(user.dailyDepositLimit)} → ${limitText(nextLimit)}` } : null,
+        ],
+        notes: [
+          statusChanged && status !== 'ACTIVE' ? '재직이 아니면 이 직원은 로그인할 수 없습니다.' : null,
+          statusChanged && status === 'RESIGNED' ? '퇴사로 바꾸면 매장에서 빠집니다.' : null,
+        ],
+        confirmLabel: '저장',
+        danger: statusChanged && status !== 'ACTIVE',
+      });
+      if (!okSave) return;
+    }
     setSaving(true);
     setErrors({});
     try {
-      await updateOwnerUserBasicInfo(userId, basic);
+      await updateOwnerUserBasicInfo(userId, { ...basic, hireDate: basic.hireDate || null });
       if (!isOwnerAccount) {
         if (status !== user.status) await updateOwnerEmployeeStatus(userId, status);
         if (nextLimit !== (user.dailyDepositLimit ?? null)) await updateOwnerEmployeeDepositLimit(userId, nextLimit);
@@ -132,6 +163,12 @@ function DetailView({ userId }) {
   };
 
   const unlock = async () => {
+    if (!await confirmDialog(`${user.name} 님의 계정 잠금을 해제할까요?`, {
+      title: '잠금 해제 확인',
+      notes: ['비밀번호를 여러 번 틀려 잠긴 계정입니다. 해제하면 바로 로그인할 수 있습니다.'],
+      confirmLabel: '잠금 해제',
+      danger: false,
+    })) return;
     try { await unlockOwnerEmployee(userId); Toast.success('잠금을 해제했습니다.'); load(); } catch { /* interceptor */ }
   };
   const resetPassword = async () => {
@@ -145,7 +182,7 @@ function DetailView({ userId }) {
   return (
     <div className="space-y-8 max-w-4xl">
       <div>
-        <Link to="/owner/users" className="text-sm text-slate-500 hover:text-slate-900">‹ 직원 관리</Link>
+        <BackButton to="/owner/users" />
         <div className="mt-3 flex items-center gap-4">
           <Avatar src={user.profileImageUrl} name={user.name} size={56} />
           <div>
@@ -169,6 +206,9 @@ function DetailView({ userId }) {
             <div className="grid grid-cols-2 gap-4 text-sm text-slate-700">
               <label className="block">이메일 (로그인 ID)<input value={user.email} disabled className={`${inputCls} mt-1.5`} /></label>
               <label className="block">생년월일<input value={user.birthday || '-'} disabled className={`${inputCls} mt-1.5`} /></label>
+              {!isOwnerAccount && (
+                <label className="block">입사일<input type="date" min={HIRE_DATE_MIN} max={hireDateMax()} value={basic.hireDate} onChange={(e) => setBasic({ ...basic, hireDate: e.target.value })} className={`${inputCls} mt-1.5`} /><Err msg={errors.hireDate} /></label>
+              )}
             </div>
           </div>
         </section>
@@ -203,6 +243,8 @@ function DetailView({ userId }) {
           <Link to="/owner/users" className="px-5 py-2.5 text-sm rounded-full border border-slate-300 text-slate-700 hover:bg-slate-50">목록</Link>
         </div>
       </form>
+
+      {!isOwnerAccount && <WorkerContracts role="owner" workerId={userId} headingClass={h3} />}
 
       {!isOwnerAccount && (
         <section className="space-y-3">

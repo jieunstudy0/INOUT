@@ -4,6 +4,8 @@ import NotificationBell from '../common/NotificationBell';
 import InstallAppBanner from '../common/InstallAppBanner';
 import TopNav from './TopNav';
 import SideNav from './SideNav';
+import AssistantProvider from '../assistant/AssistantProvider';
+import AssistantLauncher from '../assistant/AssistantLauncher';
 import { EMP_MENU, ADMIN_MENU } from './navMenus';
 import { logout } from '../../api/authApi';
 import { getMyProfile } from '../../api/profileApi';
@@ -16,7 +18,9 @@ import {
   parseJwtPayload,
   resolveRoleFromPayload,
 } from '../../utils/headerSync';
+import { clearSession } from '../../utils/session';
 import { confirmDialog } from '../../utils/dialog';
+import { clearAuthImageCache } from '../../utils/authImageCache';
 
 /** 본사(ADMIN)·직원(EMPLOYEE) 공용 레이아웃: 상단 메뉴 + 가운데 본문 */
 export default function Layout() {
@@ -56,7 +60,7 @@ export default function Layout() {
           getDashboardSummary(),
           getAdminDepositList({ page: 0, size: 1 }).catch(() => null),
         ]);
-        setUnreadInquiryCount(dash?.unreadInquiryCount ?? dash?.waitingCsInquiryCount ?? 0);
+        setUnreadInquiryCount(dash?.waitingInquiryCount ?? 0);
         setTotalDeposit(deposit?.summary?.totalBalance ?? deposit?.totalBalance ?? null);
         if (dash?.userName) setDisplayName(dash.userName);
       } catch {
@@ -90,8 +94,8 @@ export default function Layout() {
     } catch {
       /* ignore */
     } finally {
-      localStorage.removeItem('accessToken');
-      localStorage.removeItem('refreshToken');
+      clearSession();
+      clearAuthImageCache(); // 다음에 같은 탭으로 로그인하는 사람에게 사진 임시 주소가 남지 않게
       navigate('/login', { replace: true });
     }
   };
@@ -106,7 +110,7 @@ export default function Layout() {
       <span>본사 관리자</span>
       {totalDeposit != null && <span>전사 예치금 <b className="font-semibold text-slate-900 tabular-nums">{formatWon(totalDeposit)}</b></span>}
       <Link to="/admin/inquiries" className="hover:underline underline-offset-2">
-        미처리 문의 <b className="font-semibold text-slate-900">{unreadInquiryCount}건</b>
+        답변 대기 문의 <b className="font-semibold text-slate-900">{unreadInquiryCount}건</b>
       </Link>
       <span className="text-slate-900">{displayName} 님</span>
     </>
@@ -152,13 +156,18 @@ export default function Layout() {
         // 휴대폰에서는 자리가 좁아 장바구니 아이콘을 빼고 메뉴(발주 → 장바구니)로 들어간다
         mobileActions={<><NotificationBell basePath={basePath} />{logoutButton}</>}
       />
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-8 lg:flex lg:gap-10">
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 sm:pt-8 pb-24 lg:flex lg:gap-10">
         <SideNav menu={menu} />
         <div className="min-w-0 flex-1">
           {!isAdmin && <InstallAppBanner />}
           <Outlet />
         </div>
       </main>
+
+      {/* Outlet 바깥에 두어 화면을 옮겨도 대화가 이어진다 */}
+      <AssistantProvider>
+        <AssistantLauncher />
+      </AssistantProvider>
     </div>
   );
 }

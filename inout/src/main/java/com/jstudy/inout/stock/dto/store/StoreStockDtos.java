@@ -154,6 +154,8 @@ public final class StoreStockDtos {
         private LocalDateTime shippedAt;
         private LocalDateTime deliveredAt;
         private String requestUserName;
+        /** 본사가 보낸 부족분 보충 배송이면 true. 이때 lines는 보충 중인 품목만, orderedQty는 보충 수량이다 */
+        private boolean resend;
         private List<PendingReceiptLine> lines;
     }
 
@@ -163,6 +165,8 @@ public final class StoreStockDtos {
         private Long orderDetailId;
         private Long itemId;
         private String itemName;
+        /** 상품 사진 경로 — 수령 확인 화면에서 무엇이 왔는지 사진으로 맞춰 본다 (없으면 null) */
+        private String imageUrl;
         private String unitDescription;
         private Integer orderedQty;
     }

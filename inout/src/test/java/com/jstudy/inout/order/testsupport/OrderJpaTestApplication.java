@@ -23,14 +23,19 @@ import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
         "com.jstudy.inout.order.repository",
         "com.jstudy.inout.delivery.repository",
         "com.jstudy.inout.common.auth.repository",
-        "com.jstudy.inout.leave.repository"
+        "com.jstudy.inout.leave.repository",
+        "com.jstudy.inout.payment.repository",
+        "com.jstudy.inout.request.repository",
+        "com.jstudy.inout.sales.repository"
 })
 @EntityScan(basePackages = {
         "com.jstudy.inout.order.entity",
         "com.jstudy.inout.common.auth.entity",
         "com.jstudy.inout.stock.entity",
         "com.jstudy.inout.delivery.entity",
-        "com.jstudy.inout.leave.entity"
+        "com.jstudy.inout.leave.entity",
+        "com.jstudy.inout.payment.entity",
+        "com.jstudy.inout.request.entity"
 })
 @ImportAutoConfiguration({
         TransactionAutoConfiguration.class,

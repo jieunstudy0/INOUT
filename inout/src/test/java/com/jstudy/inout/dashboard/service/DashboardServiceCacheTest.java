@@ -13,13 +13,10 @@ import java.util.List;
 import com.jstudy.inout.common.auth.entity.User;
 import com.jstudy.inout.common.config.CacheConfig;
 import com.jstudy.inout.dashboard.dto.DashboardSummaryResponse;
-import com.jstudy.inout.delivery.repository.DeliveryRepository;
 import com.jstudy.inout.inquiry.repository.InquiryRepository;
 import com.jstudy.inout.order.repository.OrderDetailRepository;
 import com.jstudy.inout.order.repository.OrderRequestRepository;
 import com.jstudy.inout.stock.repository.ItemRepository;
-import com.jstudy.inout.stock.repository.StockReceivingHistoryRepository;
-import com.jstudy.inout.stock.repository.StockUsageHistoryRepository;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -63,9 +60,6 @@ class DashboardServiceCacheTest {
         @Bean OrderRequestRepository orderRequestRepository()           { return mock(OrderRequestRepository.class); }
         @Bean OrderDetailRepository orderDetailRepository()             { return mock(OrderDetailRepository.class); }
         @Bean InquiryRepository inquiryRepository()                     { return mock(InquiryRepository.class); }
-        @Bean StockReceivingHistoryRepository receivingRepository()     { return mock(StockReceivingHistoryRepository.class); }
-        @Bean StockUsageHistoryRepository usageRepository()             { return mock(StockUsageHistoryRepository.class); }
-        @Bean DeliveryRepository deliveryRepository()                   { return mock(DeliveryRepository.class); }
     }
 
     @Autowired DashboardService         dashboardService;
@@ -74,9 +68,6 @@ class DashboardServiceCacheTest {
     @Autowired OrderRequestRepository   orderRequestRepository;
     @Autowired OrderDetailRepository    orderDetailRepository;
     @Autowired InquiryRepository        inquiryRepository;
-    @Autowired StockReceivingHistoryRepository receivingRepository;
-    @Autowired StockUsageHistoryRepository    usageRepository;
-    @Autowired DeliveryRepository       deliveryRepository;
 
     private User admin;
 
@@ -85,13 +76,8 @@ class DashboardServiceCacheTest {
         admin = User.builder().id(1L).name("관리자").build();
 
         cacheManager.getCache(CacheConfig.DASHBOARD_SUMMARY).clear();
-        reset(itemRepository, orderRequestRepository, orderDetailRepository, inquiryRepository,
-              receivingRepository, usageRepository, deliveryRepository);
+        reset(itemRepository, orderRequestRepository, orderDetailRepository, inquiryRepository);
 
-        given(itemRepository.findLowStockItems()).willReturn(List.of());
-        given(itemRepository.findOutOfStockItems()).willReturn(List.of());
-        given(orderRequestRepository.findAllWithDetailsByStatusOrderByDateDesc(any())).willReturn(List.of());
-        given(orderRequestRepository.findRecentOrders(any())).willReturn(List.of());
     }
 
 
@@ -105,8 +91,8 @@ class DashboardServiceCacheTest {
         // then
         verify(itemRepository, times(1)).countNormalStockItems();
         verify(itemRepository, times(1)).countLowStockItems();
-        verify(inquiryRepository, times(1)).countByIsReadFalse();
-        verify(orderRequestRepository, times(1)).count();  
+        verify(inquiryRepository, times(2)).countWaitingForHq();   // 할 일은 저장하지 않고 매번 센다
+        verify(orderRequestRepository, times(1)).countStoreOrders(null);
 
         assertThat(second).isNotSameAs(first);
         assertThat(second.getTotalOrderCount()).isEqualTo(first.getTotalOrderCount());
@@ -118,14 +104,14 @@ class DashboardServiceCacheTest {
     void evictDashboardSummary_clearsCache_nextCallHitsDb() {
         // given
         dashboardService.getDashboardSummary(admin);
-        verify(inquiryRepository, times(1)).countByIsReadFalse();
+        verify(orderRequestRepository, times(1)).countStoreOrders(null);
 
         // when
         dashboardService.evictDashboardSummary();
 
         // then
         dashboardService.getDashboardSummary(admin);
-        verify(inquiryRepository, times(2)).countByIsReadFalse(); 
+        verify(orderRequestRepository, times(2)).countStoreOrders(null);
     }
 
     @Test
@@ -140,7 +126,7 @@ class DashboardServiceCacheTest {
         DashboardSummaryResponse responseB = dashboardService.getDashboardSummary(adminB);
 
         // then
-        verify(inquiryRepository, times(1)).countByIsReadFalse();
+        verify(orderRequestRepository, times(1)).countStoreOrders(null);
         
         assertThat(responseA.getUserName()).isEqualTo("관리자A");
         assertThat(responseB.getUserName()).isEqualTo("관리자B");

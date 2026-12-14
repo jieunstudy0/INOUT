@@ -1,15 +1,18 @@
 import AuthImage from '../components/common/AuthImage';
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import {
   getOwnerStoreStock, getStoreStockHistory, adjustStoreStock, updateStoreStockSettings, getStoreCatalog,
 } from '../api/storeStockApi';
 import { Toast } from '../utils/toast';
+import { confirmDialog } from '../utils/dialog';
 import { DEFAULT_ITEM_IMAGE } from '../utils/images';
 import { formatDateTime } from '../utils/stockCount';
+import StoreStockHistoryTable from '../components/stock/StoreStockHistoryTable';
 import Spinner from '../components/common/Spinner';
 import EmptyState from '../components/common/EmptyState';
 import { stockBadge } from '../utils/stockStatus';
+import BackButton from '../components/common/BackButton';
 
 const inputCls = 'w-full px-3 py-2.5 text-sm border border-slate-300 rounded-[10px] focus:outline-none focus:ring-2 focus:ring-indigo-500/30';
 const TONE_CLS = { teal: 'bg-emerald-100 text-emerald-600', orange: 'bg-amber-100 text-amber-600', red: 'bg-rose-50 text-rose-600' };
@@ -44,6 +47,18 @@ function RegisterView() {
     if (!picked) { Toast.warning('등록할 상품을 골라 주세요.'); return; }
     if (form.quantity === '' || Number(form.quantity) < 0) { Toast.warning('지금 매장에 있는 수량을 0 이상으로 입력해 주세요.'); return; }
     if (!form.reason.trim()) { Toast.warning('사유를 입력해 주세요.'); return; }
+    const okNew = await confirmDialog('이 수량으로 매장 재고에 등록할까요?', {
+      title: '매장 재고 등록 확인',
+      subtitle: picked.itemName,
+      details: [
+        { label: '매장 재고', value: `${Number(form.quantity).toLocaleString()}개`, strong: true },
+        { label: '사유', value: form.reason.trim() },
+      ],
+      notes: ['등록 이력이 남고, 직원 화면의 매장 재고에 바로 보입니다.'],
+      confirmLabel: '등록',
+      danger: false,
+    });
+    if (!okNew) return;
     setSaving(true);
     try {
       await adjustStoreStock(picked.itemId, Number(form.quantity), form.reason.trim());
@@ -55,7 +70,7 @@ function RegisterView() {
   return (
     <div className="space-y-6">
       <div>
-        <Link to="/owner/store-stocks" className="text-sm text-slate-500 hover:text-slate-900">‹ 매장 재고 관리</Link>
+        <BackButton to="/owner/store-stocks" />
         <h2 className="mt-2 text-3xl font-normal text-slate-900">새 상품 등록</h2>
         <p className="mt-2 text-slate-600">매장에서 다룰 본사 상품을 고르고, 지금 매장에 있는 수량을 넣어 주세요.</p>
       </div>
@@ -124,6 +139,21 @@ function DetailView({ storeStockId }) {
   const doAdjust = async () => {
     if (adjust.actual === '' || Number(adjust.actual) < 0) { Toast.warning('실제 수량을 0 이상으로 입력해 주세요.'); return; }
     if (!adjust.reason.trim()) { Toast.warning('조정 사유를 입력해 주세요.'); return; }
+    const after = Number(adjust.actual);
+    const diff = after - stock.quantity;
+    const okAdjust = await confirmDialog('매장 재고를 실제 수량으로 맞출까요?', {
+      title: '매장 재고 조정 확인',
+      subtitle: stock.itemName,
+      details: [
+        { label: '매장 재고', value: `${stock.quantity.toLocaleString()} → ${after.toLocaleString()}`, strong: true },
+        { label: '차이', value: `${diff > 0 ? '+' : ''}${diff.toLocaleString()}개`, tone: diff < 0 ? 'danger' : undefined },
+        { label: '조정 사유', value: adjust.reason.trim() },
+      ],
+      notes: ['조정 이력이 남습니다.'],
+      confirmLabel: '재고 조정',
+      danger: diff < 0,
+    });
+    if (!okAdjust) return;
     setSaving(true);
     try {
       await adjustStoreStock(stock.itemId, Number(adjust.actual), adjust.reason.trim());
@@ -140,7 +170,7 @@ function DetailView({ storeStockId }) {
   return (
     <div className="space-y-8 max-w-5xl">
       <div>
-        <Link to="/owner/store-stocks" className="text-sm text-slate-500 hover:text-slate-900">‹ 매장 재고 관리</Link>
+        <BackButton to="/owner/store-stocks" />
       </div>
       <div className="grid grid-cols-1 md:grid-cols-[360px_1fr] gap-10">
         <Photo src={stock.imageUrl} alt={stock.itemName} />
@@ -181,24 +211,7 @@ function DetailView({ storeStockId }) {
 
       <section>
         <h3 className="text-xl font-normal text-slate-900 pb-3 border-b border-slate-900">최근 이력</h3>
-        {history.length === 0 ? (
-          <p className="text-sm text-slate-400 py-6 text-center">이력이 없습니다.</p>
-        ) : (
-          <ul className="divide-y divide-slate-200">
-            {history.map((h) => (
-              <li key={h.historyId} className="py-3 flex items-center justify-between gap-4">
-                <div className="min-w-0">
-                  <p className="text-sm text-slate-900"><b className="font-semibold">{h.type}</b> · {h.userName}</p>
-                  <p className="text-xs text-slate-500 truncate">{h.memo || '-'} · {formatDateTime(h.createdAt)}</p>
-                </div>
-                <div className="text-right shrink-0">
-                  <p className={`text-sm font-semibold tabular-nums ${h.changeQty > 0 ? 'text-emerald-600' : 'text-rose-600'}`}>{h.changeQty > 0 ? `+${h.changeQty}` : h.changeQty}</p>
-                  <p className="text-xs text-slate-400">→ {h.resultQty}</p>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
+        <StoreStockHistoryTable history={history} />
       </section>
     </div>
   );

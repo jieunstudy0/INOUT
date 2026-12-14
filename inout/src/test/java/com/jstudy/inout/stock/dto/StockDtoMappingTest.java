@@ -86,7 +86,27 @@ class StockDtoMappingTest {
         // then
         assertThat(response.getType()).isEqualTo("입고");
         assertThat(response.getQuantity()).isEqualTo(100);
+        assertThat(response.getChangeQty()).isEqualTo(100);
         assertThat(response.getWorkerName()).isEqualTo("김지은");
+    }
+
+    @Test
+    @DisplayName("StockHistoryResponse 변환 - 사용 이력은 재고가 준 만큼 changeQty가 음수다 (quantity는 합계용이라 양수 그대로)")
+    void toStockHistoryResponse_Usage() {
+        StockUsageHistory history = StockUsageHistory.builder()
+                .item(Item.builder().name("복사용지").build())
+                .user(User.builder().name("김지은").build())
+                .usageQuantity(10)
+                .resultStock(80)
+                .processDate(LocalDateTime.now())
+                .memo("발주 승인 차감 (#2525)")
+                .build();
+
+        StockHistoryResponse response = StockHistoryResponse.from(history);
+
+        assertThat(response.getType()).isEqualTo("사용");
+        assertThat(response.getQuantity()).isEqualTo(10);
+        assertThat(response.getChangeQty()).isEqualTo(-10);
     }
 
     @Test

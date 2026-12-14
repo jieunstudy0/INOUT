@@ -52,7 +52,7 @@ public class DepositOwnerController {
             @AuthenticationPrincipal CustomUserDetails principal,
             @RequestBody ChargeDto.Request request) {
 
-        chargeService.requestCharge(principal.getUser().getId(), request.getAmount());
+        chargeService.requestCharge(principal.getUser().getId(), request.getAmount(), request.getReason(), request.getChangeRequestId());
         return ResponseResult.successWithMessage("예치금 충전 신청이 완료되었습니다.");
     }
 

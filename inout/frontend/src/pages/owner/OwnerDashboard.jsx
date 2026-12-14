@@ -1,312 +1,227 @@
-import { useState, useEffect, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { getOwnerDashboardSummary } from '../../api/dashboardOwnerApi';
 import { getOwnerOrders } from '../../api/orderOwnerApi';
 import { getVacationList } from '../../api/vacationOwnerApi';
-import { requestOwnerCharge } from '../../api/depositOwnerApi';
+import { getChangeRequestInbox } from '../../api/changeRequestApi';
+import { getPendingReceipts, getStoreStocks } from '../../api/storeStockApi';
+import { getOwnerStockCountSheets } from '../../api/stockCountApi';
+import { getWorkersWithoutContract } from '../../api/contractApi';
+import ChargeModal from '../../components/deposit/ChargeModal';
 import { ForbiddenNotice } from '../../components/auth/RoleGuard';
-import { Toast } from '../../utils/toast';
-import Spinner from '../../components/common/Spinner';
 import DashboardShell from '../../components/dashboard/DashboardShell';
-import KpiCard from '../../components/dashboard/KpiCard';
-import QuickTasks from '../../components/dashboard/QuickTasks';
-import DashboardPanel, { ProgressBar } from '../../components/dashboard/DashboardPanel';
-import RecentActivityTable from '../../components/dashboard/RecentActivityTable';
-import StatusBadge from '../../components/dashboard/StatusBadge';
+import DashboardPanel, { Row, RowButton, Tag, ZeroLine } from '../../components/dashboard/DashboardPanel';
+import { LOAD_FAILED } from '../../utils/dashboardTask';
+import { shortDate, waitedFor, withOthers, withUnit } from '../../utils/format';
 import { dispatchHeaderRefresh } from '../../utils/headerSync';
+import { useParts } from '../../utils/useParts';
 
-function ChargeModal({ open, onClose, onSuccess }) {
-  const [amount, setAmount] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-  if (!open) return null;
+const MAX_ROWS = 8;
+const MAX_LOW = 5;
 
-  const raw = Number(String(amount).replace(/,/g, '')) || 0;
+const LOADERS = {
+  summary: getOwnerDashboardSummary,
+  drafts: () => getOwnerOrders({ status: 'REQUESTED', page: 0, size: 50 }),
+  leaves: () => getVacationList({ status: 'PENDING', page: 0, size: 50 }),
+  charges: () => getChangeRequestInbox({ openOnly: true, category: 'DEPOSIT_CHARGE' }),
+  requests: () => getChangeRequestInbox({ openOnly: true, excludeCategory: 'DEPOSIT_CHARGE' }),
+  receipts: () => getPendingReceipts('owner'),
+  sheets: () => getOwnerStockCountSheets('SUBMITTED'),
+  workers: getWorkersWithoutContract,
+  stocks: () => getStoreStocks('owner'),
+};
 
-  const submit = async () => {
-    if (raw <= 0) {
-      Toast.error('충전 신청 금액을 입력해 주세요.');
-      return;
-    }
-    setSubmitting(true);
-    try {
-      await requestOwnerCharge({ amount: raw });
-      Toast.success('예치금 충전 신청이 완료되었습니다. 본사 승인 후 반영됩니다.');
-      setAmount('');
-      onSuccess?.();
-      onClose();
-    } catch {
-      /* interceptor */
-    } finally {
-      setSubmitting(false);
-    }
+/** 쪽 나눔 목록: 첫 쪽에 다 들어오지 않으면 전체 건수를 따로 센다 */
+const pageOf = (page) => ({ rows: page.content, total: page.totalElements });
+const listOf = (rows) => ({ rows, total: rows.length });
+
+/**
+ * 할 일의 종류. part: LOADERS의 이름, pick: 받은 값 → { rows, total }, row: 한 건 → 화면의 한 줄
+ * since가 오래된 줄이 먼저 온다. 결제할 기안(first)은 언제나 맨 위
+ */
+const KINDS = [
+  {
+    key: 'drafts', title: '결제할 기안', unit: '건', to: '/owner/orders?status=REQUESTED', tag: '기안', tone: 'navy', first: true, pick: pageOf,
+    row: (o) => ({
+      id: o.orderRequestId, since: o.requestDate, to: `/owner/orders/${o.orderRequestId}`, button: '검토 · 결제', primary: true,
+      title: `${o.employeeName} · ${withOthers(o.representativeItemName, o.itemCount)}`, sub: `${withUnit(o.totalPrice, '원')} · ${waitedFor(o.requestDate)}`,
+    }),
+  },
+  {
+    key: 'leaves', title: '승인할 연차', unit: '건', to: '/owner/leaves', tag: '연차', tone: 'orange', pick: pageOf,
+    row: (l) => ({
+      id: l.leaveId, since: l.createdAt, to: '/owner/leaves', sub: waitedFor(l.createdAt),
+      title: `${l.employeeName} · ${shortDate(l.startDate)}${l.endDate !== l.startDate ? ` ~ ${shortDate(l.endDate)}` : ''}`,
+    }),
+  },
+  {
+    // 본사에 충전을 신청해 둔 요청(처리 중)은 점주가 더 할 일이 없으므로 세지 않는다
+    key: 'charges', title: '직원 충전 요청', unit: '건', to: '/owner/deposit/requests', tag: '충전', tone: 'teal',
+    pick: (page) => listOf(page.content.filter((r) => r.status === 'REQUESTED')),
+    row: (r) => ({ id: r.requestId, since: r.createdAt, to: '/owner/deposit/requests', title: `${r.requesterName} · ${r.content}`, sub: `${withUnit(r.amount, '원')} · ${waitedFor(r.createdAt)}` }),
+  },
+  {
+    key: 'receipts', title: '수령 확인', unit: '건', to: '/owner/receipts', tag: '수령', tone: 'navy',
+    pick: (rows) => listOf(rows.filter((r) => r.deliveryStatus === 'COMPLETED' && !r.resend)),
+    row: (r) => ({
+      id: r.orderId, since: r.deliveredAt, to: `/owner/receipts/${r.orderId}`, button: '확인',
+      title: `#${r.orderId} ${withOthers(r.lines[0]?.itemName ?? '품목 없음', r.lines.length)}`, sub: `${shortDate(r.deliveredAt)} 도착 · 수령 확인 전`,
+    }),
+  },
+  {
+    key: 'sheets', title: '실사 승인', unit: '장', to: '/owner/stock-counts', tag: '실사', tone: 'orange', pick: listOf,
+    row: (s) => ({ id: s.sheetId, since: s.submittedAt, to: '/owner/stock-counts', title: `${s.submittedByName} 제출 · ${s.lineCount}품목 중 차이 ${s.mismatchCount}`, sub: waitedFor(s.submittedAt) }),
+  },
+  {
+    key: 'requests', title: '받은 수정 요청', unit: '건', to: '/owner/requests', tag: '요청', tone: 'navy', pick: pageOf,
+    row: (r) => ({ id: r.requestId, since: r.createdAt, to: `/owner/requests/${r.requestId}`, title: `${r.requesterName} · ${r.title}`, sub: `${r.categoryLabel} · ${waitedFor(r.createdAt)}` }),
+  },
+  {
+    // 언제부터였는지 기록이 없어 맨 아래에 한 줄로 묶는다
+    key: 'workers', title: '계약서를 안 쓴 직원', unit: '명', to: '/owner/contracts', tag: '계약', tone: 'red',
+    pick: (workers) => ({ rows: workers.length > 0 ? [workers] : [], total: workers.length }),
+    row: (workers) => ({ id: 'all', since: '9999', to: '/owner/contracts', title: `계약서를 안 쓴 직원 ${workers.length}명`, sub: workers.map((w) => w.name).join(', ') }),
+  },
+];
+
+/** 종류마다 받은 목록을 한 줄씩 펼쳐 하나의 할 일 목록으로 만든다 */
+function buildTodo(parts) {
+  const picked = KINDS.map((kind) => ({ kind, ...(parts[kind.key] ? kind.pick(parts[kind.key]) : { rows: [], total: null }) }));
+  const rows = picked.flatMap(({ kind, rows: list }) => list.map((v) => ({ kind, ...kind.row(v) })))
+    .sort((a, b) => Number(!!b.kind.first) - Number(!!a.kind.first) || a.since.localeCompare(b.since));
+  return {
+    rows,
+    total: picked.reduce((n, p) => n + (p.total ?? 0), 0),
+    /** 목록을 다 받지 못한 종류 */
+    cut: picked.filter((p) => p.kind.key !== 'workers' && p.total > p.rows.length).map((p) => ({ ...p.kind, left: p.total - p.rows.length })),
+    zero: picked.filter((p) => p.total === 0).map((p) => p.kind),
+    failed: KINDS.filter((k) => parts[k.key] === null),
+    loading: KINDS.some((k) => parts[k.key] === undefined),
   };
+}
 
+function TodoPanel({ todo }) {
+  const [all, setAll] = useState(false);
+  const shown = all ? todo.rows : todo.rows.slice(0, MAX_ROWS);
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-[2px]" onClick={onClose} />
-      <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-md p-6">
-        <h3 className="text-lg font-bold text-slate-800 mb-1">예치금 충전 신청</h3>
-        <p className="text-sm text-slate-500 mb-4">본사 관리자 승인 후 매장 예치금에 반영됩니다.</p>
-        <input
-          type="text"
-          inputMode="numeric"
-          value={amount}
-          onChange={(e) => {
-            const digits = e.target.value.replace(/[^0-9]/g, '');
-            setAmount(digits ? Number(digits).toLocaleString('ko-KR') : '');
-          }}
-          placeholder="신청 금액"
-          className="w-full px-4 py-3 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-400/40 focus:border-indigo-400"
-        />
-        <div className="flex gap-2 mt-3">
-          {[100000, 500000, 1000000].map((v) => (
-            <button
-              key={v}
-              type="button"
-              onClick={() => setAmount((raw + v).toLocaleString('ko-KR'))}
-              className="flex-1 py-2 text-xs font-semibold rounded-lg bg-slate-100 text-slate-600 hover:bg-slate-200"
-            >
-              +{(v / 10000).toLocaleString()}만
-            </button>
-          ))}
-        </div>
-        <div className="flex gap-2 mt-5">
-          <button type="button" onClick={onClose} className="flex-1 py-2.5 text-sm font-medium bg-slate-100 text-slate-600 rounded-xl">취소</button>
-          <button type="button" onClick={submit} disabled={submitting} className="flex-1 py-2.5 text-sm font-bold bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 disabled:opacity-50">
-            {submitting ? '신청 중...' : '충전 신청'}
-          </button>
-        </div>
-      </div>
-    </div>
+    <DashboardPanel title="결제 · 승인할 일" note="기안 먼저, 그다음 오래 기다린 순" part={todo.loading ? undefined : true}>
+      {todo.rows.length === 0 && todo.failed.length === 0 && <p className="py-6 text-sm text-center text-slate-500">지금 처리할 일이 없습니다.</p>}
+      <ul>
+        {shown.map(({ kind, id, to, title, sub, button = '보기', primary }) => (
+          <Row key={`${kind.key}-${id}`} to={to} title={title} sub={sub} tag={<Tag tone={kind.tone}>{kind.tag}</Tag>}
+            right={<RowButton primary={primary}>{button}</RowButton>} />
+        ))}
+      </ul>
+      {todo.rows.length > MAX_ROWS && (
+        <button type="button" onClick={() => setAll(!all)} className="w-full py-3 border-t border-slate-100 text-sm text-indigo-500 hover:underline">
+          {all ? '접기' : `${todo.rows.length - MAX_ROWS}줄 더 보기`}
+        </button>
+      )}
+      {todo.cut.map((k) => (
+        <p key={k.key} className="pt-2 text-sm text-slate-500">
+          <Link to={k.to} className="hover:underline">{k.title} {k.left}{k.unit}이 더 있습니다. 전체 목록 보기</Link>
+        </p>
+      ))}
+      {todo.failed.length > 0 && <p className="py-2 text-sm text-rose-600">{todo.failed.map((k) => k.title).join(', ')}: {LOAD_FAILED}</p>}
+      <ZeroLine items={todo.zero} />
+    </DashboardPanel>
   );
 }
 
+function DepositPanel({ summary, onCharge }) {
+  const left = summary ? summary.depositBalance - summary.draftAmount : 0;
+  return (
+    <DashboardPanel title="매장 예치금" part={summary} link={{ to: '/owner/deposit', label: '사용 내역' }}>
+      {summary && (
+        <dl className="text-sm tabular-nums [&>div]:flex [&>div]:justify-between [&>div]:gap-3 [&>div]:py-1.5 [&_dt]:text-slate-500">
+          <div><dt>지금 잔액</dt><dd className={summary.draftCount ? '' : 'text-lg font-semibold text-slate-900'}>{withUnit(summary.depositBalance, '원')}</dd></div>
+          {summary.draftCount > 0 && (
+            <>
+              <div><dt>결제할 기안 {summary.draftCount}건</dt><dd>− {withUnit(summary.draftAmount, '원')}</dd></div>
+              <div className="mt-1.5 pt-3! border-t border-slate-200 text-base font-semibold">
+                <dt>{left < 0 ? '모두 결제하려면 모자란 금액' : '모두 결제하면'}</dt>
+                <dd className={left < 0 ? 'text-rose-600' : 'text-slate-900'}>{withUnit(Math.abs(left), '원')}</dd>
+              </div>
+            </>
+          )}
+        </dl>
+      )}
+      <button type="button" onClick={onCharge}
+        className={`mt-3 w-full py-2.5 text-sm rounded-xl border border-indigo-600 ${left < 0 ? 'bg-indigo-600 text-white hover:bg-indigo-700' : 'text-indigo-600 hover:bg-indigo-50'}`}>
+        충전하기
+      </button>
+    </DashboardPanel>
+  );
+}
+
+/** 배송이 지금 어디까지 왔는지 */
+const STAGES = [
+  { label: '본사 승인 대기', field: 'pendingOrderCount', to: '/owner/orders?status=ORDERED' },
+  { label: '배송 준비', field: 'readyDeliveryCount', to: '/owner/deliveries?status=READY' },
+  { label: '배송 중', field: 'shippingDeliveryCount', to: '/owner/deliveries?status=SHIPPING' },
+  { label: '오늘 도착', field: 'arrivedTodayCount', to: '/owner/deliveries?status=COMPLETED' },
+];
+
 export default function OwnerDashboard() {
-  const navigate = useNavigate();
-  const [data, setData] = useState(null);
-  const [recentOrders, setRecentOrders] = useState([]);
-  const [pendingLeaves, setPendingLeaves] = useState([]);
-  const [loading, setLoading] = useState(true);
   const [chargeOpen, setChargeOpen] = useState(false);
+  const { parts, reload } = useParts(LOADERS);
+  const { summary, stocks } = parts;
+  const todo = buildTodo(parts);
+  const low = (stocks?.filter((s) => s.low) ?? []).sort((a, b) => a.quantity / (a.minStockLevel || 1) - b.quantity / (b.minStockLevel || 1));
 
-  const load = useCallback(() => {
-    setLoading(true);
-    Promise.all([
-      getOwnerDashboardSummary(),
-      getOwnerOrders({ page: 0, size: 8 }),
-      getVacationList({ status: 'PENDING', page: 0, size: 5 }),
-    ])
-      .then(([summary, ordersPage, leavesPage]) => {
-        setData(summary);
-        setRecentOrders(ordersPage?.content || []);
-        setPendingLeaves(leavesPage?.content || []);
-      })
-      .catch(() => { /* interceptor */ })
-      .finally(() => setLoading(false));
-  }, []);
-
-  useEffect(() => { load(); }, [load]);
-
-  const ready = data?.readyDeliveryCount ?? 0;
-  const shipping = data?.shippingDeliveryCount ?? 0;
-  const done = data?.completedDeliveryCount ?? 0;
-  const deliveryTotal = ready + shipping + done;
-  const todayOrders = data?.todayOrderCount ?? 0;
+  let subtitle = '처리할 일을 불러오는 중입니다';
+  if (!todo.loading) subtitle = todo.total > 0 ? `처리할 일이 ${todo.total}건 있습니다` : '처리할 일이 없습니다';
+  if (summary) subtitle = `${summary.ownerName} 점주님, ${subtitle}`;
 
   return (
     <>
       <ForbiddenNotice />
-      <DashboardShell
-        title="매장 대시보드"
-        subtitle={data ? (
-          <>
-            <span className="font-semibold text-slate-700">{data.storeName}</span>
-            {' · '}안녕하세요, <span className="font-semibold">{data.ownerName}</span> 점주님
-          </>
-        ) : '우리 매장 발주 · 배송 · 예치금'}
-        actions={(
-          <button onClick={load} className="px-4 py-2 text-sm font-medium rounded-xl bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 shadow-sm">
-            새로고침
-          </button>
-        )}
-        quickSlot={<QuickTasks role="owner" />}
-        kpiSlot={(
-          <>
-            <KpiCard
-              title="매장 예치금"
-              value={`${Number(data?.depositBalance ?? 0).toLocaleString('ko-KR')}원`}
-              sub="매장 단위 지갑 잔액"
-              accent="emerald"
-              loading={loading}
-              href="/owner/deposit"
-              icon={(
-                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" strokeWidth="2" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 6v12m-3-2.818l.879.659c1.171.879 3.07.879 4.242 0 1.172-.879 1.172-2.303 0-3.182C13.536 12.219 12.768 12 12 12c-.725 0-1.45-.22-2.003-.659-1.106-.879-1.106-2.303 0-3.182s2.9-.879 4.006 0l.415.33M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                </svg>
+      <DashboardShell title={summary?.storeName ?? '매장 대시보드'} subtitle={subtitle} onRefresh={reload}>
+        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.75fr)_minmax(0,1fr)] gap-4 items-start">
+          <TodoPanel todo={todo} />
+          <div className="space-y-4">
+            <DepositPanel summary={summary} onCharge={() => setChargeOpen(true)} />
+            <DashboardPanel title="이번 달 발주" part={summary} note="본사로 보낸 금액">
+              {summary && (
+                <>
+                  <p className="text-lg font-semibold tabular-nums text-slate-900">{withUnit(summary.monthOrderAmount, '원')}</p>
+                  <p className="mt-0.5 text-sm tabular-nums text-slate-500">지난달 {withUnit(summary.lastMonthOrderAmount, '원')}</p>
+                </>
               )}
-              action={(
-                <button
-                  type="button"
-                  onClick={() => setChargeOpen(true)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg bg-indigo-600 text-white hover:bg-indigo-700"
-                >
-                  충전 신청
-                </button>
-              )}
-            />
-            <KpiCard
-              title="오늘 발주"
-              value={`${todayOrders}건`}
-              sub={`배송중 ${shipping} · 완료 ${done}`}
-              accent="sky"
-              loading={loading}
-              href="/owner/orders"
-              icon={(
-                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" strokeWidth="2" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M8.25 18.75a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m3 0h6m-9 0H3.375a1.125 1.125 0 01-1.125-1.125V14.25m17.25 4.5a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m3 0h1.125c.621 0 1.129-.504 1.09-1.124a17.902 17.902 0 00-3.213-9.193 2.056 2.056 0 00-1.58-.86H14.25M16.5 18.75h-2.25m0-11.177v-.958c0-.568-.422-1.048-.987-1.106a48.554 48.554 0 00-10.026 0 1.106 1.106 0 00-.987 1.106v7.635m12-6.677v6.677m0 4.5v-4.5m0 0h-12" />
-                </svg>
-              )}
-            />
-            <KpiCard
-              title="승인 대기 연차"
-              value={`${data?.pendingLeaveCount ?? 0}건`}
-              sub="직원 연차 승인 대기"
-              accent="amber"
-              loading={loading}
-              href="/owner/leaves"
-              icon={(
-                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" strokeWidth="2" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 012.25-2.25h13.5A2.25 2.25 0 0121 7.5v11.25m-18 0A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75m-18 0v-7.5A2.25 2.25 0 015.25 9h13.5A2.25 2.25 0 0121 11.25v7.5" />
-                </svg>
-              )}
-            />
-            <KpiCard
-              title="우리 매장 직원"
-              value={`${data?.staffCount ?? 0}명`}
-              sub={`잠긴 계정 ${data?.lockedStaffCount ?? 0}명`}
-              accent="indigo"
-              loading={loading}
-              href="/owner/users"
-              icon={(
-                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" strokeWidth="2" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M15 19.128a9.38 9.38 0 002.625.372 9.337 9.337 0 004.121-.952 4.125 4.125 0 00-7.533-2.493M15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.106A12.318 12.318 0 018.624 21c-2.331 0-4.512-.645-6.374-1.766l-.001-.109a6.375 6.375 0 0111.964-3.07M12 6.375a3.375 3.375 0 11-6.75 0 3.375 3.375 0 016.75 0z" />
-                </svg>
-              )}
-            />
-          </>
-        )}
-        mainSlot={(
-          <>
-            <DashboardPanel
-              title="오늘 발주 / 배송 현황"
-              subtitle="우리 매장 기준"
-              className="lg:col-span-2"
-              action={(
-                <button onClick={() => navigate('/owner/orders')} className="text-xs font-semibold text-indigo-600 hover:underline">
-                  발주/배송 보기
-                </button>
-              )}
-            >
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-                <div>
-                  <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-3">오늘 발주</p>
-                  <p className="text-4xl font-extrabold text-slate-800 tabular-nums">{loading ? '—' : todayOrders}</p>
-                  <p className="text-xs text-slate-400 mt-1">건 접수</p>
-                </div>
-                <div className="space-y-3">
-                  <ProgressBar label="배송 준비" value={ready} total={deliveryTotal || 1} colorClass="bg-slate-300" textClass="text-slate-600" />
-                  <ProgressBar label="배송 중" value={shipping} total={deliveryTotal || 1} colorClass="bg-sky-400" textClass="text-sky-700" />
-                  <ProgressBar label="배송 완료" value={done} total={deliveryTotal || 1} colorClass="bg-emerald-400" textClass="text-emerald-700" />
-                </div>
-              </div>
             </DashboardPanel>
+          </div>
+        </div>
 
-            <DashboardPanel
-              title="예치금 · 긴급 알림"
-              subtitle="충전 및 미처리 연차"
-            >
-              <div className="space-y-4">
-                <div className="rounded-xl bg-indigo-50 border border-indigo-100 p-4">
-                  <p className="text-xs font-semibold text-indigo-600">현재 잔액</p>
-                  <p className="text-2xl font-extrabold text-indigo-800 tabular-nums mt-1">
-                    {loading ? '—' : `${Number(data?.depositBalance ?? 0).toLocaleString('ko-KR')}원`}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => setChargeOpen(true)}
-                    className="mt-3 w-full py-2 text-xs font-bold rounded-lg bg-indigo-600 text-white hover:bg-indigo-700"
-                  >
-                    예치금 충전 신청
-                  </button>
-                </div>
-                <div>
-                  <p className="text-xs font-bold text-slate-500 mb-2">미처리 연차</p>
-                  {loading ? (
-                    <div className="py-4 flex justify-center"><Spinner size="sm" /></div>
-                  ) : pendingLeaves.length === 0 ? (
-                    <p className="text-sm text-slate-400 py-3 text-center">대기 중인 연차가 없습니다.</p>
-                  ) : (
-                    <ul className="space-y-2">
-                      {pendingLeaves.slice(0, 3).map((leave) => (
-                        <li key={leave.leaveId} className="flex items-center justify-between gap-2 text-sm">
-                          <div className="min-w-0">
-                            <p className="font-semibold text-slate-800 truncate">{leave.employeeName}</p>
-                            <p className="text-[11px] text-slate-400">{leave.startDate} ~ {leave.endDate}</p>
-                          </div>
-                          <StatusBadge status="PENDING" />
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              </div>
-            </DashboardPanel>
-          </>
-        )}
-        activitySlot={(
-          <RecentActivityTable
-            title="최근 발주 내역"
-            subtitle="매장 직원 발주"
-            loading={loading}
-            emptyMessage="최근 발주가 없습니다."
-            action={(
-              <button onClick={() => navigate('/owner/orders')} className="text-xs font-semibold text-indigo-600 hover:underline">
-                전체 보기
-              </button>
-            )}
-            columns={[
-              {
-                key: 'order',
-                label: '주문',
-                render: (o) => (
-                  <div>
-                    <p className="font-semibold text-slate-800">#{o.orderRequestId}</p>
-                    <p className="text-xs text-slate-400">{o.representativeItemName}</p>
-                  </div>
-                ),
-              },
-              { key: 'employeeName', label: '신청자', render: (o) => <span className="text-slate-600">{o.employeeName}</span> },
-              { key: 'status', label: '상태', render: (o) => <StatusBadge status={o.status} /> },
-              {
-                key: 'totalPrice',
-                label: '금액',
-                align: 'right',
-                render: (o) => (
-                  <span className="font-bold text-slate-800 tabular-nums">
-                    {Number(o.totalPrice || 0).toLocaleString('ko-KR')}원
-                  </span>
-                ),
-              },
-            ]}
-            rows={recentOrders}
-          />
-        )}
-      />
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+          <DashboardPanel title="발주 · 배송 상태" part={summary} link={{ to: '/owner/orders', label: '발주 조회' }}>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              {summary && STAGES.map((s) => (
+                <Link key={s.field} to={s.to} className="px-2 py-3 rounded-xl bg-slate-50 hover:bg-slate-100 text-center">
+                  <span className="block text-xl font-semibold tabular-nums text-slate-900">{withUnit(summary[s.field])}</span>
+                  <span className="text-xs text-slate-600">{s.label}</span>
+                </Link>
+              ))}
+            </div>
+          </DashboardPanel>
+          <DashboardPanel title={stocks ? `떨어져 가는 품목 ${low.length}` : '떨어져 가는 품목'} part={stocks} link={{ to: '/owner/store-stocks', label: '매장 재고' }}>
+            {low.length === 0 && <p className="py-5 text-sm text-center text-slate-500">모자란 품목이 없습니다.</p>}
+            <ul>
+              {low.slice(0, MAX_LOW).map((s) => (
+                <Row key={s.storeStockId} to={`/owner/store-stocks/${s.storeStockId}`} title={s.itemName}
+                  right={<Tag tone={s.quantity === 0 ? 'red' : 'orange'}>{s.quantity === 0 ? '없음' : s.quantity} / 기준 {s.minStockLevel}{s.unitDescription || '개'}</Tag>} />
+              ))}
+            </ul>
+            {low.length > MAX_LOW && <p className="pt-3 border-t border-slate-100 text-sm text-slate-500">이 밖에 {low.length - MAX_LOW}품목이 더 있습니다.</p>}
+          </DashboardPanel>
+        </div>
+      </DashboardShell>
       <ChargeModal
+        key={chargeOpen ? 'open' : 'closed'}
         open={chargeOpen}
+        balance={summary?.depositBalance ?? 0}
         onClose={() => setChargeOpen(false)}
         onSuccess={() => {
-          load();
+          reload();
           dispatchHeaderRefresh({ role: 'OWNER' });
         }}
       />

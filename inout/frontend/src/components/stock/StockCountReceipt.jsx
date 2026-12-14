@@ -7,6 +7,7 @@
 const REASON_LABEL = {
   LOW_STOCK: '부족',
   RECENT_USE: '최근사용',
+  FULL_COUNT: '',
 };
 
 function formatDateTime(value) {
@@ -21,7 +22,7 @@ export default function StockCountReceipt({ sheet }) {
 
   return (
     <div className="stock-count-receipt">
-      <div className="scr-title">재고 실사표</div>
+      <div className="scr-title">{sheet.fullCount ? '전체 재고 실사표' : '재고 실사표'}</div>
       <div className="scr-code">{sheet.sheetCode}</div>
       <div className="scr-meta">{sheet.storeName} · 출력 기준 {formatDateTime(sheet.createdAt)} · {sheet.lines.length}품목</div>
 
@@ -42,8 +43,7 @@ export default function StockCountReceipt({ sheet }) {
               <td className="scr-name">
                 <div className="scr-item">{line.itemName}</div>
                 <div className="scr-sub">
-                  {REASON_LABEL[line.reason]}
-                  {line.unitDescription ? ` · ${line.unitDescription}` : ''}
+                  {[REASON_LABEL[line.reason], line.unitDescription].filter(Boolean).join(' · ')}
                 </div>
               </td>
               <td className="scr-loc">{line.location || '-'}</td>

@@ -122,7 +122,8 @@ class StockConcurrencyTest {
         runConcurrently(WORKER_COUNT, index -> {
             boolean approved = orderApprovalTxService.processSingleOrderApproval(
                     approvalOrderIds.get(index),
-                    admin.getId());
+                    admin.getId(),
+                    tx.execute(s -> orderRequestRepository.findByIdWithDetails(approvalOrderIds.get(index)).orElseThrow().quantityKey()));
             assertThat(approved).isTrue();
         });
 

@@ -46,7 +46,7 @@ public class InquiryCommentController {
             @ApiResponse(responseCode = "404", description = "해당 문의글이나 부모 댓글을 찾을 수 없음")
     })
     @PostMapping
-    @PreAuthorize("hasAnyRole('EMPLOYEE', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('EMPLOYEE', 'OWNER', 'ADMIN')")
     public ResponseEntity<?> createComment(
             @Parameter(description = "댓글을 등록할 문의글 ID") @PathVariable("inquiryId") Long inquiryId,
             @RequestBody @Valid CommentCreateRequest request,
@@ -72,7 +72,7 @@ public class InquiryCommentController {
             @ApiResponse(responseCode = "404", description = "댓글 찾을 수 없음")
     })
     @PutMapping("/{commentId}")
-    @PreAuthorize("hasAnyRole('EMPLOYEE', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('EMPLOYEE', 'OWNER', 'ADMIN')")
     public ResponseEntity<?> updateComment(
             @Parameter(description = "문의글 ID") @PathVariable("inquiryId") Long inquiryId,
             @Parameter(description = "수정할 댓글 ID") @PathVariable("commentId") Long commentId,
@@ -95,7 +95,7 @@ public class InquiryCommentController {
             @ApiResponse(responseCode = "404", description = "댓글 찾을 수 없음")
     })
     @DeleteMapping("/{commentId}")
-    @PreAuthorize("hasAnyRole('EMPLOYEE', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('EMPLOYEE', 'OWNER', 'ADMIN')")
     public ResponseEntity<?> deleteComment(
             @Parameter(description = "삭제할 댓글 ID") @PathVariable("commentId") Long commentId,
             @AuthenticationPrincipal CustomUserDetails principal

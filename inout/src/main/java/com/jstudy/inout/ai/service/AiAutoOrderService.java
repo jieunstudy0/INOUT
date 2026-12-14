@@ -5,9 +5,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jstudy.inout.common.exception.ErrorCode;
 import com.jstudy.inout.common.exception.InoutException;
+import com.jstudy.inout.order.repository.OrderDetailRepository;
 import com.jstudy.inout.stock.entity.Item;
 import com.jstudy.inout.stock.repository.ItemRepository;
-import com.jstudy.inout.stock.repository.StockUsageHistoryRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
@@ -32,24 +32,23 @@ import java.util.stream.Collectors;
 public class AiAutoOrderService {
 
     private final ItemRepository itemRepository;
-    private final StockUsageHistoryRepository usageHistoryRepository;
+    private final OrderDetailRepository orderDetailRepository;
     private final AiAutoOrderPersistenceService persistenceService;
     private final ObjectMapper objectMapper;
 
     @Value("${gemini.api-key:}")
     private String apiKey;
 
-    /** application.properties 에서 모델명을 주입. 기본값 = gemini-1.5-flash (트래픽 안정성 우선). */
+    /** application.properties 에서 모델명을 주입. */
     @Value("${gemini.model:gemini-2.5-flash}")
     private String geminiModel;
 
     private static final String GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models/";
-    private static final int SALES_VELOCITY_DAYS = 7;
     private static final int MAX_ITEMS_PER_ANALYSIS = 300;
     private static final int CONNECT_TIMEOUT_MS = 5_000;
     private static final int READ_TIMEOUT_MS = 30_000;
-    /** 입고 리드타임 가정 (일). 발주 권장 수량 산정에 사용. */
-    private static final int LEAD_TIME_DAYS = 7;
+    /** 상품 32종에 근거 문구까지 받으면 4,096으로는 답이 잘렸다 (JSON 끝이 없어 규칙 계산으로 넘어감). 데모 상품이 64종이 되어 다시 두 배로 */
+    private static final int MAX_OUTPUT_TOKENS = 16_384;
 
     /** 503 / 429 발생 시 최대 재시도 횟수(첫 시도 포함). 2 = 최초 1회 + 재시도 1회. */
     private static final int MAX_RETRY_ATTEMPTS = 2;
@@ -67,20 +66,23 @@ public class AiAutoOrderService {
 
     record AiOrderRecommendation(Long itemId, boolean needsReorder, int recommendQty, String reason) {}
 
+    /** 초안 결과. ruleBased = AI 답을 받지 못해 규칙 계산으로 만들었다 */
+    public record DraftResult(int savedCount, boolean ruleBased) {}
+
     // ──────────────────────────────────────────────────────────────────
     // Public entry point
     // ──────────────────────────────────────────────────────────────────
 
-    public int createAutoOrderDraft() {
+    public DraftResult createAutoOrderDraft() {
         if (!StringUtils.hasText(apiKey)) {
             log.error("[AI 자동 발주] gemini.api-key 미설정 — application-secret.properties를 확인하세요.");
             throw new InoutException(ErrorCode.AI_NOT_CONFIGURED);
         }
 
-        List<Item> activeItems = itemRepository.findAllByDeletedFalse();
+        List<Item> activeItems = itemRepository.findAllActiveWithVendor();
         if (activeItems.isEmpty()) {
             log.info("[AI 자동 발주] 분석 대상 활성 상품 없음. 발주 초안 생성 건너뜀.");
-            return 0;
+            return new DraftResult(0, false);
         }
         if (activeItems.size() > MAX_ITEMS_PER_ANALYSIS) {
             log.warn("[AI 자동 발주] 활성 상품 수({})가 1회 분석 한도({})를 초과하여 앞쪽 {}개만 분석합니다.",
@@ -88,38 +90,102 @@ public class AiAutoOrderService {
             activeItems = activeItems.subList(0, MAX_ITEMS_PER_ANALYSIS);
         }
 
-        LocalDateTime sevenDaysAgo = LocalDateTime.now().minusDays(SALES_VELOCITY_DAYS);
-        Map<Long, Long> salesVelocityMap = new HashMap<>();
-        for (Object[] row : usageHistoryRepository.sumRecentSalesByItem(sevenDaysAgo)) {
-            salesVelocityMap.put(((Number) row[0]).longValue(), ((Number) row[1]).longValue());
-        }
-        log.info("[AI 자동 발주] 활성 상품 {}개, 최근 {}일 판매 이력 보유 상품 {}개. Gemini 프롬프트 구성 중...",
-                activeItems.size(), SALES_VELOCITY_DAYS, salesVelocityMap.size());
+        Map<Long, Long> shippedMap = recentShipments();
+        Map<Long, Integer> onOrder = onOrderQuantities();
+        Map<Long, Integer> plannedQty = planQuantities(activeItems, shippedMap, onOrder);
+        log.info("[AI 자동 발주] 활성 상품 {}개, 최근 {}일 매장 출고 상품 {}개, 계산상 발주 필요 {}개.",
+                activeItems.size(), ReorderPlanner.DEMAND_WINDOW_DAYS, shippedMap.size(),
+                plannedQty.values().stream().filter(q -> q > 0).count());
 
         // ── AI 호출 — 실패 시 규칙 기반 폴백 ────────────────────────────
         List<AiOrderRecommendation> recommendations;
+        boolean ruleBased = false;
         try {
-            String userPrompt = buildPrompt(activeItems, salesVelocityMap);
+            String userPrompt = buildPrompt(activeItems, shippedMap, plannedQty, onOrder);
             String rawResponse = callGeminiForJsonArray(userPrompt);
-            recommendations = extractAndParseRecommendations(rawResponse).stream()
-                    .filter(AiOrderRecommendation::needsReorder)
-                    .toList();
-            log.info("[AI 자동 발주] Gemini 추천 결과 {}건 수신.", recommendations.size());
+            recommendations = checkAgainstPlan(extractAndParseRecommendations(rawResponse), plannedQty);
+            log.info("[AI 자동 발주] Gemini 추천 결과 {}건 사용.", recommendations.size());
 
         } catch (Exception e) {
             log.warn("[AI 자동 발주] Gemini 일시 장애로 규칙 기반 발주 제안으로 대체합니다. cause={}", e.getMessage());
-            recommendations = buildRuleBasedRecommendations(activeItems, salesVelocityMap);
+            recommendations = buildRuleBasedRecommendations(activeItems, shippedMap, plannedQty);
+            ruleBased = true;
             log.info("[AI 자동 발주] 규칙 기반 대체 추천 {}건 산출 완료.", recommendations.size());
         }
 
         if (recommendations.isEmpty()) {
             log.info("[AI 자동 발주] 재고 보충이 시급한 상품 없음. 발주 초안 생성 건너뜀.");
-            return 0;
+            return new DraftResult(0, ruleBased);
         }
 
         Map<Long, Item> itemMap = activeItems.stream()
                 .collect(Collectors.toMap(Item::getItemId, item -> item));
-        return persistenceService.saveDraftOrder(itemMap, recommendations);
+        return new DraftResult(persistenceService.saveDraftOrder(itemMap, recommendations, ruleBased), ruleBased);
+    }
+
+    /**
+     * 상품별 계산 발주량. 이미 주문해 둔(입고 제안·입고 대기) 수량은 곧 들어올 재고로 보고 덜 산다
+     * — "창고 재고 + 주문 중 수량"으로 계산해 같은 품목을 또 제안하지 않게 한다.
+     */
+    static Map<Long, Integer> planQuantities(List<Item> items, Map<Long, Long> shippedMap, Map<Long, Integer> onOrder) {
+        Map<Long, Integer> plannedQty = new HashMap<>();
+        for (Item item : items) {
+            plannedQty.put(item.getItemId(), ReorderPlanner.recommendQty(
+                    stockOf(item) + onOrder.getOrDefault(item.getItemId(), 0), safetyOf(item),
+                    shippedMap.getOrDefault(item.getItemId(), 0L), item.leadTimeDays()));
+        }
+        return plannedQty;
+    }
+
+    /** 이미 주문해 두고 아직 들어오지 않은 수량 (상품별) */
+    Map<Long, Integer> onOrderQuantities() {
+        Map<Long, Integer> result = new HashMap<>();
+        for (Object[] row : orderDetailRepository.sumOnOrderHqPurchaseByItem()) {
+            int qty = ((Number) row[1]).intValue();
+            if (qty > 0) result.put(((Number) row[0]).longValue(), qty);
+        }
+        return result;
+    }
+
+    /** 최근 며칠 동안 본사가 매장으로 내보낸 수량 (상품별). 창고 조정·폐기는 수요가 아니라서 세지 않는다. */
+    private Map<Long, Long> recentShipments() {
+        LocalDateTime since = LocalDateTime.now().minusDays(ReorderPlanner.DEMAND_WINDOW_DAYS);
+        Map<Long, Long> shipped = new HashMap<>();
+        for (Object[] row : orderDetailRepository.sumShippedToStoresByItem(since)) {
+            shipped.put(((Number) row[0]).longValue(), ((Number) row[1]).longValue());
+        }
+        return shipped;
+    }
+
+    /**
+     * AI 답을 계산값과 맞춰 본다. 계산상 필요 없는 상품은 빼고, 지나치게 큰 수량은 계산값으로 바꾼다.
+     * (AI가 숫자를 잘못 읽어도 수억 원짜리 초안이 나오지 않게)
+     */
+    static List<AiOrderRecommendation> checkAgainstPlan(List<AiOrderRecommendation> fromAi,
+                                                        Map<Long, Integer> plannedQty) {
+        List<AiOrderRecommendation> result = new ArrayList<>();
+        for (AiOrderRecommendation rec : fromAi) {
+            if (!rec.needsReorder() || rec.itemId() == null) continue;
+            int planned = plannedQty.getOrDefault(rec.itemId(), 0);
+            int qty = ReorderPlanner.checkAiQty(rec.recommendQty(), planned);
+            if (qty <= 0) {
+                log.info("[AI 자동 발주] itemId={} AI 제안({}개)은 계산상 필요 없어 뺍니다.", rec.itemId(), rec.recommendQty());
+                continue;
+            }
+            String reason = qty == rec.recommendQty() ? rec.reason()
+                    : rec.reason() + String.format(" (AI 제안 %d개가 계산값의 %d배를 넘어 %d개로 조정)",
+                            rec.recommendQty(), ReorderPlanner.AI_MAX_MULTIPLIER, qty);
+            result.add(new AiOrderRecommendation(rec.itemId(), true, qty, reason));
+        }
+        return result;
+    }
+
+    private static int stockOf(Item item) {
+        return item.getCurrentStock() != null ? item.getCurrentStock() : 0;
+    }
+
+    private static int safetyOf(Item item) {
+        return item.getMinStockLevel() != null ? item.getMinStockLevel() : 0;
     }
 
     // ──────────────────────────────────────────────────────────────────
@@ -128,25 +194,18 @@ public class AiAutoOrderService {
 
     private String callGeminiForJsonArray(String userPrompt) {
         String systemInstruction =
-                "당신은 프랜차이즈 본사(HQ) ERP 시스템의 구매 발주(Purchase Order) 전문 어시스턴트입니다.\n" +
-                "분석 대상: 본사 중앙 창고(Central Warehouse)에 보관 중인 상품별 현재 재고·안전재고·최근 7일 소진량(매장 출고 기준).\n" +
-                "목표: 외부 공급업체(Vendor)에 보낼 '구매 발주 초안(PO Draft)'을 생성한다.\n" +
-                "리드타임 가정: 발주 후 입고까지 약 7일(1주)이 소요된다.\n\n" +
-                "발주 판단 기준:\n" +
-                "1. 현재재고 ≤ 안전재고(Safety Stock) → 즉시 발주 필요.\n" +
-                "2. 현재재고가 (일평균 소진량 × 리드타임 7일) 이하 → 재고 부족 위험, 발주 권장.\n" +
-                "3. 권장 발주 수량 = (안전재고 부족분) + (리드타임 7일치 소진량) — 최소 1 이상.\n\n" +
-                "각 상품별로 반환: needsReorder(boolean), recommendQty(int, 불필요 시 0), " +
-                "reason(String — 아래 포맷으로 한 문장 작성).\n" +
-                "reason 포맷: '실재고(N개)가 안전재고(M개)에 미달하고, 주간 소진량(W개·리드타임 7일 감안) 대비 부족하여 X개 구매 발주를 제안합니다.'\n" +
-                "발주 불필요 상품은 배열에서 생략 가능.\n" +
-                "반드시 순수 JSON 배열만 반환하세요. 마크다운 코드블록(```json) 금지. 자연어 설명 금지.\n" +
-                "형식: [{\"itemId\": 1, \"needsReorder\": true, \"recommendQty\": 50, \"reason\": \"실재고(5개)가 안전재고(20개)에 미달하고, 주간 소진량(21개·리드타임 7일 감안) 대비 부족하여 36개 구매 발주를 제안합니다.\"}]";
+                "당신은 프랜차이즈 본사 창고의 구매 발주 담당자입니다. 협력사 구매와 자체 공장 생산 요청의 초안을 만듭니다.\n" +
+                "입력: 상품별 현재 재고, 안전재고, 최근 7일 동안 매장으로 내보낸 양, 공급처 입고일수(자체 공장은 생산 기간), 시스템 계산 발주량.\n" +
+                "입고까지 걸리는 날은 상품(공급처)마다 다릅니다. 목표 재고 = 안전재고 + 입고일수 동안 나갈 양. 지금 재고가 목표보다 적은 만큼만 주문합니다.\n" +
+                "시스템 계산 발주량이 0인 상품은 넣지 마세요. 수량은 계산 발주량을 기준으로, 출고 흐름을 보고 조금 늘리거나 줄일 수 있습니다.\n" +
+                "발주가 필요한 상품만 배열에 넣으세요. reason은 숫자를 담아 60자 이내 한 문장으로 씁니다.\n" +
+                "순수 JSON 배열만 반환하세요. 형식: [{\"itemId\": 1, \"needsReorder\": true, \"recommendQty\": 25, " +
+                "\"reason\": \"재고 5개, 안전재고 20개, 주간 출고 10개라 25개 발주\"}]";
 
         Map<String, Object> requestBody = Map.of(
                 "system_instruction", Map.of("parts", List.of(Map.of("text", systemInstruction))),
                 "contents", List.of(Map.of("parts", List.of(Map.of("text", userPrompt)))),
-                "generationConfig", Map.of("temperature", 0.1, "maxOutputTokens", 4096)
+                "generationConfig", generationConfig()
         );
 
         String url = GEMINI_BASE_URL + geminiModel + ":generateContent?key=" + apiKey;
@@ -205,44 +264,36 @@ public class AiAutoOrderService {
         throw new InoutException(ErrorCode.AI_API_ERROR, "AI 서비스 호출에 실패했습니다. 잠시 후 다시 시도해 주세요.");
     }
 
+    /**
+     * JSON만 받게 하고, 2.5 flash 계열은 생각(thinking) 토큰을 끈다.
+     * 생각 토큰도 출력 한도에서 빠져 답이 잘리고 30초 넘게 걸렸다.
+     */
+    private Map<String, Object> generationConfig() {
+        Map<String, Object> config = new HashMap<>();
+        config.put("temperature", 0.1);
+        config.put("maxOutputTokens", MAX_OUTPUT_TOKENS);
+        config.put("responseMimeType", "application/json");
+        if (geminiModel != null && geminiModel.contains("flash")) {
+            config.put("thinkingConfig", Map.of("thinkingBudget", 0));
+        }
+        return config;
+    }
+
     // ──────────────────────────────────────────────────────────────────
     // 규칙 기반 폴백 — AI 장애 시 안전재고/주간 판매량 기준 자동 산정
     // ──────────────────────────────────────────────────────────────────
 
-    /**
-     * AI 호출이 최종 실패한 경우 호출된다.
-     * 규칙:
-     *   1) 현재재고 ≤ 안전재고(minStockLevel) 인 상품 → 발주 필요
-     *   2) 주간 판매량 > 0 이고 현재재고 < 주간 판매량 인 상품 → 발주 필요
-     *   발주 수량 = 안전재고 부족분 + 주간 판매량(1주 버퍼), 최솟값 = 1
-     */
+    /** AI 호출이 최종 실패한 경우 계산값 그대로 초안을 만든다 ({@link ReorderPlanner}). */
     private List<AiOrderRecommendation> buildRuleBasedRecommendations(
-            List<Item> items, Map<Long, Long> salesVelocityMap) {
+            List<Item> items, Map<Long, Long> shippedMap, Map<Long, Integer> plannedQty) {
 
         List<AiOrderRecommendation> result = new ArrayList<>();
         for (Item item : items) {
-            int currentStock  = item.getCurrentStock();
-            int safetyStock   = item.getMinStockLevel();
-            long weeklyAvg    = salesVelocityMap.getOrDefault(item.getItemId(), 0L);
-
-            boolean belowSafety = currentStock <= safetyStock;
-            // 리드타임(7일) 동안 소진될 것으로 예상되는 수량보다 현재 재고가 적은 경우
-            boolean underLeadTime = weeklyAvg > 0 && currentStock < weeklyAvg;
-
-            if (!belowSafety && !underLeadTime) continue;
-
-            // 권장 수량 = 안전재고 부족분 + 리드타임(7일)치 소진 버퍼
-            int deficit      = Math.max(safetyStock - currentStock, 0);
-            int leadBuffer   = (int) Math.min(weeklyAvg, Integer.MAX_VALUE); // 7일 소진량 ≒ LEAD_TIME_DAYS × 일평균
-            int recommendQty = Math.max(deficit + leadBuffer, 1);
-
-            String reason = belowSafety
-                    ? String.format("실재고(%d개)가 안전재고(%d개)에 미달하고, 주간 소진량(%d개·리드타임 %d일 감안) 대비 부족하여 %d개 구매 발주를 제안합니다.",
-                            currentStock, safetyStock, weeklyAvg, LEAD_TIME_DAYS, recommendQty)
-                    : String.format("실재고(%d개)가 리드타임 %d일 예상 소진량(%d개)에 미달하여 %d개 구매 발주를 제안합니다.",
-                            currentStock, LEAD_TIME_DAYS, weeklyAvg, recommendQty);
-
-            result.add(new AiOrderRecommendation(item.getItemId(), true, recommendQty, reason));
+            int qty = plannedQty.getOrDefault(item.getItemId(), 0);
+            if (qty <= 0) continue;
+            String reason = ReorderPlanner.ruleReason(stockOf(item), safetyOf(item),
+                    shippedMap.getOrDefault(item.getItemId(), 0L), item.leadTimeDays(), qty);
+            result.add(new AiOrderRecommendation(item.getItemId(), true, qty, reason));
         }
         return result;
     }
@@ -251,25 +302,18 @@ public class AiAutoOrderService {
     // 프롬프트 빌드
     // ──────────────────────────────────────────────────────────────────
 
-    private String buildPrompt(List<Item> items, Map<Long, Long> salesVelocityMap) {
+    private String buildPrompt(List<Item> items, Map<Long, Long> shippedMap, Map<Long, Integer> plannedQty,
+                               Map<Long, Integer> onOrder) {
         StringBuilder sb = new StringBuilder();
-        sb.append("【본사 중앙 창고 재고 현황 — 구매 발주(PO) 분석 요청】\n");
-        sb.append("기준: 최근 ").append(SALES_VELOCITY_DAYS).append("일간 매장 출고 소진량 / 리드타임 가정 7일\n\n");
-        sb.append("상품 목록 (itemId | 품목명 | 현재재고 | 안전재고 | 최근")
-          .append(SALES_VELOCITY_DAYS).append("일소진량 | 일평균소진 | 단가):\n");
+        sb.append("【본사 창고 재고 — 구매 발주 분석】\n");
+        sb.append("최근 ").append(ReorderPlanner.DEMAND_WINDOW_DAYS).append("일 매장 출고 기준 / 입고일수는 공급처(협력사·자체 공장)마다 다름\n");
+        sb.append("주문중 = 이미 주문하거나 생산을 요청해 아직 들어오지 않은 수량. 현재재고 + 주문중으로 판단하고, 주문중이 충분하면 추천하지 마세요.\n");
+        sb.append("itemId | 품목명 | 현재재고 | 주문중 | 안전재고 | 최근7일 매장출고 | 입고일수 | 계산 발주량\n");
         for (Item item : items) {
-            long recentConsumption = salesVelocityMap.getOrDefault(item.getItemId(), 0L);
-            double dailyAvg = recentConsumption / (double) SALES_VELOCITY_DAYS;
-            sb.append(String.format(
-                    "- itemId:%d | %s | 현재:%d | 안전:%d | %d일소진:%d | 일평균:%.1f | 단가:%,d원%n",
-                    item.getItemId(),
-                    item.getName(),
-                    item.getCurrentStock(),
-                    item.getMinStockLevel(),
-                    SALES_VELOCITY_DAYS,
-                    recentConsumption,
-                    dailyAvg,
-                    item.getUnitPrice()));
+            sb.append(String.format("- %d | %s | %d | %d | %d | %d | %d | %d%n",
+                    item.getItemId(), item.getName(), stockOf(item), onOrder.getOrDefault(item.getItemId(), 0), safetyOf(item),
+                    shippedMap.getOrDefault(item.getItemId(), 0L), item.leadTimeDays(),
+                    plannedQty.getOrDefault(item.getItemId(), 0)));
         }
         return sb.toString();
     }

@@ -27,7 +27,7 @@ public class StockCountScheduler {
         for (Long storeId : stockCountService.storeIdsWithStock()) {
             // 매장별 경계: 한 매장이 실패해도 다른 매장 실사표는 계속 만든다.
             try {
-                stockCountService.createSheetForStore(storeId, null);
+                stockCountService.createSheetForStore(storeId, null, false);
                 created++;
             } catch (InoutException e) {
                 if (e.getCode() != ErrorCode.STOCK_COUNT_NO_TARGET) {

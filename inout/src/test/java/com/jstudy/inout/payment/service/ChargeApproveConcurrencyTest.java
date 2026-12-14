@@ -77,7 +77,8 @@ class ChargeApproveConcurrencyTest {
             admin = userRepository.save(user("admin-" + suffix, "관리자"));
             owner = userRepository.save(user("owner-" + suffix, "점주"));
             account = depositAccountRepository.save(DepositAccount.builder().store(store).balance(INITIAL_BALANCE).build());
-            charge = chargeRequestRepository.save(ChargeRequest.builder().requestUser(owner).amount(CHARGE_AMOUNT).build());
+            charge = chargeRequestRepository.save(ChargeRequest.builder().requestUser(owner).amount(CHARGE_AMOUNT)
+                    .reason("주말 행사 대비").build());
         });
     }
 

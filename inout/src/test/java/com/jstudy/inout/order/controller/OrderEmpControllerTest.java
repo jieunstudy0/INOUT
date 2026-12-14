@@ -2,7 +2,10 @@ package com.jstudy.inout.order.controller;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.verify;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -19,6 +22,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.context.annotation.Import;
+import org.springframework.data.domain.Page;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -27,13 +32,16 @@ import org.springframework.test.web.servlet.MockMvc;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jstudy.inout.common.auth.dto.CustomUserDetails;
 import com.jstudy.inout.common.auth.entity.Role;
+import com.jstudy.inout.common.auth.entity.Store;
 import com.jstudy.inout.common.auth.entity.User;
 import com.jstudy.inout.common.auth.entity.UserRole;
+import com.jstudy.inout.common.config.handler.GlobalExceptionHandler;
 import com.jstudy.inout.order.dto.OrderCreateRequest;
 import com.jstudy.inout.order.dto.OrderPreResponse;
 import com.jstudy.inout.order.service.OrderEmpService;
 
 @WebMvcTest(OrderEmpController.class)
+@Import(GlobalExceptionHandler.class)
 @AutoConfigureMockMvc(addFilters = false)
 class OrderEmpControllerTest {
 
@@ -107,5 +115,19 @@ class OrderEmpControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.header.message").value("발주가 정상적으로 취소되었습니다."))
                 .andExpect(jsonPath("$.body").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("발주 내역 API - 기본은 로그인한 직원의 매장 전체, mine=true면 내 발주만. 매장이 없으면 매장 전체는 볼 수 없다")
+    void getOrders() throws Exception {
+        given(orderEmpService.getOrders(any(), any(), any())).willReturn(Page.empty());
+
+        mockMvc.perform(get("/api/emp/orders")).andExpect(status().is4xxClientError());
+        mockMvc.perform(get("/api/emp/orders").param("mine", "true")).andExpect(status().isOk());
+        verify(orderEmpService).getOrders(eq(1L), isNull(), any());
+
+        employeeDetails.getUser().updateStatusAndStore(null, Store.builder().id(10L).name("연남점").address("서울").build());
+        mockMvc.perform(get("/api/emp/orders")).andExpect(status().isOk());
+        verify(orderEmpService).getOrders(eq(1L), eq(10L), any());
     }
 }

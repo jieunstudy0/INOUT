@@ -43,7 +43,7 @@ function Pagination({ page, totalPages, onPageChange }) {
   );
 }
 
-function AiDraftResultModal({ savedCount, onNavigate, onClose }) {
+function AiDraftResultModal({ savedCount, ruleBased, onNavigate, onClose }) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-[2px]" onClick={onClose} />
@@ -52,12 +52,15 @@ function AiDraftResultModal({ savedCount, onNavigate, onClose }) {
           <div className="flex items-center gap-3">
             <span className="text-white text-2xl">✦</span>
             <div>
-              <h3 className="text-base font-bold text-white">AI 발주 초안 생성 완료</h3>
+              <h3 className="text-base font-bold text-white">{ruleBased ? '입고 초안 생성 완료 (규칙 계산)' : 'AI 입고 초안 생성 완료'}</h3>
               <p className="text-sm text-white/80 mt-0.5">
                 {savedCount > 0
-                  ? `안전재고 부족 품목에 대한 발주 초안 ${savedCount}건이 생성되었습니다.`
+                  ? `재고 보충이 필요한 품목에 대한 입고 초안 ${savedCount}건이 생성되었습니다.`
                   : '현재 재고 보충이 필요한 품목이 없습니다.'}
               </p>
+              {ruleBased && savedCount > 0 && (
+                <p className="text-xs text-white/80 mt-1">AI 응답을 받지 못해 안전재고와 최근 7일 매장 출고로 계산했습니다.</p>
+              )}
             </div>
           </div>
         </div>
@@ -67,7 +70,7 @@ function AiDraftResultModal({ savedCount, onNavigate, onClose }) {
               onClick={onNavigate}
               className="w-full py-2.5 text-sm font-semibold rounded-xl bg-teal-600 text-white hover:bg-teal-700 transition"
             >
-              발주 관리 → AI 발주 제안 탭으로 이동
+              입고 → AI 입고 제안 탭으로 이동
             </button>
           )}
           <button
@@ -99,7 +102,7 @@ function LowStockBanner({ count, onAiClick, aiRunning }) {
       >
         {aiRunning
           ? <><Spinner size="sm" className="text-white" /> 분석 중…</>
-          : <>✦ AI 발주 추천 분석</>}
+          : <>✦ AI 입고 추천 분석</>}
       </button>
     </div>
   );
@@ -122,9 +125,9 @@ export default function StockPage() {
 
   const [summaryData, setSummaryData]   = useState(null);
 
-  // AI 발주 초안 생성
+  // AI 입고 초안 생성
   const [aiRunning, setAiRunning]           = useState(false);
-  const [aiDraftResult, setAiDraftResult]   = useState(null); // { savedCount }|null
+  const [aiDraftResult, setAiDraftResult]   = useState(null); // { savedCount, ruleBased }|null
 
   const loadItems = useCallback((pg, name, deleted) => {
     setLoading(true);
@@ -175,7 +178,7 @@ export default function StockPage() {
     setAiRunning(true);
     try {
       const data = await triggerAiAutoOrderAnalysis();
-      setAiDraftResult({ savedCount: data?.savedCount ?? 0 });
+      setAiDraftResult({ savedCount: data?.savedCount ?? 0, ruleBased: !!data?.ruleBased });
     } catch {
       /* toasted by interceptor */
     } finally {
@@ -295,13 +298,14 @@ export default function StockPage() {
         </div>
       )}
 
-      {/* AI 발주 초안 결과 모달 */}
+      {/* AI 입고 초안 결과 모달 */}
       {aiDraftResult && (
         <AiDraftResultModal
           savedCount={aiDraftResult.savedCount}
+          ruleBased={aiDraftResult.ruleBased}
           onNavigate={() => {
             setAiDraftResult(null);
-            navigate('/admin/orders', { state: { activeTab: 'AI_PROPOSED' } });
+            navigate('/admin/inbound?kind=ai');
           }}
           onClose={() => setAiDraftResult(null)}
         />

@@ -4,6 +4,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { resetPasswordComplete } from '../api/authApi';
 import { isUnusableResetLink } from '../utils/resultCodes';
 import { alertDialog } from '../utils/dialog';
+import { PASSWORD_HINT, passwordError } from '../utils/passwordRule';
 
 export default function ResetPasswordPage() {
   const navigate = useNavigate();
@@ -28,6 +29,7 @@ export default function ResetPasswordPage() {
   const handleReset = async (e) => {
     e.preventDefault();
     if (!resetKey) return setError('유효하지 않은 접근입니다. 이메일 링크를 다시 확인해 주세요.');
+    if (passwordError(formData.password)) return setError(passwordError(formData.password));
     if (formData.password !== formData.passwordConfirm) return setError('비밀번호가 일치하지 않습니다.');
     
     setLoading(true);
@@ -63,7 +65,7 @@ export default function ResetPasswordPage() {
             <input 
               type="password" name="password" minLength="8" 
               value={formData.password} onChange={handleChange} required 
-              placeholder="새로운 비밀번호 (8자 이상)"
+              placeholder={PASSWORD_HINT}
               className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition-all" 
             />
           </div>

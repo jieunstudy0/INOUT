@@ -43,6 +43,9 @@ public class AnnualLeaveDto {
 
         @Size(max = 500, message = "반려 사유는 500자 이내로 입력해주세요.")
         private String rejectReason;
+
+        @Size(max = 500, message = "보류 사유는 500자 이내로 입력해주세요.")
+        private String holdReason;
     }
 
     @Getter
@@ -54,6 +57,13 @@ public class AnnualLeaveDto {
         private LocalDate endDate;
         private LeaveType type;
         private LeaveStatus status;
+        /** 직원이 적은 신청 사유 — 점주가 목록·처리 창에서 보고 판단한다 */
+        private String reason;
+        private String rejectReason;
+        private String holdReason;
+        /** 연차를 쓴 매장 (신청 때 소속 매장. 예전 기록이 비어 있으면 직원의 지금 매장) */
+        private Long storeId;
+        private String storeName;
         private LocalDateTime createdAt;
     }
 
@@ -69,6 +79,7 @@ public class AnnualLeaveDto {
         private String reason;
         private LeaveStatus status;
         private String rejectReason;
+        private String holdReason;
         private String processorName;
         private LocalDateTime processedAt;
         private LocalDateTime createdAt;
@@ -83,8 +94,17 @@ public class AnnualLeaveDto {
                 .endDate(leave.getEndDate())
                 .type(leave.getType())
                 .status(leave.getStatus())
+                .reason(leave.getReason())
+                .rejectReason(leave.getRejectReason())
+                .holdReason(leave.getHoldReason())
+                .storeId(storeOf(leave) != null ? storeOf(leave).getId() : null)
+                .storeName(storeOf(leave) != null ? storeOf(leave).getName() : null)
                 .createdAt(leave.getCreatedAt())
                 .build();
+    }
+
+    private static com.jstudy.inout.common.auth.entity.Store storeOf(AnnualLeave leave) {
+        return leave.getStore() != null ? leave.getStore() : leave.getUser().getStore();
     }
 
     public static DetailResponse toDetail(AnnualLeave leave) {
@@ -98,6 +118,7 @@ public class AnnualLeaveDto {
                 .reason(leave.getReason())
                 .status(leave.getStatus())
                 .rejectReason(leave.getRejectReason())
+                .holdReason(leave.getHoldReason())
                 .processorName(leave.getProcessor() != null ? leave.getProcessor().getName() : null)
                 .processedAt(leave.getProcessedAt())
                 .createdAt(leave.getCreatedAt())

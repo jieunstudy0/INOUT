@@ -1,105 +1,44 @@
 package com.jstudy.inout.common.auth.service;
 
-import com.jstudy.inout.common.auth.dto.CustomUserDetails;
 import com.jstudy.inout.common.auth.dto.SocialOnboardingRequest;
-import com.jstudy.inout.common.auth.entity.RefreshToken;
-import com.jstudy.inout.common.auth.entity.Role;
 import com.jstudy.inout.common.auth.entity.User;
-import com.jstudy.inout.common.auth.entity.UserRole;
 import com.jstudy.inout.common.auth.repository.RefreshTokenRepository;
-import com.jstudy.inout.common.auth.repository.RoleRepository;
 import com.jstudy.inout.common.auth.repository.UserRepository;
-import com.jstudy.inout.common.auth.repository.UserRoleRepository;
 import com.jstudy.inout.common.exception.ErrorCode;
 import com.jstudy.inout.common.exception.InoutException;
-import com.jstudy.inout.common.jwt.JwtTokenProvider;
-import com.jstudy.inout.common.jwt.dto.JwtToken;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.Duration;
-import java.time.LocalDateTime;
-import java.util.List;
-import java.util.Map;
-
+/**
+ * 소셜 로그인으로 처음 들어온 사람(ROLE_GUEST)의 가입 신청.
+ * 이메일 가입과 똑같이 본사 승인을 받아야 로그인할 수 있으므로, 여기서는 로그인 토큰을 주지 않는다.
+ */
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class SocialOnboardingService {
 
-    private static final Duration REFRESH_TOKEN_VALID = Duration.ofDays(7);
-
     private final UserRepository userRepository;
-    private final RoleRepository roleRepository;
-    private final UserRoleRepository userRoleRepository;
     private final RefreshTokenRepository refreshTokenRepository;
-    private final JwtTokenProvider jwtTokenProvider;
+    private final SignupRequestService signupRequestService;
 
-    /**
-     * 소셜 온보딩 완료:
-     * 1. ROLE_GUEST 검증 (한 번만 허용)
-     * 2. phone, birthday 확정
-     * 3. ROLE_GUEST → 선택한 역할로 교체
-     * 4. 정식 JWT 재발급
-     */
     @Transactional
-    public Map<String, String> complete(CustomUserDetails principal, SocialOnboardingRequest req) {
-        User user = userRepository.findById(principal.getUser().getId())
+    public void complete(Long userId, SocialOnboardingRequest req) {
+        // 1) 검사 (사용자 행을 잠그므로 두 번 눌러도 한 번만 접수된다)
+        User user = userRepository.findByIdForUpdate(userId)
                 .orElseThrow(() -> new InoutException(ErrorCode.USER_NOT_FOUND));
-
-        boolean isGuest = user.getUserRoles().stream()
-                .anyMatch(ur -> "ROLE_GUEST".equals(ur.getRole().getRoleName()));
-        if (!isGuest) {
+        boolean guest = user.getUserRoles().stream().anyMatch(ur -> "ROLE_GUEST".equals(ur.getRole().getRoleName()));
+        if (!guest) {
             throw new InoutException(ErrorCode.ALREADY_COMPLETED);
         }
+        SignupRequestService.Choice choice = signupRequestService.resolve(req.role(), req.storeId(), req.hireDate());
 
-        // 프로필 확정 (실명·전화·생년월일)
-        user.completeSocialOnboarding(req.name(), req.phone(), req.birthday());
-
-        // 역할 교체: ROLE_GUEST 삭제 후 선택 역할 부여
-        String targetRoleName = "ROLE_" + req.role();
-        userRoleRepository.deleteByUser(user);
-
-        Role newRole = roleRepository.findByRoleName(targetRoleName)
-                .orElseThrow(() -> {
-                    log.error("[소셜 온보딩] {} 역할이 DB에 없습니다.", targetRoleName);
-                    return new InoutException(ErrorCode.ROLE_NOT_FOUND, "회원 권한 정보를 찾을 수 없습니다. 관리자에게 문의해 주세요.");
-                });
-
-        userRoleRepository.save(UserRole.builder().user(user).role(newRole).build());
-        // 변경 내용이 아래 JWT 발급 전에 flush되도록 영속성 컨텍스트 반영
-        userRepository.flush();
-
-        // 정식 JWT 발급
-        Authentication auth = new UsernamePasswordAuthenticationToken(
-                new CustomUserDetails(user),
-                null,
-                List.of(new SimpleGrantedAuthority(targetRoleName))
-        );
-        JwtToken token = jwtTokenProvider.generateToken(auth);
-
-        // Refresh Token 저장(갱신)
-        refreshTokenRepository.findByUser(user)
-                .ifPresentOrElse(
-                        rt -> rt.updateToken(token.getRefreshToken(),
-                                LocalDateTime.now().plus(REFRESH_TOKEN_VALID)),
-                        () -> refreshTokenRepository.save(RefreshToken.builder()
-                                .user(user)
-                                .token(token.getRefreshToken())
-                                .expiresAt(LocalDateTime.now().plus(REFRESH_TOKEN_VALID))
-                                .build())
-                );
-
-        log.info("소셜 온보딩 완료: email={}, role={}", user.getEmail(), targetRoleName);
-        return Map.of(
-                "accessToken", token.getAccessToken(),
-                "refreshToken", token.getRefreshToken(),
-                "role", targetRoleName
-        );
+        // 2) 반영
+        user.completeSocialOnboarding(req.name().trim(), req.phone(), req.birthday());
+        signupRequestService.submit(user, choice);
+        refreshTokenRepository.deleteByUser_Id(userId); // 가입 정보를 넣는 동안만 쓰던 임시 로그인을 끝낸다
+        log.info("[소셜 가입 신청] userId={}, provider={}, role={}", userId, user.getProvider(), choice.role());
     }
 }

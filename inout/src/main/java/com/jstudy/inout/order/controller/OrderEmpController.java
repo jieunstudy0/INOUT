@@ -5,6 +5,8 @@ import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.web.PageableDefault;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -14,6 +16,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import com.jstudy.inout.common.auth.dto.CustomUserDetails;
 import com.jstudy.inout.common.dto.ResponseResult;
@@ -74,21 +77,33 @@ public class OrderEmpController {
         return ResponseResult.success("발주 기안이 등록되었습니다. 점주 승인 대기 중입니다.", orderId);
     }
 
-    @Operation(summary = "내 발주 이력 목록 조회",
-               description = "로그인한 직원의 발주 목록(기안·결제·승인 포함)을 최신순으로 반환합니다.")
+    @Operation(summary = "발주 내역 조회",
+               description = """
+                       우리 매장의 발주 전체(점주·다른 직원이 올린 것 포함)를 최신순으로 반환합니다.
+                       `mine=true`면 내가 올린 발주만 반환합니다.
+                       배송이 만들어진 발주에는 `deliveryStatus`(배송 준비·배송 중·배송 완료)가 함께 옵니다.
+                       """)
     @ApiResponse(responseCode = "200", description = "조회 성공")
     @GetMapping
     @PreAuthorize("hasAnyRole('EMPLOYEE', 'ADMIN')")
-    public ResponseEntity<?> getMyOrderHistory(@AuthenticationPrincipal CustomUserDetails principal) {
-        return ResponseResult.success("발주 이력 조회가 완료되었습니다.",
-                orderEmpService.getMyOrderHistory(getUserId(principal)));
+    public ResponseEntity<?> getOrders(
+            @AuthenticationPrincipal CustomUserDetails principal,
+            @RequestParam(name = "mine", defaultValue = "false") boolean mine,
+            @PageableDefault(size = 10) Pageable pageable) {
+        Long userId = getUserId(principal);
+        Long storeId = getStoreId(principal);
+        if (!mine && storeId == null) {
+            throw new InoutException(ErrorCode.STORE_REQUIRED);
+        }
+        return ResponseResult.success("발주 내역 조회가 완료되었습니다.",
+                orderEmpService.getOrders(userId, mine ? null : storeId, pageable));
     }
 
     @Operation(summary = "발주 상세 조회",
-               description = "특정 발주의 품목별 상세 정보(단가 스냅샷 포함)를 반환합니다.")
+               description = "우리 매장 발주의 품목별 상세 정보(단가 스냅샷 포함)를 반환합니다. 다른 직원이 올린 발주도 볼 수 있고, 조회만 됩니다.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "조회 성공"),
-            @ApiResponse(responseCode = "403", description = "타인의 발주 조회 시도"),
+            @ApiResponse(responseCode = "403", description = "다른 매장의 발주 조회 시도"),
             @ApiResponse(responseCode = "404", description = "발주 없음")
     })
     @GetMapping("/{orderId}")
@@ -97,7 +112,7 @@ public class OrderEmpController {
             @Parameter(description = "조회할 발주 ID") @PathVariable("orderId") Long orderId,
             @AuthenticationPrincipal CustomUserDetails principal) {
         return ResponseResult.success("발주 상세 조회가 완료되었습니다.",
-                orderEmpService.getOrderDetails(getUserId(principal), orderId));
+                orderEmpService.getOrderDetails(getUserId(principal), getStoreId(principal), orderId));
     }
 
     @Operation(summary = "발주 취소",
@@ -128,5 +143,9 @@ public class OrderEmpController {
             throw new InoutException(ErrorCode.UNAUTHORIZED);
         }
         return principal.getUser().getId();
+    }
+
+    private static Long getStoreId(CustomUserDetails principal) {
+        return principal.getUser().getStore() != null ? principal.getUser().getStore().getId() : null;
     }
 }

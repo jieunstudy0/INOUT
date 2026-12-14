@@ -3,9 +3,14 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { getInquiryDetail, createComment, deleteComment, updateComment, downloadInquiryFile } from '../api/inquiryApi';
 import { triggerAiCsClassificationForOne } from '../api/aiApi';
 import { Toast } from '../utils/toast';
+import { dispatchHeaderRefresh } from '../utils/headerSync';
+import { warnIfDraftBlank } from '../utils/aiDraft';
+import { AiDraftButton, AiDraftPanel } from '../components/inquiry/AiDraft';
+import InquiryStatusBadge from '../components/inquiry/InquiryStatusBadge';
 import Spinner from '../components/common/Spinner';
 import PersonName from '../components/common/PersonName';
 import { confirmDialog } from '../utils/dialog';
+import AutoGrowTextarea from '../components/common/AutoGrowTextarea';
 
 function parseToken() {
   try {
@@ -20,11 +25,6 @@ function parseToken() {
   } catch { return null; }
 }
 
-function InquiryStatusBadge({ isRead }) {
-  if (isRead) return <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-700">확인 완료</span>;
-  return <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-rose-100 text-rose-600">답변 대기</span>;
-}
-
 export default function InquiryDetailAdmPage() {
   const { inquiryId } = useParams();
   const navigate = useNavigate();
@@ -32,8 +32,6 @@ export default function InquiryDetailAdmPage() {
   const [detail, setDetail] = useState(null);
   const [loading, setLoading] = useState(true);
   
-  const [aiRunning, setAiRunning] = useState(false);
-
   const [commentContent, setCommentContent] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [replyTo, setReplyTo] = useState(null); 
@@ -65,22 +63,10 @@ export default function InquiryDetailAdmPage() {
 
   useEffect(() => { loadDetail(); }, [loadDetail]);
 
-  const handleAiDraft = async () => {
-    setAiRunning(true);
-    try {
-      const data = await triggerAiCsClassificationForOne(inquiryId);
-      Toast.success(data?.message || 'AI 초안 생성이 완료되었습니다.');
-      loadDetail();
-    } catch {
-      /* interceptor handles error toast */
-    } finally {
-      setAiRunning(false);
-    }
-  };
-
   const handleCommentSubmit = async (e) => {
     e.preventDefault();
     if (!commentContent.trim()) return;
+    if (warnIfDraftBlank(commentContent)) return;
     setSubmitting(true);
     try {
       await createComment(inquiryId, { 
@@ -90,7 +76,8 @@ export default function InquiryDetailAdmPage() {
       setCommentContent('');
       setReplyTo(null); 
       Toast.success(replyTo ? '답댓글이 등록되었습니다.' : '답변이 등록되었습니다.');
-      loadDetail(); 
+      loadDetail();
+      dispatchHeaderRefresh({ role: 'ADMIN' });   // 맨 위 '답변 대기 문의' 건수
     } catch {} finally {
       setSubmitting(false);
     }
@@ -124,6 +111,7 @@ export default function InquiryDetailAdmPage() {
       await deleteComment(inquiryId, commentId);
       Toast.success('답변이 삭제되었습니다.');
       loadDetail();
+      dispatchHeaderRefresh({ role: 'ADMIN' });
     } catch {}
   };
 
@@ -144,19 +132,8 @@ export default function InquiryDetailAdmPage() {
           <p className="text-sm text-slate-500 mt-1">가맹점의 문의 내용을 확인하고 답변을 관리합니다.</p>
         </div>
         <div className="flex items-center gap-2">
-          {!detail?.aiDraftAnswer && (
-            <button
-              type="button"
-              onClick={handleAiDraft}
-              disabled={aiRunning}
-              className="flex items-center gap-1.5 px-4 py-2 text-sm font-semibold rounded-xl bg-violet-600 text-white hover:bg-violet-700 disabled:opacity-60 shadow-sm transition-all"
-            >
-              {aiRunning ? (
-                <><Spinner size="sm" className="text-white" /> 초안 생성 중…</>
-              ) : (
-                <>AI 문의 초안 생성</>
-              )}
-            </button>
+          {detail.canAnswer && !detail.aiDraftAnswer && (
+            <AiDraftButton create={() => triggerAiCsClassificationForOne(inquiryId)} onDone={loadDetail} />
           )}
           <button 
             onClick={() => navigate('/admin/inquiries')} 
@@ -171,7 +148,7 @@ export default function InquiryDetailAdmPage() {
         <div className="px-8 py-6 border-b border-slate-100 bg-slate-50/50">
           <div className="flex items-center gap-3 mb-2 flex-wrap">
             <h3 className="text-xl font-bold text-slate-800">{detail.title}</h3>
-            <InquiryStatusBadge isRead={detail.isRead} />
+            <InquiryStatusBadge answered={detail.answered} />
             {detail.aiCategory && (
               <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-violet-100 text-violet-700 border border-violet-200">
                 AI 추천 · {detail.aiCategory}
@@ -223,48 +200,8 @@ export default function InquiryDetailAdmPage() {
           </div>
         )}
 
-        {(detail.aiDraftAnswer || detail.aiCategory) && (
-          <div className="mx-8 mb-6 rounded-2xl border border-violet-200 bg-gradient-to-br from-violet-50 to-white p-5 shadow-sm">
-            <div className="flex items-start justify-between gap-3 flex-wrap mb-3">
-              <div>
-                <h4 className="text-sm font-bold text-violet-800 flex items-center gap-2">
-                  <span className="inline-flex w-6 h-6 items-center justify-center rounded-md bg-violet-600 text-white text-[10px]">AI</span>
-                  AI 답변 초안
-                </h4>
-                <p className="text-xs text-violet-500 mt-1">
-                  자동 생성된 초안입니다. 검토 후 적용하거나 수정해 사용하세요.
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
-                {detail.aiCategory && (
-                  <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-white text-violet-700 border border-violet-200">
-                    카테고리 · {detail.aiCategory}
-                  </span>
-                )}
-                {detail.aiDraftAnswer && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCommentContent(detail.aiDraftAnswer);
-                      setReplyTo(null);
-                      Toast.success('AI 초안을 답변 입력란에 적용했습니다.');
-                    }}
-                    className="px-3 py-1.5 text-xs font-bold rounded-lg bg-violet-600 text-white hover:bg-violet-700"
-                  >
-                    AI 초안 적용
-                  </button>
-                )}
-              </div>
-            </div>
-            {detail.aiDraftAnswer ? (
-              <pre className="whitespace-pre-wrap text-sm text-slate-700 leading-relaxed bg-white/80 border border-violet-100 rounded-xl p-4 font-sans">
-                {detail.aiDraftAnswer}
-              </pre>
-            ) : (
-              <p className="text-sm text-violet-400 py-4 text-center">카테고리만 분류되었습니다. 답변 초안은 아직 없습니다.</p>
-            )}
-          </div>
-        )}
+        <AiDraftPanel draft={detail.aiDraftAnswer} category={detail.aiCategory}
+          onApply={(draft) => { setCommentContent(draft); setReplyTo(null); }} />
 
         <div className="px-8 py-8 bg-slate-50/80 border-t border-slate-100">
           <h4 className="text-sm font-bold text-slate-800 mb-5 flex items-center gap-2">
@@ -312,11 +249,10 @@ export default function InquiryDetailAdmPage() {
 
                       {editingCommentId === comment.id ? (
                         <div className="mt-3">
-                          <textarea
+                          <AutoGrowTextarea minRows={2}
                             value={editContent}
                             onChange={(e) => setEditContent(e.target.value)}
                             className="w-full px-4 py-3 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                            rows="2"
                           />
                           <div className="flex justify-end gap-2 mt-2">
                             <button onClick={handleEditCancel} className="px-3 py-1.5 text-xs font-bold text-slate-500 hover:bg-slate-100 rounded-lg">취소</button>
@@ -359,11 +295,10 @@ export default function InquiryDetailAdmPage() {
                               
                               {editingCommentId === reply.id ? (
                                 <div className="mt-3">
-                                  <textarea
+                                  <AutoGrowTextarea minRows={2}
                                     value={editContent}
                                     onChange={(e) => setEditContent(e.target.value)}
                                     className="w-full px-4 py-3 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                                    rows="2"
                                   />
                                   <div className="flex justify-end gap-2 mt-2">
                                     <button onClick={handleEditCancel} className="px-3 py-1.5 text-xs font-bold text-slate-500 hover:bg-slate-100 rounded-lg">취소</button>
@@ -394,9 +329,8 @@ export default function InquiryDetailAdmPage() {
                 <button onClick={() => setReplyTo(null)} className="text-xs font-bold text-indigo-400 hover:text-indigo-600">✕ 취소</button>
               </div>
             )}
-            <form onSubmit={handleCommentSubmit} className="flex gap-3">
-              <input 
-                type="text" 
+            <form onSubmit={handleCommentSubmit} className="flex items-end gap-3">
+              <AutoGrowTextarea submitOnCtrlEnter
                 value={commentContent} 
                 onChange={(e) => setCommentContent(e.target.value)} 
                 placeholder={replyTo ? "답글 내용을 입력하세요..." : "가맹점에 전달할 답변을 입력하세요..."} 

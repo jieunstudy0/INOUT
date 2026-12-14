@@ -1,5 +1,7 @@
 package com.jstudy.inout.delivery.dto;
 
+import java.time.LocalDate;
+import com.jstudy.inout.common.auth.util.UserDisplayNames;
 import com.jstudy.inout.delivery.entity.Delivery;
 import com.jstudy.inout.delivery.entity.DeliveryStatus;
 import jakarta.validation.constraints.NotBlank;
@@ -68,7 +70,7 @@ public class DeliveryDto {
     }
 
     @Getter
-    @Builder
+    @Builder(toBuilder = true)
     public static class ListItem {
         private Long deliveryId;
         private Long orderId;
@@ -79,6 +81,21 @@ public class DeliveryDto {
         private LocalDateTime createdAt;
         private LocalDateTime shippedAt;
         private LocalDateTime deliveredAt;
+        /** 매장이 적은 배송 요청 기한 (없으면 null) */
+        private LocalDate deliveryDueDate;
+        /** 매장이 수령 확인한 시각 (아직이면 null) */
+        private LocalDateTime receivedAt;
+        /** 지금 매장이 [수령 확인]할 수 있는 배송인지 (직원 배송 조회의 [수령 확인하기] 버튼) */
+        private boolean receiptPending;
+        /** 이 발주에 들어온 배송 이상 신고 수 (본사 목록에서만 채움, 그 밖에는 null) */
+        private Integer issueCount;
+        /** 그중 아직 처리 안 된(접수·처리 중) 신고 수 */
+        private Integer openIssueCount;
+        /** 받는 매장 (본사 목록에서만 채움) */
+        private String toName;
+        /** 보내는 첫 품목과 품목 수 */
+        private String firstItemName;
+        private Integer itemCount;
     }
 
     public static DetailResponse from(Delivery delivery) {
@@ -98,6 +115,12 @@ public class DeliveryDto {
                 .build();
     }
 
+    /** 본사 목록용. 받는 매장을 읽으므로 발주한 사람·매장을 함께 가져온 배송에만 쓴다 (아니면 N+1) */
+    public static ListItem toHqListItem(Delivery delivery) {
+        return toListItem(delivery).toBuilder()
+                .toName(UserDisplayNames.storeName(delivery.getOrderRequest().getRequestUser())).build();
+    }
+
     public static ListItem toListItem(Delivery delivery) {
         return ListItem.builder()
                 .deliveryId(delivery.getId())
@@ -109,6 +132,9 @@ public class DeliveryDto {
                 .createdAt(delivery.getCreatedAt())
                 .shippedAt(delivery.getShippedAt())
                 .deliveredAt(delivery.getDeliveredAt())
+                .deliveryDueDate(delivery.getOrderRequest().getDeliveryDueDate())
+                .receivedAt(delivery.getReceivedAt())
+                .receiptPending(delivery.awaitsStoreReceipt(LocalDateTime.now()))
                 .build();
     }
 }

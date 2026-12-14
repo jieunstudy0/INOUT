@@ -1,5 +1,7 @@
 package com.jstudy.inout.common.auth.dto;
 
+import com.jstudy.inout.common.auth.validation.HireDate;
+import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
@@ -27,5 +29,15 @@ public record SocialOnboardingRequest(
         String phone,
 
         @NotNull(message = "생년월일을 입력해 주세요.")
-        LocalDate birthday
+        LocalDate birthday,
+
+        /** 입사일. 직원으로 신청하면 꼭 적는다 (SignupRequestService) */
+        @HireDate
+        LocalDate hireDate,
+
+        /** 근무할 매장. 아직 정해지지 않았으면 null */
+        Long storeId,
+
+        @AssertTrue(message = "개인정보 수집·이용에 동의해 주세요.")
+        boolean privacyAgreed
 ) {}

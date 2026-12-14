@@ -1,32 +1,16 @@
 package com.jstudy.inout.dashboard.dto;
 
-import lombok.Builder;
-import lombok.Getter;
 import java.util.List;
 
-@Getter
-@Builder
-public class DashboardStatisticsResponse {
-    
-    private List<MonthlyTrend> monthlyTrends;      
-    private List<StoreFrequency> storeFrequencies;  
-    private List<ItemConsumption> topConsumedItems; 
+/** 본사 대시보드 그래프 */
+public record DashboardStatisticsResponse(List<MonthlyTrend> monthlyTrends,
+                                          List<StoreFrequency> storeFrequencies,
+                                          List<ItemConsumption> topConsumedItems) {
 
-    @Getter @Builder
-    public static class MonthlyTrend {
-        private String month;
-        private Long totalAmount;
-    }
+    /** month: 2026-12 */
+    public record MonthlyTrend(String month, long totalAmount) {}
 
-    @Getter @Builder
-    public static class StoreFrequency {
-        private String storeName;
-        private Long orderCount;
-    }
+    public record StoreFrequency(String storeName, long orderCount) {}
 
-    @Getter @Builder
-    public static class ItemConsumption {
-        private String itemName;
-        private Long totalConsumed;
-    }
+    public record ItemConsumption(String itemName, String unit, long totalConsumed) {}
 }

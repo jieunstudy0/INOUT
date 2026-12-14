@@ -38,21 +38,6 @@ public class DepositController {
         return ResponseResult.success("예치금 내역 조회가 완료되었습니다.", response);
     }
 
-    @Operation(summary = "예치금 충전 (관리자 전용·레거시)",
-               description = "즉시 잔액 반영 충전입니다. 가맹 충전은 OWNER 신청 → ADMIN 승인 흐름을 사용하세요. "
-                           + "신규 연동은 POST /api/admin/deposits/charge 를 권장합니다.")
-    @PostMapping("/deposit/charge") 
-    @PreAuthorize("hasRole('ADMIN')") 
-    public ResponseEntity<?> charge(
-            @AuthenticationPrincipal CustomUserDetails userDetails,
-            @Valid @RequestBody DepositDto.ChargeRequest request) {
-
-        Long userId = userDetails.getUser().getId();
-      
-        DepositDto.Response responseData = depositService.chargeDeposit(userId, userId, request);
-        return ResponseResult.successWithData(responseData);
-    }
-
     @Operation(summary = "예치금 환불 (관리자용)")
     @PostMapping("/deposit/refund")
     @PreAuthorize("hasRole('ADMIN')")

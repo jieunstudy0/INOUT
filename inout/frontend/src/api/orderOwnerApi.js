@@ -12,10 +12,12 @@ export function createOwnerOrder(body) {
   return unwrap(client.post('/owner/orders', body));
 }
 
+/** 직원 기안을 결제하고 본사에 승인 요청. body: { items: [{ itemId, quantity }], deliveryDueDate(없으면 null) } */
 export function modifyAndApproveOwnerOrder(orderId, body) {
   return unwrap(client.patch(`/owner/orders/${orderId}/modify-and-approve`, body));
 }
 
-export function rejectOwnerDraft(orderId, body = {}) {
+/** 직원 기안 반려. body: { reason } (필수) */
+export function rejectOwnerDraft(orderId, body) {
   return unwrap(client.patch(`/owner/orders/${orderId}/reject`, body));
 }

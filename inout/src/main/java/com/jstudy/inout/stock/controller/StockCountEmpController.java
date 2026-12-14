@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
@@ -43,10 +44,12 @@ public class StockCountEmpController {
     }
 
     @Operation(summary = "실사표 지금 만들기",
-            description = "소속 매장의 저재고 상품과 최근 24시간 사용 상품으로 실사표를 만듭니다. 매일 9시에는 자동으로 만들어집니다.")
+            description = "소속 매장의 저재고 상품과 최근 24시간 사용 상품으로 실사표를 만듭니다. 매일 9시에는 자동으로 만들어집니다. "
+                    + "full=true면 매장의 모든 상품으로 만듭니다(전체 실사).")
     @PostMapping
-    public ResponseEntity<?> createSheet(@AuthenticationPrincipal CustomUserDetails principal) {
-        Long sheetId = stockCountService.createSheet(principal.getUser().getId());
+    public ResponseEntity<?> createSheet(@RequestParam(name = "full", defaultValue = "false") boolean full,
+                                         @AuthenticationPrincipal CustomUserDetails principal) {
+        Long sheetId = stockCountService.createSheet(principal.getUser().getId(), full);
         return ResponseResult.success("실사표가 생성되었습니다.", sheetId);
     }
 
@@ -67,6 +70,17 @@ public class StockCountEmpController {
                                   @AuthenticationPrincipal CustomUserDetails principal) {
         StockCountSheetResponse sheet = stockCountScanService.scan(principal.getUser().getId(), sheetId, photo);
         return ResponseResult.success("사진 읽기가 완료되었습니다.", sheet);
+    }
+
+    @Operation(summary = "제출 후 영수증 첨부",
+            description = "직접 입력해 제출한 실사표에 손으로 적은 영수증 사진을 붙입니다. AI가 읽은 숫자는 제출한 숫자와 대조용으로만 남고, "
+                    + "실재고와 매장 재고는 바뀌지 않습니다. 제출 이후·사진이 없는 실사표에서만 됩니다.")
+    @PostMapping(value = "/{sheetId}/receipt", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<?> attachReceipt(@PathVariable("sheetId") Long sheetId,
+                                           @RequestPart("photo") MultipartFile photo,
+                                           @AuthenticationPrincipal CustomUserDetails principal) {
+        StockCountSheetResponse sheet = stockCountScanService.attachReceipt(principal.getUser().getId(), sheetId, photo);
+        return ResponseResult.success("영수증 첨부가 완료되었습니다.", sheet);
     }
 
     @Operation(summary = "실재고 제출", description = "확인한 실재고를 제출합니다. 점주가 승인하면 매장 재고에 반영됩니다.")

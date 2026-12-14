@@ -31,6 +31,7 @@ class DepositServiceInsufficientTest {
     @Mock private DepositHistoryRepository historyRepository;
     @Mock private UserRepository userRepository;
     @Mock private StoreRepository storeRepository;
+    @Mock private jakarta.persistence.EntityManager entityManager;
 
     @Test
     @DisplayName("예치금 차감 실패 - 잔액 부족 시 INSUFFICIENT_BALANCE(400)")
@@ -41,7 +42,7 @@ class DepositServiceInsufficientTest {
         DepositAccount account = DepositAccount.builder().store(store).balance(1_000L).build();
 
         given(userRepository.findById(1L)).willReturn(Optional.of(user));
-        given(accountRepository.findByStoreIdForUpdate(10L)).willReturn(Optional.of(account));
+        given(accountRepository.findByStoreId(10L)).willReturn(Optional.of(account));
 
         // when & then
         assertThatThrownBy(() -> depositService.deductDeposit(1L, 99L, 50_000L, "주문 결제", 100L))

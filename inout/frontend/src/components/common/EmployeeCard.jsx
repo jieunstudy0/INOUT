@@ -15,7 +15,7 @@ export default function EmployeeCard({ user, onClick, extra }) {
             {user.isAdmin && <span className="px-1.5 py-0.5 rounded-[10px] text-[11px] bg-indigo-50 text-indigo-600">관리자</span>}
             {user.isLocked && <span className="px-1.5 py-0.5 rounded-[10px] text-[11px] bg-rose-50 text-rose-600">잠김</span>}
           </p>
-          <p className="mt-1 text-sm text-slate-600 truncate">{user.storeName || '본사 (소속 없음)'}</p>
+          <p className="mt-1 text-sm text-slate-600 truncate">{user.storeName || '소속 없음'}</p>
           <p className="text-xs text-slate-500 truncate">{user.email}</p>
           {extra && <p className="mt-1 text-xs text-slate-500">{extra}</p>}
         </div>

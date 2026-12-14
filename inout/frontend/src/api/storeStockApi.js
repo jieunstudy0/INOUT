@@ -18,12 +18,28 @@ export function getPendingReceipts(role) {
   return unwrap(client.get(`${base(role)}/receipts`, { errorContext: '수령 대기 배송을 불러오지 못했습니다.' }));
 }
 
-/** lines: [{ orderDetailId, receivedQty }] */
-export function receiveDelivery(role, orderId, lines) {
-  return unwrap(client.post(`${base(role)}/receipts/${orderId}`, { lines }));
+/** 수령 확인할 배송 한 건과, 수령 확인 전에 먼저 보낸 이상 신고: { receipt, reports } */
+export function getReceipt(role, orderId) {
+  return unwrap(client.get(`${base(role)}/receipts/${orderId}`, { errorContext: '수령할 배송을 불러오지 못했습니다.' }));
+}
+
+/**
+ * 수령 확인과 이상 신고를 한 번에 보낸다. 덜 온 수량은 서버가 보낸 수량에서 뺀다.
+ * request: { lines: [{ orderDetailId, goodQty, damagedQty }], wrongItems: [{ itemId, quantity }], memo }
+ */
+export function receiveDelivery(role, orderId, request, photo) {
+  const formData = new FormData();
+  formData.append('request', new Blob([JSON.stringify(request)], { type: 'application/json' }));
+  if (photo) formData.append('photo', photo);
+  return unwrap(client.post(`${base(role)}/receipts/${orderId}`, formData, { headers: { 'Content-Type': 'multipart/form-data' } }));
 }
 
 // ── 직원 전용 ────────────────────────────────────────────────────────
+/** 직원 상세 화면 — 소속 매장 재고 한 건 */
+export function getEmpStoreStock(storeStockId) {
+  return unwrap(client.get(`/emp/store-stocks/${storeStockId}`, { errorContext: '매장 재고를 불러오지 못했습니다.' }));
+}
+
 export function consumeStoreStock(itemId, quantity, memo) {
   return unwrap(client.post('/emp/store-stocks/use', { itemId, quantity, memo }));
 }

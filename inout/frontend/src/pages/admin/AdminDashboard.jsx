@@ -1,215 +1,170 @@
-import { useState, useEffect, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { getDashboardSummary } from '../../api/dashboardApi';
-import { getListByStatuses } from '../../api/orderAdmApi';
+import { useEffect, useState } from 'react';
+import { getAdminBoard, getAdminStatistics, getDashboardSummary } from '../../api/dashboardApi';
+import { getStoreOrderPage } from '../../api/orderAdmApi';
+import { getDeliveryList } from '../../api/deliveryApi';
+import { getPendingChargeRequests } from '../../api/adminDepositApi';
+import { getPendingSignups } from '../../api/adminUserApi';
+import { getChangeRequestCounts } from '../../api/changeRequestApi';
+import { getLowStockAlerts } from '../../api/stockApi';
 import DashboardShell from '../../components/dashboard/DashboardShell';
-import KpiCard from '../../components/dashboard/KpiCard';
-import QuickTasks from '../../components/dashboard/QuickTasks';
-import DashboardPanel, { ProgressBar } from '../../components/dashboard/DashboardPanel';
-import RecentActivityTable from '../../components/dashboard/RecentActivityTable';
-import StatusBadge from '../../components/dashboard/StatusBadge';
+import DashboardPanel, { Row, RowButton, Tag } from '../../components/dashboard/DashboardPanel';
+import MonthChart from '../../components/dashboard/MonthChart';
+import TaskPanel from '../../components/dashboard/TaskPanel';
+import { task } from '../../utils/dashboardTask';
+import { daysLeft, formatDue } from '../../utils/dueDate';
+import { waitedFor, withUnit } from '../../utils/format';
+import { useParts } from '../../utils/useParts';
 
-function formatCurrency(val) {
-  if (val == null) return '-';
-  return `${Number(val).toLocaleString('ko-KR')}원`;
+const REFRESH_MS = 5 * 60 * 1000;
+
+const LOADERS = {
+  summary: getDashboardSummary,
+  board: getAdminBoard,
+  statistics: getAdminStatistics,
+  orders: () => getStoreOrderPage({ statuses: ['ORDERED'], size: 1 }),
+  ready: () => getDeliveryList({ status: 'READY', size: 1 }),
+  charges: getPendingChargeRequests,
+  signups: getPendingSignups,
+  requests: getChangeRequestCounts,
+  lowItems: getLowStockAlerts,
+};
+
+/** 매장 이름 앞의 '인아웃'은 모두 같으므로 좁은 칸에서는 뗀다 */
+const shortStore = (name) => name.replace(/^인아웃 /, '');
+
+/** 이 종류에서 가장 오래 기다린 건. 아직 못 받았으면 빈칸 */
+const oldest = (w) => (w ? `가장 오래된 건 ${waitedFor(w.since)} · ${shortStore(w.storeName)}` : '');
+
+function chargeSub(rows) {
+  const stores = new Map();
+  rows.forEach((r) => stores.set(r.storeName, (stores.get(r.storeName) ?? 0) + 1));
+  const names = [...stores].slice(0, 3).map(([name, n]) => `${shortStore(name)} ${n}건`);
+  return `${names.join(' · ')}${stores.size > 3 ? ` 외 ${stores.size - 3}곳` : ''}, 합계 ${withUnit(rows.reduce((sum, r) => sum + r.amount, 0), '원')}`;
 }
 
-function formatManwon(val) {
-  if (val == null) return '-';
-  const man = Math.round(Number(val) / 10000);
-  return `${man.toLocaleString('ko-KR')}만원`;
+function buildGroups({ summary, board, orders, ready, charges, signups, requests, lowItems }) {
+  const openOf = (category) => requests.reduce((n, c) => n + (c.category === category ? c.open : 0), 0);
+  return [
+    {
+      title: '발주 · 배송',
+      tasks: [
+        task({ key: 'order', title: '발주 승인 대기', unit: '건', to: '/admin/orders?tab=ORDERED' }, orders,
+          (page) => ({ count: page.totalElements, sub: oldest(board?.oldestOrder) })),
+        task({ key: 'partial', title: '품목이 남은 발주', unit: '건', to: '/admin/orders?tab=PARTIAL' }, summary,
+          (s) => ({ count: s.undecidedOrderCount, sub: '일부 품목만 정한 부분 처리' })),
+        task({ key: 'ready', title: '출고 대기 배송', unit: '건', to: '/admin/delivery?status=READY' }, ready,
+          (page) => ({ count: page.totalElements, sub: oldest(board?.oldestDelivery) })),
+        task({ key: 'low', title: '본사 재고 부족', unit: '품목', to: '/admin/stock' }, lowItems, (items) => {
+          const out = items.filter((i) => !i.currentStock).length;
+          return { count: items.length, sub: `품절 ${out} · 부족 ${items.length - out}` };
+        }),
+        task({ key: 'ai', title: 'AI 입고 초안', unit: '품목', to: '/admin/inbound?kind=ai' }, summary,
+          (s) => ({ count: s.aiSuggestedPendingOrderCount, sub: '보낼지 정하지 않은 제안' })),
+      ],
+    },
+    {
+      title: '매장 지원',
+      tasks: [
+        task({ key: 'issue', title: '배송 이상 신고', unit: '건', to: '/admin/requests?category=DELIVERY_ISSUE' }, requests,
+          () => ({ count: openOf('DELIVERY_ISSUE'), sub: oldest(board?.oldestIssue), urgent: true })),
+        task({ key: 'info', title: '상품 정보 오류', unit: '건', to: '/admin/requests' }, requests,
+          () => ({ count: openOf('ITEM_INFO'), sub: '매장이 알려 온 틀린 정보' })),
+        task({ key: 'inquiry', title: '답변 대기 문의', unit: '건', to: '/admin/inquiries' }, summary,
+          (s) => ({ count: s.waitingInquiryCount, sub: `AI 초안이 있는 문의 ${s.aiDraftInquiryCount}` })),
+      ],
+    },
+    {
+      title: '예치금 · 인사',
+      tasks: [
+        task({ key: 'charge', title: '충전 승인 대기', unit: '건', to: '/admin/deposit/charges' }, charges,
+          (rows) => ({ count: rows.length, sub: rows.length > 0 && chargeSub(rows) })),
+        task({ key: 'signup', title: '가입 승인', unit: '명', to: '/admin/signups' }, signups,
+          (rows) => ({ count: rows.length, sub: '역할·매장을 정해 승인' })),
+      ],
+    },
+  ];
+}
+
+const STAGE = {
+  APPROVAL: { label: '아직 승인 전', to: (id) => `/admin/orders/${id}` },
+  READY: { label: '아직 출고 전', to: (id) => `/admin/delivery/${id}` },
+  SHIPPING: { label: '배송 중', to: (id) => `/admin/delivery/${id}` },
+};
+
+function DueTag({ dueDate }) {
+  const left = daysLeft(dueDate);
+  if (left < 0) return <Tag tone="red">{-left}일 지남</Tag>;
+  return <Tag tone="orange">{['오늘까지', '내일까지'][left] ?? `${left}일 남음`}</Tag>;
+}
+
+function DuePanel({ board }) {
+  const orders = board?.dueOrders ?? [];
+  return (
+    <DashboardPanel title="배송 기한이 가깝거나 지난 발주" part={board} note="매장이 요청한 기한">
+      {orders.length === 0 && <p className="py-5 text-sm text-center text-slate-500">이틀 안에 기한이 오거나 지난 발주가 없습니다.</p>}
+      <ul>
+        {orders.map((o) => (
+          <Row key={o.orderId} to={STAGE[o.stage].to(o.orderId)} tag={<DueTag dueDate={o.dueDate} />}
+            title={`#${o.orderId} ${o.storeName}`} sub={`기한 ${formatDue(o.dueDate)} · ${STAGE[o.stage].label}`} right={<RowButton>보기</RowButton>} />
+        ))}
+      </ul>
+      {board?.dueOrderCount > orders.length && (
+        <p className="pt-3 border-t border-slate-100 text-sm text-slate-500">이 밖에 {board.dueOrderCount - orders.length}건이 더 있습니다. 급한 것부터 처리하면 다음 건이 나옵니다.</p>
+      )}
+    </DashboardPanel>
+  );
+}
+
+/** 이름과 막대. rows: [{ name, value, unit }] 큰 것부터 */
+function RankChart({ rows }) {
+  if (rows.length === 0) return <p className="py-6 text-sm text-center text-slate-500">아직 기록이 없습니다.</p>;
+  return (
+    <ul className="space-y-3 pt-1">
+      {rows.map((r, i) => (
+        <li key={i} className="text-sm">
+          <span className="flex justify-between gap-3">
+            <span className="truncate text-slate-700">{r.name}</span>
+            <span className="shrink-0 tabular-nums text-slate-900">{withUnit(r.value, r.unit)}</span>
+          </span>
+          <span className="block mt-1 h-2 rounded-r bg-indigo-500" style={{ width: `${(r.value / rows[0].value) * 100}%` }} />
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 export default function AdminDashboard() {
-  const navigate = useNavigate();
-  const [data, setData] = useState(null);
-  const [recentOrders, setRecentOrders] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [lastUpdated, setLast] = useState(null);
+  const { parts, reload } = useParts(LOADERS);
+  const { summary, board, statistics } = parts;
+  const [updatedAt, setUpdatedAt] = useState(() => new Date());
 
-  const load = useCallback(() => {
-    setLoading(true);
-    Promise.all([
-      getDashboardSummary(),
-      getListByStatuses(['ORDERED', 'APPROVED', 'PARTIAL', 'REJECTED', 'PAID', 'COMPLETED']).catch(() => []),
-    ])
-      .then(([summary, orders]) => {
-        setData(summary);
-        setRecentOrders((Array.isArray(orders) ? orders : []).slice(0, 8));
-        setLast(new Date());
-      })
-      .catch(() => { /* interceptor */ })
-      .finally(() => setLoading(false));
-  }, []);
+  const refresh = () => reload().then(() => setUpdatedAt(new Date()));
 
   useEffect(() => {
-    load();
-    const timer = setInterval(load, 5 * 60 * 1000);
+    const timer = setInterval(() => reload().then(() => setUpdatedAt(new Date())), REFRESH_MS);
     return () => clearInterval(timer);
-  }, [load]);
+  }, [reload]);
 
-  const lastFmt = lastUpdated
-    ? lastUpdated.toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
-    : '-';
-
-  const totalStock = data?.totalActiveStockCount ?? 0;
-  const normal = data?.normalStockCount ?? 0;
-  const out = data?.outOfStockCount ?? 0;
-  const low = data ? Math.max((data.lowStockCount || 0) - out, 0) : 0;
-
-  const orderTotal = data?.totalOrderCount ?? 0;
-  const completed = data?.completedOrderCount ?? 0;
-  const rejected = data?.rejectedOrderCount ?? 0;
-  const pending = data?.pendingOrderCount ?? 0;
-  const inProgress = Math.max(orderTotal - completed - rejected - pending, 0);
-
-  const deliveryReady = data?.pendingDeliveryCount ?? 0;
-  const deliveryShipping = data?.shippingDeliveryCount ?? 0;
-  const deliveryDone = data?.completedDeliveryCount ?? 0;
-  const deliveryTotal = deliveryReady + deliveryShipping + deliveryDone;
+  const today = summary ? `오늘 들어온 발주 ${withUnit(summary.todayNewOrderCount, '건')}, ${withUnit(summary.todayOrderAmount, '원')} · ` : '';
 
   return (
-    <DashboardShell
-      title="본사 운영 대시보드"
-      subtitle={data ? (
-        <>안녕하세요, <span className="font-semibold text-slate-700">{data.userName}</span>님 · 전사 현황</>
-      ) : '전사 발주 · 배송 · 재고 현황'}
-      actions={(
-        <>
-          {lastUpdated && <span className="text-xs text-slate-400 hidden sm:block">갱신 {lastFmt}</span>}
-          <button
-            onClick={load}
-            className="flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-xl bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 shadow-sm"
-          >
-            새로고침
-          </button>
-        </>
-      )}
-      quickSlot={<QuickTasks role="admin" />}
-      kpiSlot={(
-        <>
-          <KpiCard
-            title="금일 신규 발주"
-            value={`${data?.todayNewOrderCount ?? 0}건`}
-            sub="오늘 접수된 발주"
-            href="/admin/orders"
-            accent="indigo"
-            loading={loading}
-            icon={<span className="text-lg">📦</span>}
-          />
-          <KpiCard
-            title="금일 주문액"
-            value={data ? formatManwon(data.todayOrderAmount) : '-'}
-            sub={data ? formatCurrency(data.todayOrderAmount) : '결제·승인 합산'}
-            accent="emerald"
-            loading={loading}
-            icon={<span className="text-lg">💰</span>}
-          />
-          <KpiCard
-            title="AI 발주 대기"
-            value={`${data?.aiSuggestedPendingOrderCount ?? 0}건`}
-            sub="제안 품목 승인 대기"
-            href="/admin/orders"
-            accent="teal"
-            loading={loading}
-            icon={<span className="text-lg">✨</span>}
-          />
-          <KpiCard
-            title="AI CS 초안"
-            value={`${data?.aiDraftCompletedCount ?? 0}건`}
-            sub={`답변대기 ${data?.waitingCsInquiryCount ?? 0} · 미읽음 ${data?.unreadInquiryCount ?? 0}`}
-            href="/admin/inquiries"
-            accent="violet"
-            loading={loading}
-            icon={<span className="text-lg">🤖</span>}
-          />
-        </>
-      )}
-      mainSlot={(
-        <>
-          <DashboardPanel
-            title="오늘 발주/배송 · 재고"
-            subtitle={`입고 ${data?.todayInCount ?? 0} · 출고 ${data?.todayOutCount ?? 0}`}
-            className="lg:col-span-3"
-          >
-            <div className="space-y-5">
-              <div>
-                <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-2">발주</p>
-                <div className="space-y-3">
-                  <ProgressBar label="승인 완료" value={completed} total={orderTotal} colorClass="bg-indigo-500" textClass="text-indigo-600" />
-                  <ProgressBar label="처리 중" value={inProgress} total={orderTotal} colorClass="bg-sky-400" textClass="text-sky-600" />
-                  <ProgressBar label="반려" value={rejected} total={orderTotal} colorClass="bg-rose-400" textClass="text-rose-600" />
-                </div>
-              </div>
-              <div className="border-t border-slate-100 pt-4">
-                <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-2">배송</p>
-                <div className="grid grid-cols-3 gap-2">
-                  {[
-                    { label: '준비', v: deliveryReady, cls: 'bg-slate-50 text-slate-700' },
-                    { label: '배송중', v: deliveryShipping, cls: 'bg-sky-50 text-sky-700' },
-                    { label: '완료', v: deliveryDone, cls: 'bg-emerald-50 text-emerald-700' },
-                  ].map((x) => (
-                    <div key={x.label} className={`rounded-xl px-2 py-2.5 text-center ${x.cls}`}>
-                      <p className="text-lg font-bold tabular-nums">{x.v}</p>
-                      <p className="text-[10px] font-semibold opacity-70">{x.label}</p>
-                    </div>
-                  ))}
-                </div>
-                <p className="text-[11px] text-slate-400 mt-2 text-right">
-                  완료율 {deliveryTotal > 0 ? Math.round((deliveryDone / deliveryTotal) * 100) : 0}%
-                </p>
-              </div>
-              <div className="border-t border-slate-100 pt-4">
-                <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-2">재고</p>
-                <div className="space-y-3">
-                  <ProgressBar label="정상" value={normal} total={totalStock} colorClass="bg-emerald-400" textClass="text-emerald-700" />
-                  <ProgressBar label="저재고" value={low} total={totalStock} colorClass="bg-amber-400" textClass="text-amber-700" />
-                  <ProgressBar label="품절" value={out} total={totalStock} colorClass="bg-rose-400" textClass="text-rose-700" />
-                </div>
-              </div>
-            </div>
-          </DashboardPanel>
-        </>
-      )}
-      activitySlot={(
-        <RecentActivityTable
-          title="최근 발주 현황"
-          subtitle="승인대기 · 부분 · 완료 · 반려"
-          loading={loading}
-          emptyMessage="최근 발주 데이터가 없습니다."
-          action={(
-            <button onClick={() => navigate('/admin/orders')} className="text-xs font-semibold text-indigo-600 hover:underline">
-              전체 보기
-            </button>
-          )}
-          onRowClick={(row) => navigate('/admin/orders')}
-          columns={[
-            {
-              key: 'order',
-              label: '주문',
-              render: (o) => (
-                <div>
-                  <p className="font-semibold text-slate-800">#{o.orderRequestId}</p>
-                  <p className="text-xs text-slate-400 truncate max-w-[180px]">{o.representativeItemName || o.storeName}</p>
-                </div>
-              ),
-            },
-            { key: 'storeName', label: '매장', render: (o) => <span className="text-slate-600">{o.storeName}</span> },
-            { key: 'status', label: '상태', render: (o) => <StatusBadge status={o.status} /> },
-            {
-              key: 'totalPrice',
-              label: '금액',
-              align: 'right',
-              render: (o) => (
-                <span className="font-bold text-slate-800 tabular-nums">
-                  {Number(o.totalPrice || 0).toLocaleString('ko-KR')}원
-                </span>
-              ),
-            },
-          ]}
-          rows={recentOrders}
-        />
-      )}
-    />
+    <DashboardShell title="본사 업무" onRefresh={refresh}
+      subtitle={`${today}${updatedAt.toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' })} 기준 (5분마다 새로 불러옵니다)`}>
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
+        {buildGroups(parts).map((g) => <TaskPanel key={g.title} {...g} />)}
+      </div>
+      <DuePanel board={board} />
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
+        <DashboardPanel title="월별 발주 금액" note="만원" part={statistics}>
+          {statistics && <MonthChart months={statistics.monthlyTrends} />}
+        </DashboardPanel>
+        <DashboardPanel title="발주가 많은 매장" note="최근 한 달" part={statistics}>
+          {statistics && <RankChart rows={statistics.storeFrequencies.map((s) => ({ name: s.storeName, value: s.orderCount, unit: '건' }))} />}
+        </DashboardPanel>
+        <DashboardPanel title="많이 나간 상품" note="최근 한 달" part={statistics}>
+          {statistics && <RankChart rows={statistics.topConsumedItems.map((i) => ({ name: i.itemName, value: i.totalConsumed, unit: i.unit || '개' }))} />}
+        </DashboardPanel>
+      </div>
+    </DashboardShell>
   );
 }

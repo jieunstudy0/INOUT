@@ -1,27 +1,31 @@
-import { useState, useEffect, useCallback } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
-import { getListByStatuses, bulkApprove, approveOrder, rejectOrder } from '../api/orderAdmApi';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { getStoreOrderPage, bulkApprove } from '../api/orderAdmApi';
 import { getDashboardSummary } from '../api/dashboardApi';
-import { triggerAiAutoOrderAnalysis } from '../api/aiApi';
 import { Toast } from '../utils/toast';
 import { isStaleDataError } from '../utils/resultCodes';
 import Spinner from '../components/common/Spinner';
 import EmptyState from '../components/common/EmptyState';
+import ListSearch from '../components/common/ListSearch';
+import Pagination from '../components/common/Pagination';
 import PersonName from '../components/common/PersonName';
+import DueDateText from '../components/order/DueDateText';
 import client from '../api/apiClient';
+import { isOrderOpen } from '../utils/orderStatus';
 import { confirmDialog } from '../utils/dialog';
 
+/** [발주·배송 › 발주 관리] — 매장이 점주 결제로 올린 발주의 최종 승인·반려. 본사가 공장·협력사에 낸 입고 요청은 [상품·재고 › 입고]에서 따로 본다 */
 const TABS = [
-  { key: 'ALL',          label: '전체',        statuses: [],                        accent: 'slate'  },
-  { key: 'AI_PROPOSED',  label: 'AI 발주 제안', statuses: ['REQUESTED'],             accent: 'teal'   },
-  { key: 'ORDERED',      label: '본사 승인 대기', statuses: ['ORDERED'],             accent: 'blue'   },
-  { key: 'APPROVED',     label: '최종 승인',   statuses: ['APPROVED'],              accent: 'emerald'},
-  { key: 'PARTIAL',      label: '부분 처리',   statuses: ['PARTIAL'],               accent: 'amber'  },
-  { key: 'CLOSED',       label: '취소/반려',   statuses: ['REJECTED', 'CANCELLED'], accent: 'rose'   },
+  { key: 'ALL',      label: '전체',          statuses: [] },
+  { key: 'ORDERED',  label: '본사 승인 대기', statuses: ['ORDERED'] },
+  { key: 'APPROVED', label: '최종 승인',     statuses: ['APPROVED'] },
+  { key: 'PARTIAL',  label: '부분 처리',     statuses: ['PARTIAL'] },
+  { key: 'CLOSED',   label: '취소/반려',     statuses: ['REJECTED', 'CANCELLED'] },
 ];
 
+const PAGE_SIZE = 10;
+
 const ORDER_STATUS_MAP = {
-  REQUESTED: { label: 'AI 발주 제안', cls: 'bg-teal-100 text-teal-700'        },
   ORDERED:   { label: '본사 승인 대기', cls: 'bg-blue-100 text-blue-700'      },
   APPROVED:  { label: '최종 승인',   cls: 'bg-emerald-100 text-emerald-700'   },
   PAID:      { label: '본사 승인 대기', cls: 'bg-blue-100 text-blue-700'      },
@@ -99,8 +103,8 @@ function BulkResultPanel({ result, onClose }) {
               <div className="bg-rose-50 px-4 py-2 text-xs font-semibold text-rose-700">처리 실패 내역</div>
               <ul className="divide-y divide-rose-50">
                 {failures.map((f) => (
-                  <li key={f.orderId} className="px-4 py-2.5 flex items-center justify-between">
-                    <span className="text-xs font-medium text-slate-700">주문 #{f.orderId}</span>
+                  <li key={f.orderId} className="px-4 py-2.5 flex items-start gap-3">
+                    <span className="shrink-0 text-xs font-medium text-slate-700">주문 #{f.orderId}</span>
                     <span className="text-xs text-rose-600">{f.reason}</span>
                   </li>
                 ))}
@@ -117,15 +121,8 @@ function BulkResultPanel({ result, onClose }) {
   );
 }
 
-function AiBadge() {
-  return (
-    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-100 text-teal-700 border border-teal-200">
-      ✦ AI 제안
-    </span>
-  );
-}
-
-function OrderTable({ orders, checkedIds, onCheckAll, onCheck, onApprove, onReject, actionBusyId }) {
+/** 목록에서는 승인·반려하지 않는다. 행 어디를 눌러도 상세로 가고, 승인·반려는 상세에서 최종 확인 뒤에 한다 (돈이 걸린 처리) */
+function OrderTable({ orders, checkedIds, onCheckAll, onCheck }) {
   const navigate = useNavigate();
   const allChecked  = orders.length > 0 && checkedIds.size === orders.length;
   const someChecked = checkedIds.size > 0 && !allChecked;
@@ -138,7 +135,7 @@ function OrderTable({ orders, checkedIds, onCheckAll, onCheck, onApprove, onReje
   const formatCurrency = (val) =>
     val != null ? `${Number(val).toLocaleString('ko-KR')}원` : '-';
 
-  const isAwaitingHq = (status) => status === 'ORDERED' || status === 'PAID';
+  const openDetail = (id) => navigate(`/admin/orders/${id}`);
 
   return (
     <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
@@ -152,20 +149,23 @@ function OrderTable({ orders, checkedIds, onCheckAll, onCheck, onApprove, onReje
                   onChange={(e) => onCheckAll(e.target.checked)}
                   className="w-4 h-4 rounded text-indigo-600 border-slate-300 focus:ring-indigo-500 cursor-pointer" />
               </th>
-              {['주문번호', '요청자', '대표 품목', '총 금액', '주문일시', '상태', '처리'].map((h) => (
+              {['주문번호', '요청자', '대표 품목', '총 금액', '주문일시', '상태'].map((h) => (
                 <th key={h} className="px-4 py-3 text-left text-[11px] font-semibold text-slate-500 uppercase tracking-wider whitespace-nowrap">{h}</th>
               ))}
-              <th className="px-4 py-3 w-20" />
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 bg-white">
             {orders.map((order) => {
               const checked = checkedIds.has(order.orderRequestId);
-              const busy = actionBusyId === order.orderRequestId;
               return (
                 <tr key={order.orderRequestId}
-                  className={`hover:bg-slate-50 transition-colors ${checked ? 'bg-indigo-50/30' : ''}`}>
-                  <td className="px-5 py-3.5">
+                  tabIndex={0}
+                  aria-label={`발주 #${order.orderRequestId} 상세 보기`}
+                  onClick={() => openDetail(order.orderRequestId)}
+                  onKeyDown={(e) => { if (e.key === 'Enter') openDetail(order.orderRequestId); }}
+                  className={`cursor-pointer hover:bg-indigo-50/40 focus:outline-none focus-visible:bg-indigo-50/60 transition-colors ${checked ? 'bg-indigo-50/30' : ''}`}>
+                  {/* 체크 칸을 눌러도 상세로 넘어가지 않게 막는다 */}
+                  <td className="px-5 py-3.5" onClick={(e) => e.stopPropagation()}>
                     <input type="checkbox" checked={checked}
                       onChange={(e) => onCheck(order.orderRequestId, e.target.checked)}
                       className="w-4 h-4 rounded text-indigo-600 border-slate-300 focus:ring-indigo-500 cursor-pointer" />
@@ -173,7 +173,7 @@ function OrderTable({ orders, checkedIds, onCheckAll, onCheck, onApprove, onReje
                   <td className="px-4 py-3.5 text-sm font-semibold text-slate-700">#{order.orderRequestId}</td>
                   <td className="px-4 py-3.5">
                     <p className="text-sm font-medium text-slate-800"><PersonName name={order.employeeName || '-'} /></p>
-                    <p className="text-xs text-slate-400 mt-0.5">{order.storeName || '본점 (소속 없음)'}</p>
+                    <p className="text-xs text-slate-400 mt-0.5 whitespace-nowrap">{order.storeName || '소속 없음'}</p>
                   </td>
                   <td className="px-4 py-3.5">
                     <p className="text-sm text-slate-700">{order.representativeItemName || '-'}</p>
@@ -185,36 +185,8 @@ function OrderTable({ orders, checkedIds, onCheckAll, onCheck, onApprove, onReje
                     {formatCurrency(order.totalPrice)}
                   </td>
                   <td className="px-4 py-3.5 text-xs text-slate-500 whitespace-nowrap">{formatDate(order.requestDate)}</td>
-                  <td className="px-4 py-3.5"><OrderStatusBadge status={order.status} /></td>
-                  <td className="px-4 py-3.5">{order.aiSuggested && <AiBadge />}</td>
-                  <td className="px-4 py-3.5">
-                    <div className="flex items-center gap-1.5 flex-wrap justify-end">
-                      {isAwaitingHq(order.status) && (
-                        <>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => onApprove(order.orderRequestId)}
-                            className="px-2.5 py-1.5 text-[11px] font-semibold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-60"
-                          >
-                            최종 승인
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => onReject(order.orderRequestId)}
-                            className="px-2.5 py-1.5 text-[11px] font-semibold rounded-lg bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 disabled:opacity-60"
-                          >
-                            발주 반려
-                          </button>
-                        </>
-                      )}
-                      <button
-                        onClick={() => navigate(`/admin/orders/${order.orderRequestId}`)}
-                        className="flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded-lg bg-slate-50 border border-slate-200 text-slate-600 hover:bg-indigo-50 hover:text-indigo-700 hover:border-indigo-200 transition-all whitespace-nowrap">
-                        상세보기
-                      </button>
-                    </div>
+                  <td className="px-4 py-3.5"><OrderStatusBadge status={order.status} />
+                    <DueDateText date={order.deliveryDueDate} open={isOrderOpen(order.status)} inList />
                   </td>
                 </tr>
               );
@@ -227,29 +199,42 @@ function OrderTable({ orders, checkedIds, onCheckAll, onCheck, onApprove, onReje
 }
 
 export default function OrderAdmPage() {
-  const location = useLocation();
-
   const [orders, setOrders]           = useState([]);
   const [loading, setLoading]         = useState(true);
-  // 재고 관리 페이지에서 'AI 발주 제안' 탭 바로 열기 지원 (navigate state)
-  const [activeTab, setActiveTab]     = useState(location.state?.activeTab || 'ALL');
+  const [totalPages, setTotalPages]   = useState(0);
+  const [totalElements, setTotalElements] = useState(0);
+  // 탭·검색어·쪽은 주소에 둔다: 상세를 보고 뒤로 와도 보던 쪽 그대로다
+  const [params, setParams] = useSearchParams();
+  const activeTab = TABS.some((t) => t.key === params.get('tab')) ? params.get('tab') : 'ALL';
+  const keyword = params.get('q') || '';
+  const page = Math.max(0, Math.floor(Number(params.get('page'))) || 0);
+  const latest = useRef(0);   // 쪽을 빠르게 넘길 때 늦게 온 앞 쪽의 응답이 덮지 않게 한다
   const [checkedIds, setCheckedIds]   = useState(new Set());
   const [bulkProcessing, setBulkProc] = useState(false);
   const [bulkResult, setBulkResult]   = useState(null);
   const [summaryData, setSummaryData] = useState(null);
   const [isDownloading, setIsDownloading] = useState(false);
-  const [aiOrderRunning, setAiOrderRunning] = useState(false);
-  const [actionBusyId, setActionBusyId] = useState(null);
 
-  const loadOrders = useCallback((tab) => {
-    const tabCfg = TABS.find((t) => t.key === tab) || TABS[0];
+  const go = useCallback((tab, q, pg, options) => {
+    setParams({ ...(tab !== 'ALL' && { tab }), ...(q && { q }), ...(pg > 0 && { page: String(pg) }) }, options);
+  }, [setParams]);
+
+  const loadOrders = useCallback((tab, q, pg) => {
+    const seq = ++latest.current;
     setLoading(true);
-    setCheckedIds(new Set());
-    getListByStatuses(tabCfg.statuses)
-      .then((data) => setOrders(Array.isArray(data) ? data : []))
-      .catch(() => setOrders([]))
-      .finally(() => setLoading(false));
-  }, []);
+    setCheckedIds(new Set());   // 보이지 않는 쪽의 발주가 함께 승인되지 않게 선택은 쪽마다 새로 한다
+    getStoreOrderPage({ statuses: TABS.find((t) => t.key === tab).statuses, keyword: q, page: pg, size: PAGE_SIZE })
+      .then((data) => {
+        if (seq !== latest.current) return;
+        // 승인으로 목록이 줄어 이 쪽이 없어졌으면 마지막 쪽으로 간다
+        if (pg > 0 && pg >= data.totalPages) { go(tab, q, Math.max(0, data.totalPages - 1), { replace: true }); return; }
+        setOrders(data.content || []);
+        setTotalPages(data.totalPages || 0);
+        setTotalElements(data.totalElements || 0);
+      })
+      .catch(() => { if (seq === latest.current) { setOrders([]); setTotalPages(0); setTotalElements(0); } })
+      .finally(() => { if (seq === latest.current) setLoading(false); });
+  }, [go]);
 
   const loadSummary = useCallback(() => {
     getDashboardSummary()
@@ -257,10 +242,11 @@ export default function OrderAdmPage() {
       .catch(() => {});
   }, []);
 
-  useEffect(() => { loadOrders(activeTab); }, [activeTab, loadOrders]);
+  useEffect(() => { loadOrders(activeTab, keyword, page); }, [activeTab, keyword, page, loadOrders]);
   useEffect(() => { loadSummary(); }, [loadSummary]);
 
-  const handleTabChange = (tab) => { setActiveTab(tab); setCheckedIds(new Set()); };
+  const handleTabChange = (tab) => go(tab, keyword, 0);
+  const handlePageChange = (pg) => { go(activeTab, keyword, pg); window.scrollTo({ top: 0, behavior: 'smooth' }); };
   const handleCheckAll  = (checked) => setCheckedIds(checked ? new Set(orders.map((o) => o.orderRequestId)) : new Set());
   const handleCheck = (id, checked) => setCheckedIds((prev) => {
     const next = new Set(prev);
@@ -276,71 +262,33 @@ export default function OrderAdmPage() {
       return;
     }
     const nonPaid = checkedIds.size - paidOrders.length;
-    if (nonPaid > 0) Toast.info(`${nonPaid}건의 비적격 상태 발주는 제외하고 ${paidOrders.length}건만 처리합니다.`);
+    const total = paidOrders.reduce((sum, o) => sum + (Number(o.totalPrice) || 0), 0);
+    // 돈이 걸린 처리라 한 번 더 묻는다 — 몇 건·얼마인지, 재고가 모자라면 그 발주는 자동 반려·환불된다는 것까지
+    const ok = await confirmDialog(
+      `본사 승인 대기 발주 ${paidOrders.length}건(합계 ${total.toLocaleString('ko-KR')}원)을 한꺼번에 최종 승인할까요?
+`
+        + (nonPaid > 0 ? `승인할 수 없는 상태의 ${nonPaid}건은 빼고 처리합니다.
+` : '')
+        + '본사 재고가 모자란 발주는 자동으로 반려되고 예치금이 환불됩니다.',
+      { title: '일괄 최종 승인', confirmLabel: `${paidOrders.length}건 최종 승인`, danger: false },
+    );
+    if (!ok) return;
     setBulkProc(true);
     try {
-      const result = await bulkApprove(paidOrders.map((o) => o.orderRequestId));
+      const result = await bulkApprove(paidOrders.map((o) => ({ orderId: o.orderRequestId, quantityKey: o.quantityKey })));
       setBulkResult(result);
-      loadOrders(activeTab);
+      loadOrders(activeTab, keyword, page);
       loadSummary();
     } catch (err) {
-      if (isStaleDataError(err)) { loadOrders(activeTab); loadSummary(); }
+      if (isStaleDataError(err)) { loadOrders(activeTab, keyword, page); loadSummary(); }
     }
     finally { setBulkProc(false); }
   };
 
-  const handleApproveOne = async (orderId) => {
-    setActionBusyId(orderId);
-    try {
-      await approveOrder(orderId);
-      Toast.success(`발주 #${orderId} 최종 승인 완료`);
-      loadOrders(activeTab);
-      loadSummary();
-    } catch (err) {
-      // 재고 부족으로 자동 반려·환불됐거나 다른 관리자가 먼저 처리한 발주면 목록을 다시 불러온다
-      if (isStaleDataError(err)) { loadOrders(activeTab); loadSummary(); }
-    }
-    finally { setActionBusyId(null); }
-  };
-
-  const handleRejectOne = async (orderId) => {
-    if (!await confirmDialog(`발주 #${orderId}을(를) 반려하고 예치금을 환불할까요?`)) return;
-    setActionBusyId(orderId);
-    try {
-      await rejectOrder(orderId, { reason: '본사 발주 반려' });
-      Toast.success(`발주 #${orderId} 반려 및 예치금 환불 완료`);
-      loadOrders(activeTab);
-      loadSummary();
-    } catch (err) {
-      // 재고 부족으로 자동 반려·환불됐거나 다른 관리자가 먼저 처리한 발주면 목록을 다시 불러온다
-      if (isStaleDataError(err)) { loadOrders(activeTab); loadSummary(); }
-    }
-    finally { setActionBusyId(null); }
-  };
-
   const handleRefresh = () => {
-    loadOrders(activeTab);
+    loadOrders(activeTab, keyword, page);
     loadSummary();
     Toast.info('발주 현황을 새로고침했습니다.');
-  };
-
-  const handleAiAutoOrderDraft = async () => {
-    setAiOrderRunning(true);
-    try {
-      const data = await triggerAiAutoOrderAnalysis();
-      Toast.success(data?.message || 'AI 발주 초안 생성이 완료되었습니다.');
-      if ((data?.savedCount ?? 0) > 0) {
-        // 초안이 생성되면 'AI 발주 제안' 탭으로 자동 이동하여 결과를 바로 확인
-        setActiveTab('AI_PROPOSED');
-      } else {
-        loadOrders(activeTab);
-      }
-      loadSummary();
-    } catch {
-      /* interceptor */
-    } finally {
-      setAiOrderRunning(false);
-    }
   };
 
   const handleExcelDownload = async () => {
@@ -388,25 +336,11 @@ export default function OrderAdmPage() {
       <div className="flex items-start justify-between flex-wrap gap-3">
         <div>
           <h2 className="text-xl font-bold text-slate-800">발주 관리</h2>
-          <p className="text-sm text-slate-500 mt-0.5">
-            점주 결제(ORDERED) 발주 최종 승인·반려
-          </p>
+          <p className="text-sm text-slate-500 mt-0.5">매장 발주(점주 결제 완료) 최종 승인·반려 — 행을 눌러 상세에서 처리합니다</p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
           <button
-            type="button"
-            onClick={handleAiAutoOrderDraft}
-            disabled={aiOrderRunning}
-            className="flex items-center gap-1.5 px-4 py-2 text-sm font-semibold rounded-xl bg-teal-600 text-white hover:bg-teal-700 disabled:opacity-60 shadow-sm transition-all"
-          >
-            {aiOrderRunning ? (
-              <><Spinner size="sm" className="text-white" /> 초안 생성 중…</>
-            ) : (
-              <>AI 발주 초안 생성</>
-            )}
-          </button>
-          <button 
-            onClick={handleExcelDownload} 
+            onClick={handleExcelDownload}
             disabled={isDownloading}
             className="flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-xl bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 transition-all shadow-sm disabled:opacity-60 disabled:cursor-not-allowed">
             {isDownloading ? (
@@ -428,7 +362,7 @@ export default function OrderAdmPage() {
         </div>
       </div>
 
-      {/* ── 상단 발주 요약 패널 ── */}
+      {/* ── 상단 발주 요약 패널 (매장 발주만 센 숫자) ── */}
       {summaryData && (
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-center">
@@ -485,39 +419,42 @@ export default function OrderAdmPage() {
         </div>
       )}
 
-      {/* 탭 필터 */}
-      <div className="flex flex-wrap gap-1.5 bg-white border border-slate-200 rounded-2xl p-1.5 shadow-sm w-fit">
-        {TABS.map((tab) => (
-          <button key={tab.key} onClick={() => handleTabChange(tab.key)}
-            className={`px-4 py-2 rounded-xl text-sm font-medium transition-all ${
-              tab.key === activeTab
-                ? tab.key === 'AI_PROPOSED'
-                  ? 'bg-teal-600 text-white shadow-sm'
-                  : 'bg-slate-800 text-white shadow-sm'
-                : tab.key === 'AI_PROPOSED'
-                  ? 'text-teal-600 hover:bg-teal-50 hover:text-teal-700'
-                  : 'text-slate-500 hover:bg-slate-100 hover:text-slate-700'
-            }`}>
-            {tab.key === 'AI_PROPOSED' ? '✦ ' : ''}{tab.label}
-          </button>
-        ))}
+      {/* 탭 필터 — [매장 수정 요청]·[배송 관리]와 같은 모양 (글자 + 아래 남색 줄) */}
+      <div role="tablist" aria-label="발주 상태" className="flex flex-wrap border-b border-slate-200">
+        {TABS.map((tab) => {
+          const isActive = tab.key === activeTab;
+          const textCls = isActive ? 'text-slate-900 font-semibold' : 'text-slate-600 hover:text-slate-900';
+          return (
+            <button key={tab.key} type="button" role="tab" aria-selected={isActive}
+              onClick={() => handleTabChange(tab.key)}
+              className={`relative px-4 py-3 text-[15px] transition-colors ${textCls}`}>
+              {tab.label}
+              <span className={`absolute left-4 right-4 -bottom-px h-[3px] bg-indigo-600 transition-opacity ${isActive ? 'opacity-100' : 'opacity-0'}`} />
+            </button>
+          );
+        })}
       </div>
 
-      {loading && (
+      <ListSearch value={{ q: keyword }} onChange={({ q }) => go(activeTab, q, 0)} placeholder="주문번호, 요청자, 매장, 품목"
+        total={loading && orders.length === 0 ? null : totalElements} note={totalPages > 1 && ` · ${page + 1} / ${totalPages}쪽`} />
+
+      {loading && orders.length === 0 && (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm flex items-center justify-center py-20 gap-3 text-slate-400">
           <Spinner size="lg" /><span className="text-sm">발주 목록을 불러오는 중...</span>
         </div>
       )}
       {!loading && orders.length === 0 && (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm">
-          <EmptyState message="해당 조건의 발주 내역이 없습니다." />
+          <EmptyState message={keyword ? `'${keyword}'(으)로 찾은 발주가 없습니다.` : '해당 조건의 발주 내역이 없습니다.'} />
         </div>
       )}
-      {!loading && orders.length > 0 && (
-        <OrderTable orders={orders} checkedIds={checkedIds}
-          onCheckAll={handleCheckAll} onCheck={handleCheck}
-          onApprove={handleApproveOne} onReject={handleRejectOne}
-          actionBusyId={actionBusyId} />
+      {/* 쪽을 넘기는 동안에는 보던 목록을 흐리게 두어 화면이 출렁이지 않게 한다 */}
+      {orders.length > 0 && (
+        <div aria-busy={loading} className={`space-y-4 transition-opacity ${loading ? 'opacity-50 pointer-events-none' : ''}`}>
+          <OrderTable orders={orders} checkedIds={checkedIds}
+            onCheckAll={handleCheckAll} onCheck={handleCheck} />
+          <Pagination page={page} totalPages={totalPages} onPageChange={handlePageChange} />
+        </div>
       )}
 
       {bulkResult && (

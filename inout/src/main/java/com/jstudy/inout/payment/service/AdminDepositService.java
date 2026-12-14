@@ -36,10 +36,11 @@ public class AdminDepositService {
                 .findAdminHistoriesByFilters(storeId, type, keyword, pageable)
                 .map(history -> AdminDepositDto.HistoryItem.builder()
                         .id(history.getId())                       
-                        .storeName(history.getDepositAccount().getUser().getName())                         
+                        .storeName(storeNameOf(history.getDepositAccount()))                         
                         .type(history.getType().name()) 
                         .amount(history.getAmount())
-                        .balanceAfter(history.getDepositAccount().getBalance())                        
+                        .balanceAfter(history.getBalanceAfter() != null
+                                ? history.getBalanceAfter() : history.getDepositAccount().getBalance())                        
                         .description(history.getDescription()) 
                         .createdAt(history.getCreatedAt())
                         .build());
@@ -70,4 +71,10 @@ public class AdminDepositService {
                 .collect(Collectors.toList());
     }
     
+    /** 거래 이력에 보일 가맹점 이름: 매장명 → 점주 이름 순으로 */
+    private static String storeNameOf(com.jstudy.inout.payment.entity.DepositAccount account) {
+        if (account.getStore() != null) return account.getStore().getName();
+        if (account.getUser() != null) return account.getUser().getName();
+        return "-";
+    }
 }

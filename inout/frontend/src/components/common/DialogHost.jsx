@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { subscribeDialog } from '../../utils/dialog';
+import ModalFrame, { ModalSummary, ModalNotes, ModalButtons } from './ModalFrame';
 
 /**
  * utils/dialog의 confirmDialog·promptDialog·alertDialog 창을 그린다. App에 한 번만 둔다.
@@ -37,43 +38,27 @@ function DialogBox({ item, onClose }) {
 
   useEffect(() => {
     (isPrompt ? inputRef.current : okRef.current)?.focus();
-    const onKey = (e) => { if (e.key === 'Escape') cancel(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [isPrompt]);
 
-  const okCls = item.danger
-    ? 'bg-rose-600 hover:bg-rose-700 text-white'
-    : 'bg-indigo-600 hover:bg-indigo-700 text-white';
+  // 제목을 따로 주지 않으면 종류에 맞는 기본 제목을 쓴다 (참고 창처럼 큰 제목이 늘 있다)
+  const title = item.title || (isAlert ? '안내' : isPrompt ? '입력' : '확인');
 
   return (
-    <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-slate-900/40" onMouseDown={cancel}>
-      <div role="dialog" aria-modal="true" aria-label={item.title || '확인'}
-        className="w-full max-w-sm bg-white rounded-2xl shadow-xl p-6" onMouseDown={(e) => e.stopPropagation()}>
-        {item.title && <p className="text-lg text-slate-900 mb-2">{item.title}</p>}
-        <p className="text-[15px] text-slate-700 whitespace-pre-line break-keep leading-relaxed">{item.message}</p>
-
-        {isPrompt && (
-          <input ref={inputRef} value={value} placeholder={item.placeholder}
-            onChange={(e) => setValue(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter') ok(); }}
-            className="mt-4 w-full px-3 py-2.5 text-sm border border-slate-300 rounded-[10px] focus:outline-none focus:border-indigo-600" />
-        )}
-
-        <div className="mt-6 flex justify-end gap-2">
-          {!isAlert && (
-            <button type="button" onClick={cancel}
-              className="px-5 py-2 text-sm rounded-full border border-slate-300 text-slate-700 hover:bg-slate-50">
-              {item.cancelLabel || '취소'}
-            </button>
-          )}
-          <button ref={okRef} type="button" onClick={ok} disabled={blocked}
-            className={`px-5 py-2 text-sm rounded-full disabled:opacity-40 ${okCls}`}>
-            {item.confirmLabel || '확인'}
-          </button>
-        </div>
-      </div>
-    </div>
+    <ModalFrame layer="confirm" title={title} subtitle={item.subtitle} onClose={cancel}
+      footer={(
+        <ModalButtons onCancel={isAlert ? null : cancel} onConfirm={ok} confirmRef={okRef}
+          confirmLabel={item.confirmLabel || '확인'} cancelLabel={item.cancelLabel || '취소'}
+          danger={item.danger} disabled={blocked} />
+      )}>
+      {item.message && <p className="whitespace-pre-line break-keep">{item.message}</p>}
+      <ModalSummary rows={item.details} />
+      <ModalNotes notes={item.notes} tone={item.notesTone} />
+      {isPrompt && (
+        <input ref={inputRef} value={value} placeholder={item.placeholder} maxLength={item.maxLength}
+          onChange={(e) => setValue(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter') ok(); }}
+          className="w-full px-4 py-3 text-sm border border-slate-300 rounded-xl focus:outline-none focus:border-indigo-600" />
+      )}
+    </ModalFrame>
   );
 }

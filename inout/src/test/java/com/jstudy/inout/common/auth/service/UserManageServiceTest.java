@@ -76,12 +76,13 @@ class UserManageServiceTest {
     @DisplayName("점주가 소속 직원의 이름·연락처·사진을 바꾸면 상세 조회에 그대로 보인다")
     void ownerUpdatesOwnEmployee() {
         service.updateBasicInfoByOwner(owner.getId(), employee.getId(),
-                new BasicInfoRequest("  새이름 ", "010-9999-0000", "/uploads/emp.jpg"));
+                new BasicInfoRequest("  새이름 ", "010-9999-0000", "/uploads/emp.jpg", java.time.LocalDate.of(2025, 3, 2)));
 
         var detail = service.getDetailForOwner(owner.getId(), employee.getId());
         assertThat(detail.getName()).isEqualTo("새이름");
         assertThat(detail.getPhone()).isEqualTo("010-9999-0000");
         assertThat(detail.getProfileImageUrl()).isEqualTo("/uploads/emp.jpg");
+        assertThat(detail.getHireDate()).isEqualTo(java.time.LocalDate.of(2025, 3, 2));
     }
 
     @Test
@@ -91,7 +92,7 @@ class UserManageServiceTest {
                 .isInstanceOf(InoutException.class)
                 .extracting("code").isEqualTo(ErrorCode.CROSS_STORE_FORBIDDEN);
         assertThatThrownBy(() -> service.updateBasicInfoByOwner(otherOwner.getId(), employee.getId(),
-                new BasicInfoRequest("x", "010", "/uploads/x.jpg")))
+                new BasicInfoRequest("x", "010", "/uploads/x.jpg", null)))
                 .extracting("code").isEqualTo(ErrorCode.CROSS_STORE_FORBIDDEN);
 
         assertThat(userRepository.findById(employee.getId()).orElseThrow().getProfileImageUrl()).isNull();

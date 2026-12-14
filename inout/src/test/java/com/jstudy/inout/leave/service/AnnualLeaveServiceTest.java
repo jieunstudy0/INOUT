@@ -45,6 +45,9 @@ class AnnualLeaveServiceTest {
     @Autowired
     private AnnualLeaveService annualLeaveService;
 
+    @Autowired
+    private org.springframework.transaction.PlatformTransactionManager transactionManager;
+
     private Store store;
     private User employee;
     private User admin;
@@ -189,6 +192,136 @@ class AnnualLeaveServiceTest {
     }
 
     @Test
+    @DisplayName("연차 보류 실패 - 보류 사유가 없으면 HOLD_REASON_REQUIRED이고 대기 상태 그대로다")
+    void processLeave_hold_requiresReason() {
+        Long leaveId = annualLeaveService.submitLeave(
+                employee.getId(), createRequest(LocalDate.of(2026, 8, 3), LocalDate.of(2026, 8, 5)));
+
+        assertThatThrownBy(() -> annualLeaveService.processLeave(leaveId, admin.getId(),
+                AnnualLeaveDto.ProcessRequest.builder().status(LeaveStatus.HOLD).holdReason("  ").build()))
+                .isInstanceOf(InoutException.class)
+                .extracting("code").isEqualTo(com.jstudy.inout.common.exception.ErrorCode.HOLD_REASON_REQUIRED);
+        assertThat(annualLeaveService.getMyLeaveDetail(employee.getId(), leaveId).getStatus()).isEqualTo(LeaveStatus.PENDING);
+    }
+
+    @Test
+    @DisplayName("연차 보류 → 승인 - 보류 사유가 남았다가 승인하면 지워진다")
+    void processLeave_hold_thenApprove() {
+        Long leaveId = annualLeaveService.submitLeave(
+                employee.getId(), createRequest(LocalDate.of(2026, 8, 3), LocalDate.of(2026, 8, 5)));
+
+        AnnualLeaveDto.DetailResponse held = annualLeaveService.processLeave(leaveId, admin.getId(),
+                AnnualLeaveDto.ProcessRequest.builder().status(LeaveStatus.HOLD).holdReason(" 그 주 인원 확인 중 ").build());
+        assertThat(held.getStatus()).isEqualTo(LeaveStatus.HOLD);
+        assertThat(held.getHoldReason()).isEqualTo("그 주 인원 확인 중");
+
+        AnnualLeaveDto.DetailResponse approved = annualLeaveService.processLeave(leaveId, admin.getId(),
+                AnnualLeaveDto.ProcessRequest.builder().status(LeaveStatus.APPROVED).build());
+        assertThat(approved.getStatus()).isEqualTo(LeaveStatus.APPROVED);
+        assertThat(approved.getHoldReason()).isNull();
+    }
+
+    @Test
+    @DisplayName("본사 연차 현황 - 연차를 쓴 매장이 함께 나오고, 직원이 다른 매장으로 옮겨도 그대로다. 매장으로 거를 수 있다")
+    void hqList_showsStoreWhereLeaveWasUsed() {
+        Long leaveId = annualLeaveService.submitLeave(
+                employee.getId(), createRequest(LocalDate.of(2026, 8, 3), LocalDate.of(2026, 8, 5)));
+        Store other = Store.builder().name("다른매장").address("부산").build();
+        em.persist(other);
+        // 직원이 다른 매장으로 옮겼다
+        em.getEntityManager().createQuery("UPDATE User u SET u.store = :s WHERE u.id = :id")
+                .setParameter("s", other).setParameter("id", employee.getId()).executeUpdate();
+        em.flush();
+        em.clear();
+
+        var all = annualLeaveService.getLeaveListForHq(null, filter(null, null, null), PageRequest.of(0, 10)).getContent();
+        assertThat(all).filteredOn(i -> i.getLeaveId().equals(leaveId)).singleElement()
+                .satisfies(i -> assertThat(i.getStoreName()).isEqualTo("테스트매장"));
+
+        assertThat(annualLeaveService.getLeaveListForHq(store.getId(), filter(null, null, null), PageRequest.of(0, 10)).getContent())
+                .extracting(AnnualLeaveDto.ListItem::getLeaveId).contains(leaveId);
+        assertThat(annualLeaveService.getLeaveListForHq(other.getId(), filter(null, null, null), PageRequest.of(0, 10)).getContent())
+                .isEmpty();
+    }
+
+    private static AnnualLeaveService.Filter filter(LeaveStatus status, LeaveType type, String keyword) {
+        return new AnnualLeaveService.Filter(status, type, keyword);
+    }
+
+    private User worker(String name, Store s) {
+        User u = User.builder().email(name + "@test.com").password("pw").name(name).phone("010-1111-1111")
+                .birthday(LocalDate.of(1999, 1, 1)).store(s).deleted(false).build();
+        em.persist(u);
+        return u;
+    }
+
+    private Long leave(User u, LeaveType type, int day) {
+        return annualLeaveService.submitLeave(u.getId(), AnnualLeaveDto.CreateRequest.builder()
+                .startDate(LocalDate.of(2026, 10, day)).endDate(LocalDate.of(2026, 10, day)).type(type).reason("사유").build());
+    }
+
+    @Test
+    @DisplayName("연차 검색 - 직원 이름·종류·상태·매장을 함께 쓰면 모두 맞는 것만 나오고, 전체 건수도 같다")
+    void search_combinesConditions() {
+        Store other = Store.builder().name("다른매장").address("부산").build();
+        em.persist(other);
+        User kim = worker("김하늘", store);
+        User lee = worker("이하늘", store);
+        User far = worker("김하늘이", other);
+        Long kimAnnual = leave(kim, LeaveType.ANNUAL, 1);
+        Long kimSick = leave(kim, LeaveType.SICK, 2);
+        Long leeAnnual = leave(lee, LeaveType.ANNUAL, 1);
+        Long farAnnual = leave(far, LeaveType.ANNUAL, 1);
+        annualLeaveService.processLeave(kimAnnual, admin.getId(),
+                AnnualLeaveDto.ProcessRequest.builder().status(LeaveStatus.APPROVED).build());
+        em.flush();
+        em.clear();
+
+        // 본사: 모든 매장
+        assertHq(null, filter(null, null, " 하늘 "), kimAnnual, kimSick, leeAnnual, farAnnual);
+        assertHq(null, filter(null, null, "김하늘"), kimAnnual, kimSick, farAnnual);
+        assertHq(store.getId(), filter(null, null, "김하늘"), kimAnnual, kimSick);
+        assertHq(store.getId(), filter(null, LeaveType.ANNUAL, "김하늘"), kimAnnual);
+        assertHq(null, filter(LeaveStatus.PENDING, LeaveType.ANNUAL, "  "), leeAnnual, farAnnual);
+
+        // 점주: 이름이 맞아도 다른 매장 직원은 나오지 않는다
+        assertOwner(filter(null, null, "하늘"), kimAnnual, kimSick, leeAnnual);
+        assertOwner(filter(null, LeaveType.SICK, null), kimSick);
+        assertOwner(filter(LeaveStatus.PENDING, null, "김하늘"), kimSick);
+        assertOwner(filter(null, LeaveType.HALF_DAY, "김하늘"));
+    }
+
+    /** 한 쪽에 한 건씩 나눠 읽어, 내용과 전체 건수(쪽 번호에 쓰임)가 같은 조건을 쓰는지 함께 본다 */
+    private void assertPaged(java.util.function.Function<PageRequest, Page<AnnualLeaveDto.ListItem>> query, Long... ids) {
+        assertThat(query.apply(PageRequest.of(0, 10)).getContent())
+                .extracting(AnnualLeaveDto.ListItem::getLeaveId).containsExactlyInAnyOrder(ids);
+        assertThat(query.apply(PageRequest.of(0, 1)).getTotalElements()).isEqualTo(ids.length);
+    }
+
+    private void assertHq(Long storeId, AnnualLeaveService.Filter f, Long... ids) {
+        assertPaged(p -> annualLeaveService.getLeaveListForHq(storeId, f, p), ids);
+    }
+
+    private void assertOwner(AnnualLeaveService.Filter f, Long... ids) {
+        assertPaged(p -> annualLeaveService.getLeaveListByStore(store.getId(), f, p), ids);
+    }
+
+    @Test
+    @DisplayName("예전 연차 신청(매장 비어 있음)은 시작할 때 직원의 지금 매장으로 채운다")
+    void backfillRunner_fillsEmptyStore() throws Exception {
+        Long leaveId = annualLeaveService.submitLeave(
+                employee.getId(), createRequest(LocalDate.of(2026, 9, 1), LocalDate.of(2026, 9, 1)));
+        em.getEntityManager().createQuery("UPDATE AnnualLeave a SET a.store = null WHERE a.id = :id")
+                .setParameter("id", leaveId).executeUpdate();
+        em.clear();
+
+        new com.jstudy.inout.common.config.LeaveStoreBackfillRunner(em.getEntityManager(), transactionManager).run(null);
+        em.clear();
+
+        assertThat(annualLeaveRepository.findById(leaveId).orElseThrow().getStore().getId()).isEqualTo(store.getId());
+    }
+
+    @Test
     @DisplayName("연차 처리 실패 - 이미 처리된 신청은 다시 처리할 수 없다")
     void processLeave_fail_alreadyProcessed() {
         Long leaveId = annualLeaveService.submitLeave(
@@ -225,7 +358,7 @@ class AnnualLeaveServiceTest {
                 AnnualLeaveDto.ProcessRequest.builder().status(LeaveStatus.APPROVED).build());
 
         Page<AnnualLeaveDto.ListItem> pendingPage =
-                annualLeaveService.getLeaveList(LeaveStatus.PENDING, PageRequest.of(0, 10));
+                annualLeaveService.getLeaveListByStore(store.getId(), filter(LeaveStatus.PENDING, null, null), PageRequest.of(0, 10));
 
         assertThat(pendingPage.getTotalElements()).isEqualTo(1);
         assertThat(pendingPage.getContent().get(0).getStatus()).isEqualTo(LeaveStatus.PENDING);

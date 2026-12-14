@@ -32,3 +32,17 @@ export function getStores() {
 export function sendPasswordResetByAdmin(userId) {
   return unwrap(client.post(`/admin/users/${userId}/reset-password`));
 }
+
+/** 본사 [가입 승인]: 승인 대기 중인 가입 신청 */
+export function getPendingSignups() {
+  return unwrap(client.get('/admin/signups', { errorContext: '가입 신청을 불러오지 못했습니다.' }));
+}
+
+/** body: { role: 'EMPLOYEE' | 'OWNER', storeId, status: 'ACTIVE' | 'ON_LEAVE', hireDate(직원만, 없어도 됨) } */
+export function approveSignup(userId, body) {
+  return unwrap(client.post(`/admin/signups/${userId}/approve`, body));
+}
+
+export function rejectSignup(userId, reason) {
+  return unwrap(client.post(`/admin/signups/${userId}/reject`, { reason }));
+}

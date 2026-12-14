@@ -1,5 +1,6 @@
 package com.jstudy.inout.order.entity;
 
+import java.util.List;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 
@@ -25,6 +26,9 @@ public enum OrderStatus {
     /** @deprecated 레거시 호환 — APPROVED로 매핑 */
     @Deprecated
     COMPLETED("승인 완료(레거시→APPROVED)");
+
+    /** 본사에 보냈고(결제까지 끝났고) 취소·반려되지 않은 발주. 대시보드의 '오늘 발주' 건수와 금액이 같은 기준을 쓴다 */
+    public static final List<OrderStatus> SENT_TO_HQ = List.of(ORDERED, APPROVED, PARTIAL, PAID, COMPLETED);
 
     private final String description;
 

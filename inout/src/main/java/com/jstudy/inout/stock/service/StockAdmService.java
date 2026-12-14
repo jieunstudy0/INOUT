@@ -35,6 +35,7 @@ public class StockAdmService {
     private final StockReceivingHistoryRepository receivingHistoryRepository;
     private final UserRepository userRepository;
     private final StockUsageHistoryRepository usageHistoryRepository;
+    private final com.jstudy.inout.stock.repository.VendorRepository vendorRepository;
 
 
     @Transactional
@@ -54,6 +55,18 @@ public class StockAdmService {
         }
 
         Item item = stockRegister.toEntity(category);
+        // 먼저 다 읽고 검사한 뒤에 바꾼다 (협력사 자리에 공장, 공장 자리에 협력사는 거절)
+        var primary = stockRegister.getVendorId() == null ? null : loadVendor(stockRegister.getVendorId(), false);
+        var backups = stockRegister.getBackupVendorIds() == null ? null : loadVendors(stockRegister.getBackupVendorIds());
+        var factory = stockRegister.getFactoryId() == null || stockRegister.getFactoryId() == 0 ? null
+                : loadVendor(stockRegister.getFactoryId(), true);
+        if (primary != null) {
+            item.assignVendor(primary);
+        }
+        if (backups != null) {
+            item.replaceBackupVendors(backups);
+        }
+        item.assignFactory(factory);
         Item savedItem = itemRepository.save(item);
 
         log.info("상품 등록 성공: id={}, name={}", savedItem.getItemId(), savedItem.getName());
@@ -82,6 +95,49 @@ public class StockAdmService {
                 stockUpdate.getDescription(),
                 stockUpdate.getImageUrl()
         );
+        // 먼저 다 읽고 검사한 뒤에 바꾼다 (협력사 자리에 공장, 공장 자리에 협력사는 거절)
+        var primary = stockUpdate.getVendorId() == null ? null : loadVendor(stockUpdate.getVendorId(), false);
+        var backups = stockUpdate.getBackupVendorIds() == null ? null : loadVendors(stockUpdate.getBackupVendorIds());
+        Long factoryId = stockUpdate.getFactoryId();
+        var factory = factoryId == null || factoryId == 0 ? null : loadVendor(factoryId, true);
+        // 협력사는 보낸 경우에만 바꾼다 (null = 그대로)
+        if (primary != null) {
+            item.assignVendor(primary);
+        }
+        // 대체 협력사도 보낸 경우에만 바꾼다 (null = 그대로, 빈 목록 = 모두 지움)
+        if (backups != null) {
+            item.replaceBackupVendors(backups);
+        }
+        // 생산 공장: null = 그대로, 0 = 없앰
+        if (factoryId != null) {
+            item.assignFactory(factory);
+        }
+    }
+
+    /** 협력사 하나를 읽고 종류를 확인한다. factory=true면 자체 공장만, false면 협력사만 */
+    private com.jstudy.inout.stock.entity.Vendor loadVendor(Long id, boolean factory) {
+        com.jstudy.inout.stock.entity.Vendor v = vendorRepository.findById(id)
+                .orElseThrow(() -> new InoutException(ErrorCode.VENDOR_NOT_FOUND));
+        if (v.isFactory() != factory) {
+            throw new InoutException(ErrorCode.VENDOR_INVALID, factory
+                    ? "'" + v.getName() + "'은(는) 협력사라 생산 공장으로 고를 수 없습니다."
+                    : "'" + v.getName() + "'은(는) 자체 공장이라 협력사 자리에 고를 수 없습니다. 생산 공장으로 골라 주세요.");
+        }
+        return v;
+    }
+
+    /** 협력사 id들을 읽는다. 없는 id가 하나라도 있으면 아무것도 바꾸지 않고 거절한다. */
+    private java.util.List<com.jstudy.inout.stock.entity.Vendor> loadVendors(java.util.List<Long> ids) {
+        java.util.List<Long> unique = ids.stream().filter(java.util.Objects::nonNull).distinct().toList();
+        java.util.List<com.jstudy.inout.stock.entity.Vendor> found = vendorRepository.findAllById(unique);
+        if (found.size() != unique.size()) {
+            throw new InoutException(ErrorCode.VENDOR_NOT_FOUND);
+        }
+        found.stream().filter(v -> v.isFactory()).findFirst().ifPresent(v -> {
+            throw new InoutException(ErrorCode.VENDOR_INVALID,
+                    "'" + v.getName() + "'은(는) 자체 공장이라 대체 협력사로 고를 수 없습니다. 생산 공장으로 골라 주세요.");
+        });
+        return found;
     }
 
     @Transactional
@@ -135,7 +191,8 @@ public class StockAdmService {
                 .user(user)
                 .receivingQuantity(quantity)
                 .resultStock(item.getCurrentStock()) // 반영 후 최종 재고
-                .memo(memo)
+                // 구매 발주 없이 늘린 입고는 이력에서 바로 구분되게 앞에 붙인다
+                .memo(memo == null || memo.isBlank() ? "[기타 입고]" : "[기타 입고] " + memo.trim())
                 .build();
 
         receivingHistoryRepository.save(history);
@@ -213,6 +270,12 @@ public class StockAdmService {
                 .unitDescription(item.getUnitDescription())
                 .description(item.getDescription())
                 .imageUrl(item.getImageUrl())
+                .vendorId(item.getVendor() != null ? item.getVendor().getId() : null)
+                .vendorName(com.jstudy.inout.stock.entity.Vendor.nameOf(item.getVendor()))
+                .backupVendorIds(item.getBackupVendors().stream().map(com.jstudy.inout.stock.entity.Vendor::getId).sorted().toList())
+                .factoryId(item.getFactory() == null ? null : item.getFactory().getId())
+                .factoryName(item.getFactory() == null ? null : item.getFactory().getName())
+                .leadTimeDays(item.leadTimeDays())
                 .deleted(item.getDeleted())
                 .currentStock(item.getCurrentStock())
                 .minStockLevel(item.getMinStockLevel())

@@ -27,6 +27,7 @@ import com.jstudy.inout.delivery.service.DeliveryService;
 import com.jstudy.inout.order.event.OrderStateChangedEvent;
 import com.jstudy.inout.order.dto.OrderProcessRequest;
 import com.jstudy.inout.order.dto.OrderProcessRequest.ItemStatusUpdate;
+import com.jstudy.inout.order.dto.OrderAdminDetailResponse;
 import com.jstudy.inout.order.entity.OrderDetail;
 import com.jstudy.inout.order.entity.OrderDetailStatus;
 import com.jstudy.inout.order.entity.OrderRequest;
@@ -59,7 +60,7 @@ class OrderAdmServiceTest {
         Long adminId = 1L;
         OrderRequest order = OrderRequest.builder().id(orderId).status(OrderStatus.ORDERED).build();
         User admin = User.builder().id(adminId).build();
-        OrderProcessRequest request = new OrderProcessRequest(List.of());
+        OrderProcessRequest request = new OrderProcessRequest(List.of(), null);
 
         given(orderRequestRepository.findByIdForUpdate(orderId)).willReturn(Optional.of(order));
         given(userRepository.findById(adminId)).willReturn(Optional.of(admin));
@@ -80,7 +81,7 @@ class OrderAdmServiceTest {
         OrderRequest order = OrderRequest.builder().id(orderId).status(OrderStatus.ORDERED).build();
         User admin = User.builder().id(adminId).build();
         OrderProcessRequest request = new OrderProcessRequest(
-                List.of(new ItemStatusUpdate(orderDetailId, OrderDetailStatus.APPROVED)));
+                List.of(new ItemStatusUpdate(orderDetailId, OrderDetailStatus.APPROVED, null)), "");
 
         given(orderRequestRepository.findByIdForUpdate(orderId)).willReturn(Optional.of(order));
         given(userRepository.findById(adminId)).willReturn(Optional.of(admin));
@@ -107,7 +108,7 @@ class OrderAdmServiceTest {
                 .status(OrderDetailStatus.APPROVED)
                 .build();
         OrderProcessRequest request = new OrderProcessRequest(
-                List.of(new ItemStatusUpdate(orderDetailId, OrderDetailStatus.REJECTED)));
+                List.of(new ItemStatusUpdate(orderDetailId, OrderDetailStatus.REJECTED, null)), "");
 
         given(orderRequestRepository.findByIdForUpdate(orderId)).willReturn(Optional.of(order));
         given(userRepository.findById(adminId)).willReturn(Optional.of(admin));
@@ -134,7 +135,7 @@ class OrderAdmServiceTest {
                 .status(OrderDetailStatus.DELAYED)
                 .build();
         OrderProcessRequest request = new OrderProcessRequest(
-                List.of(new ItemStatusUpdate(orderDetailId, OrderDetailStatus.WAITING)));
+                List.of(new ItemStatusUpdate(orderDetailId, OrderDetailStatus.WAITING, null)), "");
 
         given(orderRequestRepository.findByIdForUpdate(orderId)).willReturn(Optional.of(order));
         given(userRepository.findById(adminId)).willReturn(Optional.of(admin));
@@ -162,6 +163,7 @@ class OrderAdmServiceTest {
                 .build();
 
         OrderRequest aiOrder = OrderRequest.builder()
+                .orderType(com.jstudy.inout.order.entity.OrderType.HQ_PURCHASE)
                 .id(orderId)
                 .status(OrderStatus.REQUESTED)
                 .receiverName("미정")
@@ -172,7 +174,7 @@ class OrderAdmServiceTest {
 
         User admin = User.builder().id(adminId).build();
         OrderProcessRequest request = new OrderProcessRequest(
-                List.of(new ItemStatusUpdate(orderDetailId, OrderDetailStatus.APPROVED)));
+                List.of(new ItemStatusUpdate(orderDetailId, OrderDetailStatus.APPROVED, null)), "");
 
         given(orderRequestRepository.findByIdForUpdate(orderId)).willReturn(Optional.of(aiOrder));
         given(userRepository.findById(adminId)).willReturn(Optional.of(admin));
@@ -185,8 +187,9 @@ class OrderAdmServiceTest {
         assertThat(aiOrder.getStatus()).isEqualTo(OrderStatus.APPROVED);
         assertThat(aiDetail.getStatus()).isEqualTo(OrderDetailStatus.APPROVED);
         assertThat(aiOrder.getReceiverName()).isEqualTo("(주)본사지정협력사");
-        verify(deliveryService).createDeliveryIfAbsentForCompletedOrder(aiOrder);
-        verify(deliveryService).markAiInboundWaiting(orderId);
+        // 본사 구매 발주는 매장 배송이 아니라 협력사 → 본사 창고 입고 배송을 만든다
+        verify(deliveryService).startHqInbound(aiOrder);
+        verify(deliveryService, org.mockito.Mockito.never()).createDeliveryIfAbsentForCompletedOrder(aiOrder);
     }
 
     @Test
@@ -210,7 +213,7 @@ class OrderAdmServiceTest {
 
         User admin = User.builder().id(adminId).build();
         OrderProcessRequest request = new OrderProcessRequest(
-                List.of(new ItemStatusUpdate(orderDetailId, OrderDetailStatus.APPROVED)));
+                List.of(new ItemStatusUpdate(orderDetailId, OrderDetailStatus.APPROVED, null)), "");
 
         given(orderRequestRepository.findByIdForUpdate(orderId)).willReturn(Optional.of(normalOrder));
         given(userRepository.findById(adminId)).willReturn(Optional.of(admin));
@@ -240,6 +243,7 @@ class OrderAdmServiceTest {
                 .build();
 
         OrderRequest aiOrder = OrderRequest.builder()
+                .orderType(com.jstudy.inout.order.entity.OrderType.HQ_PURCHASE)
                 .id(orderId)
                 .status(OrderStatus.APPROVED)
                 .receiverName("미정")
@@ -257,9 +261,73 @@ class OrderAdmServiceTest {
 
         assertThat(detail.isAiSuggestedOrder()).isTrue();
         assertThat(detail.getVendorName()).isEqualTo("(주)본사지정협력사");
-        assertThat(detail.getInboundStatusLabel()).isEqualTo("승인 완료");
+        assertThat(detail.getInboundStatusLabel()).isEqualTo("협력사 배송 중 · 입고 대기");
         assertThat(detail.getExpectedInboundAt()).isNotNull();
         assertThat(detail.getItems()).hasSize(1);
         assertThat(detail.getItems().get(0).getAiReason()).isEqualTo("실재고 부족으로 자동 제안");
+    }
+
+    @Test
+    @DisplayName("본사 발주 상세의 품목에는 지금 본사 재고가 담긴다 (최종 승인 전에 부족한지 화면에서 미리 보여 주기 위해)")
+    void getOrderDetail_containsCurrentHqStock() {
+        Long orderId = 203L;
+        com.jstudy.inout.stock.entity.Item enough = com.jstudy.inout.stock.entity.Item.builder()
+                .itemId(301L).name("종이 빨대").currentStock(12).build();
+        com.jstudy.inout.stock.entity.Item short_ = com.jstudy.inout.stock.entity.Item.builder()
+                .itemId(302L).name("우유").currentStock(2).build();
+
+        OrderRequest order = OrderRequest.builder()
+                .id(orderId)
+                .status(OrderStatus.ORDERED)
+                .receiverName("점주").receiverPhone("010").destinationAddress("서울")
+                .requestDate(java.time.LocalDateTime.now())
+                .requestUser(User.builder().id(11L).name("점주").build())
+                .orderDetails(new java.util.ArrayList<>(List.of(
+                        OrderDetail.builder().orderDetailId(31L).item(enough).status(OrderDetailStatus.WAITING)
+                                .requestQuantity(5).itemPriceSnapshot(1000L).build(),
+                        OrderDetail.builder().orderDetailId(32L).item(short_).status(OrderDetailStatus.WAITING)
+                                .requestQuantity(4).itemPriceSnapshot(2000L).build())))
+                .build();
+        given(orderRequestRepository.findByIdWithDetails(orderId)).willReturn(Optional.of(order));
+
+        var items = orderAdmService.getOrderDetail(orderId).getItems();
+
+        assertThat(items).extracting(OrderAdminDetailResponse.ItemDto::getHqStock).containsExactly(12, 2);
+    }
+
+    @Test
+    @DisplayName("발주 목록 종류 필터: 매장 발주만 고르면 본사 입고 요청이 섞이지 않는다")
+    void getAllOrders_filtersByType() {
+        java.time.LocalDateTime now = java.time.LocalDateTime.now();
+        OrderRequest store = OrderRequest.builder().id(1L).status(OrderStatus.ORDERED).requestDate(now.minusHours(3))
+                .orderType(com.jstudy.inout.order.entity.OrderType.STORE_ORDER).orderDetails(new java.util.ArrayList<>()).build();
+        OrderRequest hqApproved = OrderRequest.builder().id(2L).status(OrderStatus.APPROVED).requestDate(now.minusHours(2))
+                .orderType(com.jstudy.inout.order.entity.OrderType.HQ_PURCHASE).orderDetails(new java.util.ArrayList<>()).build();
+        given(orderRequestRepository.findAllHqVisibleWithDetailsOrderByDateDesc(OrderStatus.REQUESTED))
+                .willReturn(List.of(hqApproved, store));
+
+        assertThat(orderAdmService.getAllOrders(null, com.jstudy.inout.order.entity.OrderType.STORE_ORDER))
+                .extracting("orderRequestId").containsExactly(1L);
+        assertThat(orderAdmService.getAllOrders(null, null))
+                .extracting("orderRequestId").containsExactly(2L, 1L);   // 종류를 안 주면 예전과 같음
+    }
+
+    @Test
+    @DisplayName("발주 관리 한 쪽: 직원 기안은 빼고 조회하며, 번호를 나눈 순서 그대로 돌려준다")
+    void storeOrderPage_keepsOrder_andExcludesDraft() {
+        OrderRequest older = OrderRequest.builder().id(1L).status(OrderStatus.ORDERED).orderDetails(new java.util.ArrayList<>()).build();
+        OrderRequest newer = OrderRequest.builder().id(3L).status(OrderStatus.ORDERED).orderDetails(new java.util.ArrayList<>()).build();
+        java.util.Set<OrderStatus> visible = java.util.EnumSet.complementOf(java.util.EnumSet.of(OrderStatus.REQUESTED));
+        var pageable = org.springframework.data.domain.PageRequest.of(1, 10);
+        given(orderRequestRepository.findStoreOrderIds(visible, 7L, "%7%", pageable))
+                .willReturn(new org.springframework.data.domain.PageImpl<>(List.of(3L, 1L), pageable, 12));
+        given(orderRequestRepository.findAllWithDetailsByIdIn(List.of(3L, 1L))).willReturn(List.of(older, newer));
+
+        var page = orderAdmService.getStoreOrderPage(null, " 7 ", 1, 10);
+
+        assertThat(page.getContent()).extracting("orderRequestId").containsExactly(3L, 1L);
+        assertThat(page.getTotalElements()).isEqualTo(12);
+        assertThat(page.getTotalPages()).isEqualTo(2);
+        assertThat(orderAdmService.getStoreOrderPage(List.of(OrderStatus.REQUESTED), null, 0, 10)).isEmpty();
     }
 }

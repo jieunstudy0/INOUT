@@ -28,14 +28,28 @@ public class ChargeAdmController {
                 chargeService.getPendingChargeRequests());
     }
 
-    @Operation(summary = "충전 요청 승인", description = "가맹점의 충전 요청을 승인하고 실제 예치금을 지급합니다.")
+    @Operation(summary = "충전 신청 상세", description = "신청 내용, 그 매장의 지금 예치금 잔액, 같은 매장의 최근 충전 신청 5건을 함께 돌려줍니다.")
+    @GetMapping("/{chargeId}")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<?> getChargeDetail(@PathVariable("chargeId") Long chargeId) {
+        return ResponseResult.success("충전 신청 상세를 불러왔습니다.", chargeService.getChargeDetail(chargeId));
+    }
+
+    @Operation(summary = "충전 요청 승인",
+               description = """
+                       가맹점의 충전 요청을 승인하고 실제 예치금을 지급합니다.
+                       - 본문 없이 보내면 신청 금액 그대로 승인합니다.
+                       - `approvedAmount`를 신청 금액과 다르게 보내면 조건부 승인(금액 조정)이며 `adjustReason`이 필요합니다 (ADJUST_REASON_REQUIRED).
+                       """)
     @PatchMapping("/{chargeId}/approve")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<?> approveCharge(
             @PathVariable("chargeId") Long chargeId,
+            @RequestBody(required = false) @jakarta.validation.Valid ChargeDto.ApproveRequest request,
             @AuthenticationPrincipal CustomUserDetails principal) {
-        
-        chargeService.approveCharge(principal.getUser().getId(), chargeId);
+        Long approvedAmount = request != null ? request.getApprovedAmount() : null;
+        String adjustReason = request != null ? request.getAdjustReason() : null;
+        chargeService.approveCharge(principal.getUser().getId(), chargeId, approvedAmount, adjustReason);
         return ResponseResult.successWithMessage("충전 요청이 승인되어 예치금이 지급되었습니다.");
     }
 

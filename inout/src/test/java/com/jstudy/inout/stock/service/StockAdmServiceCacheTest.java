@@ -69,6 +69,7 @@ class StockAdmServiceCacheTest {
         @Bean StockReceivingHistoryRepository receivingHistoryRepository() { return mock(StockReceivingHistoryRepository.class); }
         @Bean UserRepository           userRepository()           { return mock(UserRepository.class); }
         @Bean StockUsageHistoryRepository usageHistoryRepository() { return mock(StockUsageHistoryRepository.class); }
+        @Bean com.jstudy.inout.stock.repository.VendorRepository vendorRepository() { return mock(com.jstudy.inout.stock.repository.VendorRepository.class); }
     }
 
     @Autowired StockAdmService stockAdmService;

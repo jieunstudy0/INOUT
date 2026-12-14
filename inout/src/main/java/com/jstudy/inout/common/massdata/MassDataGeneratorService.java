@@ -691,7 +691,7 @@ public class MassDataGeneratorService {
             args.add(new Object[]{faker.lorem().sentence(15), inquiries.inquiryIds().get(i), adminUserId, now, now});
         }
         return insertAndGetIds("inquiry_comments",
-                "INSERT INTO `inquiry_comments` (`content`,`inquiry_id`,`user_id`,`created_at`,`updated_at`) VALUES (?,?,?,?,?)",
+                "INSERT INTO `inquiry_comments` (`content`,`inquiry_id`,`user_id`,`is_answer`,`created_at`,`updated_at`) VALUES (?,?,?,1,?,?)",
                 args);
     }
 

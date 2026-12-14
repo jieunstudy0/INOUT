@@ -75,6 +75,9 @@ public class NotificationEventListener {
             if (order.getStatus() == OrderStatus.APPROVED || order.getStatus() == OrderStatus.COMPLETED) {
                 type = NotificationType.ORDER_APPROVED;
                 title = "발주 #" + order.getId() + "이(가) 본사 승인되었습니다";
+            } else if (order.isPartialDecided()) {
+                type = NotificationType.ORDER_APPROVED;
+                title = "발주 #" + order.getId() + "이(가) 일부 품목만 승인되었습니다";
             } else if (order.getStatus() == OrderStatus.REJECTED) {
                 type = NotificationType.ORDER_REJECTED;
                 title = "발주 #" + order.getId() + "이(가) 반려되었습니다";
@@ -82,9 +85,9 @@ public class NotificationEventListener {
                 return;
             }
             List<Target> targets = new ArrayList<>();
-            targets.add(Target.user(requester.getId(), "/emp/orders"));
+            targets.add(Target.user(requester.getId(), "/emp/orders/" + order.getId()));
             if (storeId != null) {
-                targets.add(Target.storeOwners(storeId, "/owner/orders"));
+                targets.add(Target.storeOwners(storeId, "/owner/orders/" + order.getId()));
             }
             save(new NotificationEvent(type, title, "자세한 내용은 발주 내역에서 확인해 주세요.", null, targets));
         } catch (Exception e) {

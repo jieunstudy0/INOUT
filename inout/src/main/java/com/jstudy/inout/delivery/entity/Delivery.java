@@ -71,6 +71,10 @@ public class Delivery extends BaseTimeEntity {
     @JoinColumn(name = "received_by")
     private User receivedBy;
 
+    /** 본사가 부족분을 보충 발송한 시각. 매장이 보충분을 수령 확인하면 다시 null이 된다 (null = 보충 중 아님). */
+    @Column(name = "resend_shipped_at")
+    private LocalDateTime resendShippedAt;
+
     @Builder
     public Delivery(
             OrderRequest orderRequest,
@@ -123,6 +127,37 @@ public class Delivery extends BaseTimeEntity {
 
     public boolean isReceived() {
         return receivedAt != null;
+    }
+
+    public boolean isResendPending() {
+        return resendShippedAt != null;
+    }
+
+    /** 본사가 부족분 보충 발송 */
+    public void startResend(LocalDateTime shippedAt) {
+        this.resendShippedAt = shippedAt;
+    }
+
+    /** 매장이 보충분 수령 확인 */
+    public void finishResend() {
+        this.resendShippedAt = null;
+    }
+
+    /** 배송 완료 후 이 기간 안에만 매장 수령 확인을 받는다 (기능 도입 전 오래된 배송 제외) */
+    public static final long RECEIPT_WINDOW_DAYS = 14;
+
+    /**
+     * 매장이 아직 [수령 확인]할 수 있는 배송인가.
+     * 출발했고(배송 중·배송 완료), 아직 받지 않았고, 배송 완료라면 완료 후 14일이 지나지 않았어야 한다.
+     * 수령 확인 목록 쿼리(findPendingReceiptsByStore)와 같은 규칙이다.
+     */
+    public boolean awaitsStoreReceipt(LocalDateTime now) {
+        // 이미 받았어도 본사가 보충 발송한 부족분이 있으면 그것을 받아야 한다
+        if (isReceived()) return isResendPending();
+        if (status == DeliveryStatus.SHIPPING) return true;
+        return status == DeliveryStatus.COMPLETED
+                && deliveredAt != null
+                && !deliveredAt.isBefore(now.minusDays(RECEIPT_WINDOW_DAYS));
     }
 
     public void completeDelivery(LocalDateTime deliveredAt) {

@@ -51,6 +51,8 @@ class AuthServiceImplTest {
     @Mock private MailTemplateRepository mailTemplateRepository;
     @Mock private PasswordEncoder passwordEncoder;
     @Mock private StoreRepository storeRepository;
+    @Mock private EmailVerificationService emailVerificationService;
+    @Mock private SignupRequestService signupRequestService;
 
     @BeforeEach
     void setUp() {
@@ -58,33 +60,38 @@ class AuthServiceImplTest {
     }
 
     @Test
-    @DisplayName("회원가입 성공 - 정상적인 정보가 주어지면 DB에 저장되고 메일이 발송된다")
+    @DisplayName("회원가입 성공 - 이메일 인증을 쓰고 비밀번호를 암호화해 가입 신청으로 넘긴다")
     void addUser_Success() {
-        // given
-        UserInput request = new UserInput();
-        request.setEmail("test@test.com");
-        request.setPassword("password123!");
-        request.setName("테스터");
-        request.setPhone("010-1234-5678");
-        request.setStoreId(1L);
-        request.setBirthday(LocalDate.of(1990, 1, 1));
-
-        Store store = Store.builder().id(1L).name("강남점").build();
-        Role role = Role.builder().roleName("ROLE_EMPLOYEE").build();
-
+        UserInput request = UserInput.builder().email("test@test.com").name("테스터").phone("010-1234-5678")
+                .password("password123!").confirmPassword("password123!").birthday(LocalDate.of(1990, 1, 1))
+                .role("OWNER").storeId(1L).emailToken("token").privacyAgreed(true).build();
+        SignupRequestService.Choice choice = new SignupRequestService.Choice(com.jstudy.inout.common.auth.entity.SignupRole.OWNER, null, null);
         given(userRepository.findByEmail(request.getEmail())).willReturn(Optional.empty());
-        given(storeRepository.findById(request.getStoreId())).willReturn(Optional.of(store));
+        given(signupRequestService.resolve("OWNER", 1L, null)).willReturn(choice);
         given(passwordEncoder.encode(request.getPassword())).willReturn("encodedPassword");
-        given(roleRepository.findByRoleName("ROLE_EMPLOYEE")).willReturn(Optional.of(role));
-        given(mailComponent.send(anyString(), anyString(), anyString(), anyString(), anyString(), anyString()))
-                .willReturn(true);
 
-        // when
         authService.addUser(request);
 
-        // then
-        verify(userRepository).save(any(User.class)); 
-        verify(userRoleRepository).save(any());
+        verify(emailVerificationService).consume("test@test.com", "token");
+        org.mockito.ArgumentCaptor<User> saved = org.mockito.ArgumentCaptor.forClass(User.class);
+        verify(signupRequestService).submit(saved.capture(), org.mockito.ArgumentMatchers.eq(choice));
+        org.assertj.core.api.Assertions.assertThat(saved.getValue().getPassword()).isEqualTo("encodedPassword");
+    }
+
+    @Test
+    @DisplayName("회원가입 실패 - 비밀번호 확인이 다르면 PASSWORD_MISMATCH, 저장하지 않는다")
+    void addUser_Fail_PasswordMismatch() {
+        UserInput request = new UserInput();
+        request.setEmail("test2@test.com");
+        request.setPassword("password123!");
+        request.setConfirmPassword("password124!");
+        request.setName("테스터");
+        given(userRepository.findByEmail(request.getEmail())).willReturn(Optional.empty());
+
+        assertThatThrownBy(() -> authService.addUser(request))
+                .isInstanceOf(InoutException.class)
+                .extracting("code").isEqualTo(ErrorCode.PASSWORD_MISMATCH);
+        verify(userRepository, org.mockito.Mockito.never()).save(any());
     }
 
     @Test
@@ -101,18 +108,6 @@ class AuthServiceImplTest {
         assertThatThrownBy(() -> authService.addUser(request))
                 .isInstanceOf(InoutException.class)
                 .hasMessage("이미 사용 중인 이메일입니다.");
-    }
-
-    @Test
-    @DisplayName("이메일 중복 체크 실패 - 이미 존재하는 이메일")
-    void checkEmail_Fail_Exists() {
-        // given
-        given(userRepository.existsByEmail("test@test.com")).willReturn(true);
-
-        // when & then
-        assertThatThrownBy(() -> authService.checkEmail("test@test.com"))
-                .isInstanceOf(InoutException.class)
-                .hasMessageContaining("이미 사용 중인 이메일입니다.");
     }
 
     @Test
@@ -228,5 +223,21 @@ class AuthServiceImplTest {
         // then
         assertThat(user.getPhone()).isEqualTo("010-9999-9999");
         assertThat(user.getStore().getName()).isEqualTo("판교점");
+    }
+
+    @Test
+    @DisplayName("내 정보 수정은 핸드폰 번호만 바꾸고, 이름·소속 매장·비밀번호는 그대로 둔다")
+    void updateMyProfile_onlyPhone() {
+        Store store = Store.builder().name("원래매장").build();
+        User user = User.builder().name("원래이름").phone("010-0000-0000").password("encoded").store(store).build();
+        given(userRepository.findById(5L)).willReturn(Optional.of(user));
+
+        authService.updateMyProfile(5L, new com.jstudy.inout.common.auth.dto.UserProfileUpdateRequest(" 010-9999-8888 "));
+
+        assertThat(user.getPhone()).isEqualTo("010-9999-8888");
+        assertThat(user.getName()).isEqualTo("원래이름");
+        assertThat(user.getStore()).isSameAs(store);
+        assertThat(user.getPassword()).isEqualTo("encoded");
+        org.mockito.Mockito.verifyNoInteractions(storeRepository, passwordEncoder);
     }
 }

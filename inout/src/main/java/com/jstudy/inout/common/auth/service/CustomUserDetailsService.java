@@ -33,6 +33,7 @@ public class CustomUserDetailsService implements UserDetailsService {
             String message = switch (status) {
                 case ON_LEAVE -> "휴직 상태의 계정입니다. 점주·관리자에게 문의해 주세요.";
                 case RESIGNED -> "퇴사 처리된 계정입니다. 로그인이 불가합니다.";
+                case PENDING -> "가입 승인 대기 중입니다. 본사에서 승인하면 로그인할 수 있습니다.";
                 default -> "비활성 계정입니다. 로그인이 불가합니다.";
             };
             throw new DisabledException(message);

@@ -30,6 +30,7 @@ function Section({ title, items }) {
           <li key={item.path} className="border-b border-slate-200">
             <NavLink
               to={item.path}
+              end={item.end}
               className={({ isActive }) =>
                 `block my-1.5 px-3 rounded-md transition-colors py-3.5 text-[15px] ${
                   isActive

@@ -79,6 +79,46 @@ class StockCountScanServiceTest {
     }
 
     @Test
+    @DisplayName("영수증 첨부: AI가 읽은 값과 사진을 '첨부'로 저장한다 (영수증 인식 기록 메서드는 부르지 않는다)")
+    void attach_recordsAsAttached() {
+        given(stockCountService.getSheetForAttach(7L, 1L)).willReturn(openSheet());
+        given(aiStockCountReader.read(any(), eq("image/jpeg"), anyString(), any()))
+                .willReturn(new AiStockCountReader.Result("SC251123-0900", Map.of(1, new AiReading(3, true))));
+        given(imageService.uploadImage(any())).willReturn("/uploads/r.jpg");
+
+        scanService.attachReceipt(7L, 1L, photo);
+
+        verify(stockCountService).recordAttachedReceipt(eq(1L), anyMap(), eq(true), eq("/uploads/r.jpg"));
+        verify(stockCountService, never()).recordAiReading(any(), anyMap(), any(), any());
+    }
+
+    @Test
+    @DisplayName("영수증 첨부가 안 되는 실사표(작성 중·이미 사진 있음)면 AI를 부르지도, 사진을 저장하지도 않는다")
+    void attach_notAttachable_noAiNoUpload() {
+        given(stockCountService.getSheetForAttach(7L, 1L))
+                .willThrow(new InoutException(ErrorCode.STOCK_COUNT_RECEIPT_EXISTS));
+
+        assertThatThrownBy(() -> scanService.attachReceipt(7L, 1L, photo))
+                .extracting("code").isEqualTo(ErrorCode.STOCK_COUNT_RECEIPT_EXISTS);
+
+        verify(aiStockCountReader, never()).read(any(), any(), any(), any());
+        verify(imageService, never()).uploadImage(any());
+    }
+
+    @Test
+    @DisplayName("영수증 첨부 중 AI가 실패하면 사진도 저장하지 않는다")
+    void attach_aiFailure_nothingSaved() {
+        given(stockCountService.getSheetForAttach(7L, 1L)).willReturn(openSheet());
+        given(aiStockCountReader.read(any(), anyString(), anyString(), any()))
+                .willThrow(new InoutException(ErrorCode.AI_API_ERROR));
+
+        assertThatThrownBy(() -> scanService.attachReceipt(7L, 1L, photo)).isInstanceOf(InoutException.class);
+
+        verify(imageService, never()).uploadImage(any());
+        verify(stockCountService, never()).recordAttachedReceipt(any(), anyMap(), any(), any());
+    }
+
+    @Test
     void normalize() {
         assertThat(StockCountScanService.normalize("sc251123-0900")).isEqualTo("SC2511230900");
     }

@@ -62,7 +62,8 @@ class OwnerUserControllerTest {
                   "password": "inout1234!",
                   "confirmPassword": "inout1234!",
                   "phone": "010-1111-2222",
-                  "birthday": "1995-01-01"
+                  "birthday": "1995-01-01",
+                  "hireDate": "2026-03-02"
                 }
                 """;
 

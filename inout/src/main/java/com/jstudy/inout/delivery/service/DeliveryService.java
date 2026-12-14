@@ -5,6 +5,7 @@ import com.jstudy.inout.notification.service.NotificationEvent.Target;
 import com.jstudy.inout.notification.service.Notifier;
 import com.jstudy.inout.common.exception.ErrorCode;
 import com.jstudy.inout.common.exception.InoutException;
+import com.jstudy.inout.common.util.SearchKeyword;
 import com.jstudy.inout.delivery.dto.DeliveryDto;
 import com.jstudy.inout.delivery.entity.Delivery;
 import com.jstudy.inout.delivery.entity.DeliveryStatus;
@@ -33,12 +34,16 @@ public class DeliveryService {
     private final Notifier notifier;
     private final SecureRandom secureRandom = new SecureRandom();
 
+    /**
+     * 본사 처리가 끝난 매장 발주의 배송을 만든다. 일부 품목만 승인한 발주도 만든다 —
+     * 예전에는 모두 승인했을 때만 만들어, 일부만 승인하면 본사 재고는 빠졌는데 보낼 배송이 없었다.
+     */
     @Transactional
     public void createDeliveryIfAbsentForCompletedOrder(OrderRequest order) {
         if (order == null || order.getId() == null) {
             return;
         }
-        if (order.getStatus() != OrderStatus.COMPLETED && order.getStatus() != OrderStatus.APPROVED) {
+        if (!order.getStatus().isHqApproved() && !order.isPartialDecided()) {
             return;
         }
         if (deliveryRepository.findByOrderRequest_Id(order.getId()).isPresent()) {
@@ -59,17 +64,22 @@ public class DeliveryService {
     }
 
     public Page<DeliveryDto.ListItem> getDeliveryList(DeliveryStatus status, Pageable pageable) {
+        return getDeliveryList(status, null, pageable);
+    }
+
+    /**
+     * 본사 배송 목록. keyword가 있으면 주문번호(앞의 # 무시)·수령인·운송장 번호·연락처로 찾는다.
+     */
+    public Page<DeliveryDto.ListItem> getDeliveryList(DeliveryStatus status, String keyword, Pageable pageable) {
+        SearchKeyword search = SearchKeyword.of(keyword);
+        if (!search.isEmpty()) {
+            return deliveryRepository.searchWithOrder(status, search.id(), search.pattern(), pageable)
+                    .map(DeliveryDto::toHqListItem);
+        }
         Page<Delivery> page = (status != null)
                 ? deliveryRepository.findByStatusWithOrder(status, pageable)
                 : deliveryRepository.findAllWithOrder(pageable);
-        return page.map(DeliveryDto::toListItem);
-    }
-
-    public Page<DeliveryDto.ListItem> getMyDeliveryList(Long userId, DeliveryStatus status, Pageable pageable) {
-        Page<Delivery> page = (status != null)
-                ? deliveryRepository.findByUserIdAndStatusWithOrder(userId, status, pageable)
-                : deliveryRepository.findByUserIdWithOrder(userId, pageable);
-        return page.map(DeliveryDto::toListItem);
+        return page.map(DeliveryDto::toHqListItem);
     }
 
     public Page<DeliveryDto.ListItem> getStoreDeliveryList(Long storeId, DeliveryStatus status, Pageable pageable) {
@@ -120,18 +130,37 @@ public class DeliveryService {
     }
 
     /**
-     * AI 본사 자동발주 승인 직후 배송/입고 대기 상태를 명시하기 위해
-     * 가상 송장과 함께 SHIPPING 상태로 전환한다.
+     * 협력사가 입고 요청을 수락했거나 공장이 출고하면 → 본사 중앙창고 입고 배송을 만들고 '배송 중'으로 둔다.
+     * 일부 품목만 승인한 발주(PARTIAL)도 만든다. 예전에는 승인 완료(APPROVED)일 때만 배송을 만들어,
+     * 일부만 승인하면 다음 단계가 "배송 정보를 찾을 수 없습니다"로 실패했다.
+     * 도착하면 [입고 완료]({@code HqInboundService.receive})에서 본사 재고가 늘어난다.
      */
     @Transactional
-    public void markAiInboundWaiting(Long orderId) {
-        Delivery delivery = deliveryRepository.findByOrderIdForUpdate(orderId)
-                .orElseThrow(() -> new InoutException(ErrorCode.DELIVERY_NOT_FOUND));
-        if (delivery.getStatus() != DeliveryStatus.READY) {
+    public void startHqInbound(OrderRequest order) {
+        if (order == null || order.getId() == null) {
             return;
         }
-        String trackingNumber = generateCjStyleTrackingNumber();
-        delivery.startShipping("가상 공급처 운송", trackingNumber, LocalDateTime.now());
+        // 공장은 [공장 출고] 전, 협력사는 [수락] 전에는 오고 있는 물건이 없다 — 어느 길로 불려도 배송을 만들지 않는다
+        if (!order.isReadyToShipToHq()) {
+            return;
+        }
+        Delivery delivery = deliveryRepository.findByOrderRequest_Id(order.getId()).orElse(null);
+        if (delivery == null) {
+            if (!StringUtils.hasText(order.getReceiverName())
+                    || !StringUtils.hasText(order.getReceiverPhone())
+                    || !StringUtils.hasText(order.getDestinationAddress())) {
+                throw new InoutException(ErrorCode.ORDER_SHIPPING_SNAPSHOT_MISSING);
+            }
+            delivery = deliveryRepository.save(Delivery.builder()
+                    .orderRequest(order)
+                    .receiverName(order.getReceiverName().trim())
+                    .receiverPhone(order.getReceiverPhone().trim())
+                    .destinationAddress(order.getDestinationAddress().trim())
+                    .build());
+        }
+        if (delivery.getStatus() == DeliveryStatus.READY) {
+            delivery.startShipping(CARRIER_CJ, generateCjStyleTrackingNumber(), LocalDateTime.now());
+        }
     }
 
     /**
@@ -191,16 +220,17 @@ public class DeliveryService {
     /** 배송이 출발하면 매장에 알린다. 도착하면 수령 확인을 눌러야 매장 재고가 늘어난다. */
     private void notifyShipped(Delivery delivery) {
         var requester = delivery.getOrderRequest().getRequestUser();
+        String receipt = "/receipts/" + delivery.getOrderRequest().getId();
         String title = "발주 #" + delivery.getOrderRequest().getId() + " 배송이 출발했습니다";
         String message = "물건이 도착하면 [수령 확인]에서 받은 수량을 확인해 주세요.";
         if (requester.getStore() == null) {
             notifier.send(NotificationType.DELIVERY_SHIPPED, title, message, null,
-                    Target.user(requester.getId(), "/emp/receipts"));
+                    Target.user(requester.getId(), "/emp" + receipt));
             return;
         }
         notifier.send(NotificationType.DELIVERY_SHIPPED, title, message, null,
-                Target.user(requester.getId(), "/emp/receipts"),
-                Target.storeOwners(requester.getStore().getId(), "/owner/receipts"));
+                Target.user(requester.getId(), "/emp" + receipt),
+                Target.storeOwners(requester.getStore().getId(), "/owner" + receipt));
     }
 
     @Transactional
@@ -215,6 +245,10 @@ public class DeliveryService {
 
         if (delivery.getStatus() != DeliveryStatus.SHIPPING) {
             throw new InoutException(ErrorCode.INVALID_DELIVERY_STATUS, "배송 중 상태에서만 배송 완료 처리가 가능합니다.");
+        }
+        // 본사 구매 발주는 배송만 끝내면 본사 재고가 늘지 않는다. 입고(HqInboundService.receive)로 처리한다.
+        if (delivery.getOrderRequest().isHqPurchase()) {
+            throw new InoutException(ErrorCode.INVALID_DELIVERY_STATUS, "본사 창고 입고 건은 [입고 완료]로 처리해 주세요.");
         }
 
         delivery.completeDelivery(deliveredAt);

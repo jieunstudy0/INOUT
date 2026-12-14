@@ -32,6 +32,14 @@ public interface UserRepository extends JpaRepository<User, Long>{
     @Query("SELECT u FROM User u WHERE u.id = :id")
     Optional<User> findByIdForUpdate(@Param("id") Long id);
 
+    /** 여러 사람을 권한까지 한 번에 (목록에 이름과 역할을 함께 보일 때) */
+    @EntityGraph(attributePaths = {"userRoles", "userRoles.role"})
+    java.util.List<User> findAllByIdIn(java.util.Collection<Long> ids);
+
+    /** 본사 [가입 승인]: 승인 대기 중인 가입 신청 */
+    @org.springframework.data.jpa.repository.EntityGraph(attributePaths = "requestedStore")
+    java.util.List<User> findAllByStatusAndDeletedFalseOrderByIdAsc(com.jstudy.inout.common.auth.entity.UserStatus status);
+
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("UPDATE User u SET u.todayUsedDeposit = 0")
     int resetAllTodayUsedDeposit();

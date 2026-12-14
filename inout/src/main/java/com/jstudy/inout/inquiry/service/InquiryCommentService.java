@@ -31,6 +31,14 @@ public class InquiryCommentService {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new InoutException(ErrorCode.USER_NOT_FOUND));
 
+        boolean isAuthor = inquiry.getAuthor().getId().equals(userId);
+        boolean isHq = hasRole(user, "ROLE_ADMIN");
+        boolean isStoreOwner = hasRole(user, "ROLE_OWNER") && user.getStore() != null && inquiry.getAuthor().getStore() != null
+                && user.getStore().getId().equals(inquiry.getAuthor().getStore().getId());
+        if (!isAuthor && !isHq && !isStoreOwner) {   // 문의를 볼 수 있는 사람만 쓴다 (InquiryService.getInquiryDetail과 같은 기준)
+            throw new InoutException(ErrorCode.FORBIDDEN, "이 문의에 글을 쓸 수 없습니다.");
+        }
+
         InquiryComment parent = null;
         if (request.getParentId() != null) {
             parent = commentRepository.findById(request.getParentId())
@@ -46,9 +54,14 @@ public class InquiryCommentService {
                 .author(user)
                 .content(request.getContent())
                 .parent(parent)
+                .answer(inquiry.isReceivedBy(userId, isHq, isStoreOwner ? user.getStore().getId() : null))
                 .build();
 
         return commentRepository.save(comment).getId();
+    }
+
+    private static boolean hasRole(User user, String roleName) {
+        return user.getUserRoles().stream().anyMatch(ur -> roleName.equals(ur.getRole().getRoleName()));
     }
 
     @Transactional

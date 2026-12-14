@@ -1,13 +1,20 @@
 package com.jstudy.inout.common.config;
 
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.jstudy.inout.common.auth.entity.Role;
+import com.jstudy.inout.common.auth.entity.User;
+import com.jstudy.inout.common.auth.entity.UserRole;
+import com.jstudy.inout.common.auth.entity.UserStatus;
+import com.jstudy.inout.common.auth.dto.CustomUserDetails;
 import com.jstudy.inout.common.mail.config.MailComponent;
 import com.jstudy.inout.delivery.service.DeliveryService;
+import com.jstudy.inout.inquiry.service.InquiryCommentService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -33,6 +40,9 @@ class SecurityPathAclSmokeTest {
     @MockBean
     private DeliveryService deliveryService;
 
+    @MockBean
+    private InquiryCommentService inquiryCommentService;
+
     @Test
     @DisplayName("ACL - EMPLOYEE가 OWNER 배송 API 호출 시 403 AUTH_403")
     @WithMockUser(roles = "EMPLOYEE")
@@ -49,6 +59,15 @@ class SecurityPathAclSmokeTest {
         mockMvc.perform(get("/api/owner/dashboard/summary"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.header.resultCode").value("AUTH_403"));
+    }
+
+    @Test
+    @DisplayName("ACL - 점주는 전 매장 금액이 담긴 본사 대시보드 API를 부를 수 없다")
+    @WithMockUser(roles = "OWNER")
+    void ownerCannotAccessAdminDashboard() throws Exception {
+        for (String url : new String[] {"/api/admin/dashboard/board", "/api/admin/dashboard/statistics"}) {
+            mockMvc.perform(get(url)).andExpect(status().isForbidden());
+        }
     }
 
     @Test
@@ -92,14 +111,15 @@ class SecurityPathAclSmokeTest {
     }
 
     @Test
-    @DisplayName("ACL - OWNER가 문의 댓글 작성 시 메서드 보안 거부 403 AUTH_403")
-    @WithMockUser(roles = "OWNER")
-    void ownerCannotCreateInquiryComment() throws Exception {
+    @DisplayName("ACL - 점주는 문의 답변 API를 부를 수 있다 (어느 문의에 쓸 수 있는지는 서비스가 확인)")
+    void ownerCanCallInquiryComment() throws Exception {
+        User owner = User.builder().id(1L).email("owner@acl-test.com").password("x").status(UserStatus.ACTIVE).build();
+        owner.getUserRoles().add(UserRole.builder().user(owner).role(Role.builder().roleName("ROLE_OWNER").build()).build());
         mockMvc.perform(post("/api/inquiry/1/comments")
+                        .with(user(new CustomUserDetails(owner)))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"content\":\"test\"}"))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.header.resultCode").value("AUTH_403"));
+                .andExpect(status().isOk());
     }
 
     @Test
@@ -107,5 +127,23 @@ class SecurityPathAclSmokeTest {
     void anonymousCannotAccessOwnerApi() throws Exception {
         mockMvc.perform(get("/api/owner/users"))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("ACL - 직원은 점주·본사 근로계약서 API를, 점주는 본사 API를 부를 수 없다")
+    @WithMockUser(roles = "EMPLOYEE")
+    void contractApisByRole_employee() throws Exception {
+        for (String url : new String[] {"/api/owner/contracts", "/api/owner/contracts/1", "/api/admin/contracts", "/api/admin/contracts/1"}) {
+            mockMvc.perform(get(url)).andExpect(status().isForbidden());
+        }
+    }
+
+    @Test
+    @DisplayName("ACL - 점주는 본사·직원 근로계약서 API를 부를 수 없다")
+    @WithMockUser(roles = "OWNER")
+    void contractApisByRole_owner() throws Exception {
+        for (String url : new String[] {"/api/admin/contracts", "/api/admin/contracts/1", "/api/emp/contracts", "/api/emp/contracts/1"}) {
+            mockMvc.perform(get(url)).andExpect(status().isForbidden());
+        }
     }
 }

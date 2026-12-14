@@ -20,6 +20,7 @@ public class DummyDataScheduler {
         try {
             dummyDataService.clearAllData();      
             dummyDataService.generateDummyData(); 
+            dummyDataService.settleDemoNotifications();
             log.info("✅ 정기 데이터 리셋이 완료되었습니다.");
         } catch (Exception e) {
             log.error("❌ 정기 데이터 리셋 중 오류 발생", e);

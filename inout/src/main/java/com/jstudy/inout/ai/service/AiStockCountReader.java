@@ -4,7 +4,6 @@ import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
@@ -40,6 +39,12 @@ public class AiStockCountReader {
     private static final int MAX_RETRY_ATTEMPTS = 2;
     private static final long RETRY_BACKOFF_MS = 1_500L;
     private static final int MAX_QTY = 99_999;
+    /**
+     * 기록보다 이만큼(또는 기록의 2배) 넘게 늘어난 값은 '확인 필요'로 바꾼다.
+     * 줄을 그어 지운 숫자를 새 숫자와 이어 붙여 읽으면(4 지우고 6 → 46) 이런 모양이 된다.
+     * 값은 지우지 않는다 — 정말 많이 늘었을 수도 있으니 직원이 영수증과 비교해 고른다.
+     */
+    private static final int SUSPICIOUS_INCREASE = 20;
 
     private final ObjectMapper objectMapper;
 
@@ -69,8 +74,9 @@ public class AiStockCountReader {
                     "AI 읽기를 사용할 수 없습니다. 영수증을 보고 실재고를 직접 입력해 주세요.");
         }
         String text = callGemini(image, mimeType, buildPrompt(expectedSheetCode, lines));
-        Set<Integer> validLineNos = lines.stream().map(StockCountLineResponse::getLineNo).collect(Collectors.toSet());
-        return parse(text, validLineNos);
+        Map<Integer, Integer> recordedQtyByLine = new HashMap<>();
+        lines.forEach(l -> recordedQtyByLine.put(l.getLineNo(), l.getSystemQty()));
+        return parse(text, recordedQtyByLine);
     }
 
     String buildPrompt(String expectedSheetCode, List<StockCountLineResponse> lines) {
@@ -88,14 +94,16 @@ public class AiStockCountReader {
                 - 인쇄된 숫자(기록 칸)를 실재고로 옮기지 마라. 손으로 쓴 숫자만 읽는다.
                 - 칸이 비었거나, 줄을 그어 지웠거나, 숫자를 알아볼 수 없으면 countedQty는 null, confident는 false.
                 - 숫자는 읽었지만 다른 숫자와 헷갈릴 수 있으면(예: 1과 7, 4와 9, 0과 6) confident는 false.
-                - 고쳐 쓴 숫자가 있으면 마지막에 쓴 숫자를 읽고 confident는 false.
+                - 줄을 그어 지운 숫자는 숫자로 읽지 마라. 지운 숫자를 옆에 새로 쓴 숫자와 이어 붙여 한 숫자로 만들지 마라.
+                  예: 4에 줄을 긋고 옆에 6을 썼으면 46이 아니라 6이다.
+                - 지우거나 고쳐 쓴 흔적이 있으면 마지막에 쓴 숫자만 읽고 corrected는 true, confident는 false.
                 - 아래 목록에 없는 줄 번호는 만들지 마라.
 
                 줄 목록:
                 %s
 
                 JSON 객체 하나만 반환하라:
-                {"sheetCode": "영수증 상단 번호 또는 null", "lines": [{"lineNo": 1, "countedQty": 3, "confident": true}]}
+                {"sheetCode": "영수증 상단 번호 또는 null", "lines": [{"lineNo": 1, "countedQty": 3, "confident": true, "corrected": false}]}
                 """.formatted(expectedSheetCode, lineList);
     }
 
@@ -159,8 +167,11 @@ public class AiStockCountReader {
     /**
      * 모델이 준 JSON을 검사해 받아들일 값만 남긴다.
      * 목록에 없는 줄 번호, 정수가 아니거나 범위를 벗어난 수량은 "읽지 못함"(null)으로 바꾼다.
+     * 모델이 확실하다고 해도, 고쳐 쓴 칸이거나 기록보다 크게 늘어난 값은 '확인 필요'로 낮춘다.
+     *
+     * @param recordedQtyByLine 줄 번호 → 실사표 출력 때의 기록 수량 (AI에게는 보내지 않고 검사에만 쓴다)
      */
-    Result parse(String text, Set<Integer> validLineNos) {
+    Result parse(String text, Map<Integer, Integer> recordedQtyByLine) {
         JsonNode root;
         try {
             root = objectMapper.readTree(stripCodeFence(text));
@@ -179,7 +190,7 @@ public class AiStockCountReader {
                 continue;
             }
             int lineNo = node.path("lineNo").asInt();
-            if (!validLineNos.contains(lineNo)) {
+            if (!recordedQtyByLine.containsKey(lineNo)) {
                 continue;
             }
             JsonNode qtyNode = node.path("countedQty");
@@ -187,10 +198,21 @@ public class AiStockCountReader {
             if (qtyNode.isIntegralNumber() && qtyNode.asInt() >= 0 && qtyNode.asInt() <= MAX_QTY) {
                 qty = qtyNode.asInt();
             }
-            boolean confident = qty != null && node.path("confident").asBoolean(false);
+            boolean confident = qty != null
+                    && node.path("confident").asBoolean(false)
+                    && !node.path("corrected").asBoolean(false)
+                    && !suspiciousIncrease(recordedQtyByLine.get(lineNo), qty);
             readings.put(lineNo, new AiReading(qty, confident));
         }
         return new Result(sheetCode, readings);
+    }
+
+    /** 기록보다 크게 늘어난 값인지 — 지운 숫자를 이어 붙여 읽었을 때 흔한 모양 */
+    static boolean suspiciousIncrease(Integer recorded, int qty) {
+        if (recorded == null) {
+            return false;
+        }
+        return qty - recorded > Math.max(SUSPICIOUS_INCREASE, recorded * 2);
     }
 
     private static String stripCodeFence(String text) {

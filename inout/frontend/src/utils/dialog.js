@@ -31,7 +31,10 @@ const DANGER_WORDS = ['삭제', '반려', '취소', '비활성', '로그아웃']
 
 /**
  * 예/아니요 확인. true = 확인, false = 취소.
- * options: { title, confirmLabel, cancelLabel, danger } — danger를 생략하면 문구로 판단한다(삭제·반려 등).
+ * options: { title, subtitle, confirmLabel, cancelLabel, danger, details, notes, notesTone }
+ *   - danger를 생략하면 문구로 판단한다(삭제·반려 등).
+ *   - details: [{ label, value, strong?, tone? }] — 회색 요약 줄 (금액·수량·대상 등). 돈·재고가 바뀌는 처리는 꼭 넣는다.
+ *   - notes: ['…'] — 점 목록 안내 (되돌릴 수 없음, 결과 등). notesTone: 'danger'면 빨강.
  */
 export function confirmDialog(message, options = {}) {
   const danger = options.danger ?? DANGER_WORDS.some((w) => message.includes(w));
@@ -40,7 +43,7 @@ export function confirmDialog(message, options = {}) {
 
 /**
  * 한 줄 입력. 입력값(앞뒤 공백 제거) 또는 취소하면 null.
- * options: { title, defaultValue, placeholder, required, confirmLabel }
+ * options: { title, subtitle, defaultValue, placeholder, required, confirmLabel, details, notes, maxLength }
  */
 export function promptDialog(message, options = {}) {
   return open({ kind: 'prompt', message, ...options });

@@ -2,31 +2,24 @@ package com.jstudy.inout.common.config;
 
 import com.jstudy.inout.common.auth.entity.*;
 import com.jstudy.inout.common.auth.repository.*;
-import com.jstudy.inout.delivery.entity.*;
 import com.jstudy.inout.delivery.repository.DeliveryRepository;
-import com.jstudy.inout.delivery.service.DeliveryService;
 import com.jstudy.inout.inquiry.repository.InquiryCommentRepository;
 import com.jstudy.inout.inquiry.repository.InquiryRepository;
 import com.jstudy.inout.leave.repository.AnnualLeaveRepository;
-import com.jstudy.inout.order.entity.*;
+import com.jstudy.inout.leave.repository.LeaveDraftRepository;
+import com.jstudy.inout.stock.repository.ItemSupplyCostRepository;
 import com.jstudy.inout.order.repository.*;
-import com.jstudy.inout.payment.entity.*;
 import com.jstudy.inout.payment.repository.*;
-import com.jstudy.inout.stock.entity.*;
 import com.jstudy.inout.stock.repository.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Profile;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Random;
-import java.util.concurrent.ThreadLocalRandom;
+import java.util.Map;
 
 @Slf4j
 @Service
@@ -38,16 +31,18 @@ public class DummyDataService {
     private final StoreRepository storeRepository;
     private final UserRepository userRepository;
     private final UserRoleRepository userRoleRepository;
-    private final PasswordEncoder passwordEncoder;
     private final RefreshTokenRepository refreshTokenRepository;
     private final ItemCategoryRepository categoryRepository;
     private final ItemRepository itemRepository;
+    private final com.jstudy.inout.stock.repository.VendorRepository vendorRepository;
     private final StockReceivingHistoryRepository receivingHistoryRepository;
     private final StockUsageHistoryRepository usageHistoryRepository;
     private final DepositAccountRepository depositAccountRepository;
     private final DepositHistoryRepository depositHistoryRepository;
     private final ChargeRequestRepository chargeRequestRepository;
     private final AnnualLeaveRepository annualLeaveRepository;
+    private final LeaveDraftRepository leaveDraftRepository;
+    private final ItemSupplyCostRepository itemSupplyCostRepository;
     private final OrderRequestRepository orderRequestRepository;
     private final OrderDetailRepository orderDetailRepository;
     private final DeliveryRepository deliveryRepository;
@@ -60,6 +55,8 @@ public class DummyDataService {
     private final com.jstudy.inout.stock.repository.StoreStockRepository storeStockRepository;
     private final com.jstudy.inout.request.repository.ChangeRequestRepository changeRequestRepository;
     private final com.jstudy.inout.notification.repository.NotificationRepository notificationRepository;
+    private final com.jstudy.inout.common.config.demo.DemoDataGenerator demoDataGenerator;
+    private final org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
 
     @Transactional
     public void clearAllData() {
@@ -78,7 +75,8 @@ public class DummyDataService {
         stockCountSheetRepository.flush();
         storeStockHistoryRepository.deleteAllInBatch();
         storeStockRepository.deleteAllInBatch();
-        changeRequestRepository.deleteAllInBatch();
+        changeRequestRepository.deleteAll();   // 품목·처리 기록은 cascade로 함께 지운다
+        changeRequestRepository.flush();
         notificationRepository.deleteAllInBatch();
 
         // 1) 최하위 자식
@@ -94,6 +92,7 @@ public class DummyDataService {
         orderRequestRepository.deleteAllInBatch();
 
         annualLeaveRepository.deleteAllInBatch();
+        leaveDraftRepository.deleteAllInBatch();
         chargeRequestRepository.deleteAllInBatch();
         depositHistoryRepository.deleteAllInBatch();
         depositAccountRepository.deleteAllInBatch();
@@ -102,7 +101,9 @@ public class DummyDataService {
         receivingHistoryRepository.deleteAllInBatch();
 
         // 2) intermediate
+        itemSupplyCostRepository.deleteAllInBatch();   // 상품·공급처를 참조하므로 그 앞에
         itemRepository.deleteAllInBatch();
+        vendorRepository.deleteAllInBatch();   // 상품·발주가 협력사를 참조하므로 그 뒤에
         categoryRepository.deleteAllInBatch();
 
         safeClearRefreshTokens();
@@ -132,196 +133,57 @@ public class DummyDataService {
     @Transactional
     public void generateDummyData() {
         log.info("데모용 더미 데이터를 새롭게 생성합니다...");
-        String defaultPw = passwordEncoder.encode("inout1234!");
-
-        Role adminRole = roleRepository.save(Role.builder().roleName("ROLE_ADMIN").build());
-        Role ownerRole = roleRepository.save(Role.builder().roleName("ROLE_OWNER").build());
-        Role empRole = roleRepository.save(Role.builder().roleName("ROLE_EMPLOYEE").build());
-
-        Store hq = storeRepository.save(Store.builder().name("본사").address("서울 강남구").phone("02-000-0000").build());
-        List<Store> branches = new ArrayList<>();
-        for (int i = 1; i <= 5; i++) {
-            branches.add(storeRepository.save(Store.builder().name("지점 " + i + "호").address("서울 마포구 " + i + "길").phone("02-111-100" + i).build()));
-        }
-
-        User admin1 = createUser("admin1@test.com", "김본사", null, defaultPw, adminRole);
-        User admin2 = createUser("admin2@test.com", "이본사", null, defaultPw, adminRole);
-
-        
-        for (int i = 0; i < branches.size(); i++) {
-            Store branch = branches.get(i);
-            createUser("owner" + (i + 1) + "@test.com", "점주" + (i + 1), branch, defaultPw, ownerRole);
-            createDepositAccount(branch, 50_000_000L, admin1); 
-        }
-
-      
-        List<User> employees = new ArrayList<>();
-        for (int i = 1; i <= 20; i++) {
-            UserStatus status = (i == 20) ? UserStatus.ON_LEAVE : UserStatus.ACTIVE;
-            Store assignedStore = branches.get(i % 5);
-            User emp = createUser("emp" + i + "@test.com", "직원" + i, assignedStore, defaultPw, empRole);
-            emp.updateStatusAndStore(status, assignedStore);
-            // emp19: 로그인 실패 잠금 시연용
-            if (i == 19) {
-                for (int f = 0; f < 5; f++) {
-                    emp.increaseFailedAttempt();
-                }
-            }
-            employees.add(emp);
-        }
-
-   
-        ItemCategory catCoffee = categoryRepository.save(ItemCategory.builder().categoryName("커피/원두").build());
-        ItemCategory catSupply = categoryRepository.save(ItemCategory.builder().categoryName("소모품/포장재").build());
-
-        List<Item> items = new ArrayList<>();
-        for (int i = 1; i <= 15; i++) {
-            items.add(createItem("원두 블렌드 Type-" + i, catCoffee, 15000L + (i * 1000), 10, 100, admin1));
-        }
-        for (int i = 1; i <= 3; i++) {
-            items.add(createItem("테이크아웃 컵 " + i + "oz", catSupply, 45000L, 10, 5, admin1));
-        }
-        items.add(createItem("바닐라 시럽 1L", catSupply, 12000L, 10, 0, admin1));
-        items.add(createItem("헤이즐넛 시럽 1L", catSupply, 12000L, 10, 0, admin1));
-
-   
-        Random random = new Random();
-        for (int i = 0; i < employees.size(); i++) {
-            User emp = employees.get(i);
-            Item orderItem = items.get(random.nextInt(15)); 
-
-            int mod = i % 5;
-            if (mod == 0) {
-                createOrder(emp, orderItem, 5, OrderStatus.REQUESTED, OrderDetailStatus.WAITING, null);
-            } else if (mod == 1) {
-                OrderRequest order = createOrder(emp, orderItem, 2, OrderStatus.ORDERED, OrderDetailStatus.WAITING, null);
-                deductDeposit(emp, order.getTotalPrice(), order.getId());
-            } else if (mod == 2) {
-                OrderRequest order = createOrder(emp, orderItem, 3, OrderStatus.APPROVED, OrderDetailStatus.APPROVED, null);
-                deductDeposit(emp, order.getTotalPrice(), order.getId());
-                deductStock(orderItem, 3, admin1, order.getId());
-                createDelivery(order, DeliveryStatus.READY);
-            } else if (mod == 3) {
-                OrderRequest order = createOrder(emp, orderItem, 10, OrderStatus.REJECTED, OrderDetailStatus.REJECTED, "재고 부족으로 인한 반려");
-                deductDeposit(emp, order.getTotalPrice(), order.getId());
-                refundDeposit(emp, order.getTotalPrice(), order.getId(), admin1);
-            } else if (mod == 4) {
-                OrderRequest order = createOrder(emp, orderItem, 5, OrderStatus.APPROVED, OrderDetailStatus.APPROVED, null);
-                deductDeposit(emp, order.getTotalPrice(), order.getId());
-                deductStock(orderItem, 5, admin1, order.getId());
-                createDelivery(order, DeliveryStatus.COMPLETED);
-            }
-        }
+        demoDataGenerator.generate();
         log.info("더미 데이터 세팅이 완료되었습니다! (3역할: ADMIN / OWNER / EMPLOYEE)");
     }
 
-    private User createUser(String email, String name, Store store, String pw, Role role) {
-        User user = userRepository.save(User.builder()
-                .email(email)
-                .password(pw)
-                .name(name)
-                .phone("010-0000-0000")
-                .birthday(LocalDate.of(1990, 1, 1))
-                .store(store)
-                .status(UserStatus.ACTIVE)
-                .deleted(false)
-                .isLocked(false)
-                .loginFailCount(0)
-                .build());
-        userRoleRepository.save(UserRole.builder().user(user).role(role).build());
-        return user;
-    }
-
-  
-    private void createDepositAccount(Store store, Long amount, User admin) {
-        if (store == null) {
-            log.warn("store가 null이므로 DepositAccount를 생성하지 않습니다.");
-            return;
+    /**
+     * 알림 정리. 알림은 커밋 이후 다른 스레드에서 저장되므로, 저장이 끝나기를 잠깐 기다린 뒤
+     * 생성 시각을 지난 7일 안으로 흩고 사람마다 최근 3건만 안 읽음으로 남긴다 (모두 "방금 전"으로 보이지 않게).
+     * 트랜잭션 밖에서 불러야 한다 (generateDummyData 커밋 이후).
+     */
+    public void settleDemoNotifications() {
+        long last = -1;
+        for (int i = 0; i < 30; i++) {
+            long count = notificationRepository.count();
+            if (count > 0 && count == last) {
+                break;
+            }
+            last = count;
+            try {
+                Thread.sleep(500);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            }
         }
 
-        DepositAccount account = depositAccountRepository.save(
-                DepositAccount.builder()
-                        .store(store) 
-                        .balance(amount)
-                        .build()
-        );
-
-        depositHistoryRepository.save(DepositHistory.builder()
-                .depositAccount(account)
-                .type(TransactionType.CHARGE)
-                .amount(amount)
-                .balanceAfter(account.getBalance())
-                .description("테스트 매장 초기 지원금")
-                .processedBy(admin != null ? admin.getId() : null)
-                .build());
-    }
-
-    private Item createItem(String name, ItemCategory cat, Long price, int minStock, int initialStock, User admin) {
-        Item item = itemRepository.save(Item.builder().name(name).category(cat).unitPrice(price)
-                .minStockLevel(minStock).currentStock(initialStock).unitDescription("EA").deleted(false).build());
-        if (initialStock > 0) {
-            receivingHistoryRepository.save(StockReceivingHistory.builder().item(item).user(admin)
-                    .receivingQuantity(initialStock).resultStock(initialStock).memo("초기 입고").build());
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                "SELECT `notification_id`, `recipient_id` FROM `notification` ORDER BY `recipient_id`, `notification_id` DESC");
+        LocalDateTime now = LocalDateTime.now();
+        Long recipient = null;
+        int rank = 0;
+        for (Map<String, Object> row : rows) {
+            Long id = ((Number) row.get("notification_id")).longValue();
+            Long to = ((Number) row.get("recipient_id")).longValue();
+            rank = to.equals(recipient) ? rank + 1 : 0;
+            recipient = to;
+            // 최신 알림부터 몇 시간씩 앞으로 당긴다 (최근 3건은 오늘, 그다음은 하루 이상 전)
+            LocalDateTime at = rank < 3 ? now.minusMinutes(20L + rank * 75L) : now.minusHours(20L + rank * 9L);
+            if (at.isBefore(now.minusDays(7))) {
+                at = now.minusDays(7).plusHours(rank % 24);
+            }
+            boolean read = rank >= 3;
+            jdbcTemplate.update("UPDATE `notification` SET `created_at` = ?, `is_read` = ?, `read_at` = ? WHERE `notification_id` = ?",
+                    java.sql.Timestamp.valueOf(at), read, read ? java.sql.Timestamp.valueOf(at.plusHours(1)) : null, id);
         }
-        return item;
-    }
-
-    private OrderRequest createOrder(User emp, Item item, int qty, OrderStatus status, OrderDetailStatus detailStatus, String rejectReason) {
-        long totalPrice = item.getUnitPrice() * qty;
-        OrderRequest order = orderRequestRepository.save(OrderRequest.builder()
-                .requestUser(emp).status(status).totalPrice(totalPrice).requestDate(LocalDateTime.now().minusDays(1))
-                .processDate(status != OrderStatus.REQUESTED ? LocalDateTime.now() : null)
-                .receiverName(emp.getName()).receiverPhone(emp.getPhone()).destinationAddress(emp.getStore() != null ? emp.getStore().getAddress() : "서울 강남구")
-                .rejectReason(rejectReason).build());
-
-        orderDetailRepository.save(OrderDetail.builder().orderRequest(order).item(item).requestQuantity(qty)
-                .itemPriceSnapshot(item.getUnitPrice()).status(detailStatus).build());
-        return order;
-    }
-
-    private void deductDeposit(User emp, Long amount, Long orderId) {
-        if (emp.getStore() == null) return;
-        DepositAccount acc = depositAccountRepository.findByStoreIdForUpdate(emp.getStore().getId()).orElseThrow();
-        acc.deductBalance(amount);
-        depositHistoryRepository.save(DepositHistory.builder().depositAccount(acc).type(TransactionType.PAYMENT)
-                .amount(amount).description("주문 결제").relatedOrderId(orderId).processedBy(emp.getId())
-                .balanceAfter(acc.getBalance()).build());
-    }
-
-    private void refundDeposit(User emp, Long amount, Long orderId, User admin) {
-        if (emp.getStore() == null) return;
-        DepositAccount acc = depositAccountRepository.findByStoreIdForUpdate(emp.getStore().getId()).orElseThrow();
-        acc.addBalance(amount);
-        depositHistoryRepository.save(DepositHistory.builder().depositAccount(acc).type(TransactionType.REFUND)
-                .amount(amount).description("주문 반려 환불").relatedOrderId(orderId).processedBy(admin != null ? admin.getId() : null)
-                .balanceAfter(acc.getBalance()).build());
-    }
-
-    private void deductStock(Item item, int qty, User admin, Long orderId) {
-        item.removeStock(qty);
-        usageHistoryRepository.save(StockUsageHistory.builder().item(item).user(admin)
-                .usageQuantity(qty).resultStock(item.getCurrentStock()).memo("발주 승인 (#" + orderId + ")").build());
-    }
-
-    private void createDelivery(OrderRequest order, DeliveryStatus status) {
-        boolean hasWaybill = status != DeliveryStatus.READY;
-        deliveryRepository.save(Delivery.builder().orderRequest(order).status(status)
-                .receiverName(order.getReceiverName()).receiverPhone(order.getReceiverPhone())
-                .destinationAddress(order.getDestinationAddress())
-                .carrier(hasWaybill ? DeliveryService.CARRIER_CJ : null)
-                .trackingNumber(hasWaybill ? generateCjStyleTrackingNumber() : null)
-                .shippedAt(hasWaybill ? LocalDateTime.now().minusDays(2) : null)
-                .deliveredAt(status == DeliveryStatus.COMPLETED ? LocalDateTime.now().minusHours(6) : null)
-                .build());
-    }
-
-    /** CJ대한통운 Mock 송장: 56 + 10자리 난수 */
-    private String generateCjStyleTrackingNumber() {
-        ThreadLocalRandom r = ThreadLocalRandom.current();
-        StringBuilder sb = new StringBuilder("56");
-        for (int i = 0; i < 10; i++) {
-            sb.append(r.nextInt(10));
-        }
-        return sb.toString();
+        // 실사표 번호를 그날 날짜로 바꿨으므로, 알림 문구에 남은 예전 번호도 바꾼다
+        // 예전 번호끼리 앞부분이 겹칠 수 있어(…-1902 / …-1902-2) 긴 번호부터 바꾼다
+        demoDataGenerator.renamedSheetCodes().entrySet().stream()
+                .sorted((x, y) -> y.getKey().length() - x.getKey().length())
+                .forEach(e -> jdbcTemplate.update(
+                        "UPDATE `notification` SET `title` = REPLACE(`title`, ?, ?), `message` = REPLACE(`message`, ?, ?)",
+                        e.getKey(), e.getValue(), e.getKey(), e.getValue()));
+        log.info("[데모 데이터] 알림 {}건의 시각·읽음 상태를 정리했습니다.", rows.size());
     }
 }

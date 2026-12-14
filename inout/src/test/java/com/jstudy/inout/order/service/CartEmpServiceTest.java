@@ -62,7 +62,7 @@ class CartEmpServiceTest {
 
         given(cartRepository.findByUser_Id(userId)).willReturn(Optional.of(cart));
         given(itemRepository.findById(100L)).willReturn(Optional.of(item));
-        given(cartDetailRepository.findByCartAndItem(cart, item)).willReturn(Optional.of(existingDetail));
+        given(cartDetailRepository.findFirstByCartAndItemAndDeletedFalseOrderByCartDetailIdDesc(cart, item)).willReturn(Optional.of(existingDetail));
 
         cartEmpService.addToCart(userId, request);
 
@@ -93,7 +93,7 @@ class CartEmpServiceTest {
 
         given(orderRequestRepository.findWithDetailsGraphById(pastOrderId)).willReturn(Optional.of(pastOrder));
         given(cartRepository.findByUser_Id(userId)).willReturn(Optional.of(cart));
-        given(cartDetailRepository.findByCartAndItem(any(), any())).willReturn(Optional.empty());
+        given(cartDetailRepository.findFirstByCartAndItemAndDeletedFalseOrderByCartDetailIdDesc(any(), any())).willReturn(Optional.empty());
 
         cartEmpService.reOrder(userId, pastOrderId);
 

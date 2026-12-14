@@ -35,29 +35,16 @@ public class StockCountScanService {
     private final AiStockCountReader aiStockCountReader;
     private final ImageService imageService;
 
+    /** [영수증 인식] 제출 전: AI가 읽은 숫자를 참고값으로 채운다. */
     public StockCountSheetResponse scan(Long userId, Long sheetId, MultipartFile photo) {
-        if (photo == null || photo.isEmpty()) {
-            throw new InoutException(ErrorCode.FILE_EMPTY);
-        }
-        if (photo.getSize() > MAX_PHOTO_BYTES) {
-            throw new InoutException(ErrorCode.FILE_TOO_LARGE);
-        }
-        String extension = FileStorageUtil.extractAllowedExtension(photo.getOriginalFilename(), PHOTO_EXTENSIONS)
-                .toLowerCase(Locale.ROOT);
+        String extension = checkPhoto(photo);
 
         // 1) 조회: 소속 매장의 작성 중인 실사표인지 확인하고 줄 목록을 가져온다.
         StockCountSheetResponse sheet = stockCountService.getSheetForScan(userId, sheetId);
 
         // 2) AI 호출 (트랜잭션 밖)
-        byte[] bytes;
-        try {
-            bytes = photo.getBytes();
-        } catch (IOException e) {
-            log.error("[재고 실사] 사진 읽기 실패", e);
-            throw new InoutException(ErrorCode.FILE_UPLOAD_ERROR, "사진을 읽지 못했습니다. 다시 올려 주세요.");
-        }
         AiStockCountReader.Result result = aiStockCountReader.read(
-                bytes, MIME_BY_EXTENSION.get(extension), sheet.getSheetCode(), sheet.getLines());
+                bytesOf(photo), MIME_BY_EXTENSION.get(extension), sheet.getSheetCode(), sheet.getLines());
 
         // 3) 저장: 사진 파일과 읽은 값을 기록한다. 그사이 제출됐으면 상태 검사에서 막힌다.
         String photoUrl = imageService.uploadImage(photo);
@@ -69,6 +56,48 @@ public class StockCountScanService {
                 sheetId, result.readings().values().stream().filter(r -> r.qty() != null).count(),
                 sheet.getLines().size(), matched);
         return stockCountService.getSheet(userId, sheetId);
+    }
+
+    /**
+     * [영수증 첨부] 직접 입력해 제출한 뒤: 손으로 적은 영수증 사진을 붙이고, AI가 읽은 숫자를 제출한 숫자와 대조용으로 남긴다.
+     * 제출한 실재고와 매장 재고는 바꾸지 않는다. 사진이 이미 있는 실사표(영수증 인식·첨부 완료)는 막는다.
+     */
+    public StockCountSheetResponse attachReceipt(Long userId, Long sheetId, MultipartFile photo) {
+        String extension = checkPhoto(photo);
+
+        // 1) 조회: 소속 매장 실사표 + 제출 이후 + 사진 없음
+        StockCountSheetResponse sheet = stockCountService.getSheetForAttach(userId, sheetId);
+
+        // 2) AI 호출 (트랜잭션 밖) — 실패하면 사진도 저장하지 않는다
+        AiStockCountReader.Result result = aiStockCountReader.read(
+                bytesOf(photo), MIME_BY_EXTENSION.get(extension), sheet.getSheetCode(), sheet.getLines());
+
+        // 3) 저장: 그사이 다른 사람이 먼저 첨부했으면 상태 검사에서 막힌다
+        String photoUrl = imageService.uploadImage(photo);
+        Boolean matched = result.sheetCode() == null ? null
+                : normalize(result.sheetCode()).equals(normalize(sheet.getSheetCode()));
+        stockCountService.recordAttachedReceipt(sheetId, result.readings(), matched, photoUrl);
+        return stockCountService.getSheet(userId, sheetId);
+    }
+
+    private String checkPhoto(MultipartFile photo) {
+        if (photo == null || photo.isEmpty()) {
+            throw new InoutException(ErrorCode.FILE_EMPTY);
+        }
+        if (photo.getSize() > MAX_PHOTO_BYTES) {
+            throw new InoutException(ErrorCode.FILE_TOO_LARGE);
+        }
+        return FileStorageUtil.extractAllowedExtension(photo.getOriginalFilename(), PHOTO_EXTENSIONS)
+                .toLowerCase(Locale.ROOT);
+    }
+
+    private byte[] bytesOf(MultipartFile photo) {
+        try {
+            return photo.getBytes();
+        } catch (IOException e) {
+            log.error("[재고 실사] 사진 읽기 실패", e);
+            throw new InoutException(ErrorCode.FILE_UPLOAD_ERROR, "사진을 읽지 못했습니다. 다시 올려 주세요.");
+        }
     }
 
     /** 사진에서 읽은 번호는 공백·하이픈이 빠지거나 섞일 수 있어 글자와 숫자만 비교한다. */

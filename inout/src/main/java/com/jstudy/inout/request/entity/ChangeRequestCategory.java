@@ -17,6 +17,8 @@ public enum ChangeRequestCategory {
     LEAVE_CHANGE("연차 변경·취소", Handler.OWNER),
     /** 내 정보·근무 정보 */
     PROFILE_CHANGE("내 정보 수정", Handler.OWNER),
+    /** 매장 예치금 충전 요청 — 직원이 점주에게. 점주가 본사에 충전 신청한다 (본사 신청은 점주만 할 수 있다) */
+    DEPOSIT_CHARGE("예치금 충전 요청", Handler.OWNER),
     /** 그 밖의 매장 요청 */
     OTHER("기타", Handler.OWNER);
 
@@ -34,6 +36,21 @@ public enum ChangeRequestCategory {
 
     public Handler getHandler() {
         return handler;
+    }
+
+    /** 보낸 사람 개인의 일이라 같은 매장의 다른 직원에게는 보이지 않는 종류 (점주는 처리해야 하므로 본다) */
+    public boolean isPersonal() {
+        return this == LEAVE_CHANGE || this == PROFILE_CHANGE;
+    }
+
+    /** 이 종류가 가리키는 대상. 점주는 이 대상을 요청 상세에서 바로 고친다 (OwnerResolveService). 대상이 없는 종류는 NONE */
+    public ChangeRequestRefType targetType() {
+        return switch (this) {
+            case STOCK_CORRECTION -> ChangeRequestRefType.STORE_STOCK;
+            case ORDER_CHANGE -> ChangeRequestRefType.ORDER;
+            case LEAVE_CHANGE -> ChangeRequestRefType.LEAVE;
+            default -> ChangeRequestRefType.NONE;
+        };
     }
 
     /** 처리하는 쪽: 소속 매장 점주 / 본사 */

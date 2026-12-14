@@ -1,230 +1,175 @@
-import { useState, useEffect, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { getEmpDashboardSummary } from '../../api/dashboardEmpApi';
-import { getMyOrderHistory } from '../../api/orderEmpApi';
-import { getMyLeaveList } from '../../api/vacationEmpApi';
+import { getPendingReceipts, getStoreStocks } from '../../api/storeStockApi';
+import { getStockCountSheets } from '../../api/stockCountApi';
+import { getStoreChangeRequestCounts } from '../../api/changeRequestApi';
+import { getEmpStockDetail } from '../../api/stockEmpApi';
+import { addToCart, getCart } from '../../api/cartEmpApi';
 import DashboardShell from '../../components/dashboard/DashboardShell';
-import KpiCard from '../../components/dashboard/KpiCard';
-import QuickTasks from '../../components/dashboard/QuickTasks';
-import DashboardPanel, { ProgressBar } from '../../components/dashboard/DashboardPanel';
-import RecentActivityTable from '../../components/dashboard/RecentActivityTable';
-import StatusBadge from '../../components/dashboard/StatusBadge';
+import DashboardPanel, { Row, Tag } from '../../components/dashboard/DashboardPanel';
+import TaskPanel from '../../components/dashboard/TaskPanel';
+import WorkStatusTable from '../../components/dashboard/WorkStatusTable';
+import { task } from '../../utils/dashboardTask';
+import { useParts } from '../../utils/useParts';
+import { shortDate, withOthers, withUnit } from '../../utils/format';
+import { dispatchHeaderRefresh } from '../../utils/headerSync';
+import { Toast } from '../../utils/toast';
+
+const LOADERS = {
+  summary: getEmpDashboardSummary,
+  receipts: () => getPendingReceipts('emp'),
+  sheets: getStockCountSheets,
+  stocks: () => getStoreStocks('emp'),
+  cart: getCart,
+  requests: () => Promise.all(['TO_HQ', 'TO_OWNER'].map((view) => getStoreChangeRequestCounts({ view, mineOnly: true }))),
+};
+
+const MAX_LOW = 5;
+
+/** 도착해서 수령 확인만 남은 배송 (보충 발송은 아직 오는 중이다) */
+const hasArrived = (r) => r.deliveryStatus === 'COMPLETED' && !r.resend;
+const itemsOf = (r) => withOthers(r.lines[0]?.itemName ?? '품목 없음', r.lines.length);
+/** 끝나지 않은 요청 수 (단계별 건수에서 끝난 것을 뺀다) */
+const openRequests = (counts) => counts.REQUESTED + counts.RECEIVED + counts.COUNTED;
+/** 담을 수량: 안전재고까지 모자란 만큼에서 이미 도착했거나 오는 중인 것을 뺀다. 적어도 1 */
+const qtyToAdd = (s, onTheWay) => Math.max(1, s.minStockLevel - s.quantity - onTheWay);
+const sumOf = (lines, itemId, qty) => lines.filter((l) => l.itemId === itemId).reduce((n, l) => n + qty(l), 0);
+
+function BigButton({ to, title, sub, primary }) {
+  return (
+    <Link to={to} className={`flex flex-col items-center justify-center min-h-24 px-2 py-4 rounded-2xl border text-center ${
+      primary ? 'bg-indigo-600 border-indigo-600 text-white hover:bg-indigo-700' : 'bg-white border-slate-200 text-slate-900 hover:border-indigo-300'}`}>
+      <span className="text-sm sm:text-base font-semibold">{title}</span>
+      <span className={`mt-1 text-xs ${primary ? 'text-indigo-100' : 'text-slate-500'}`}>{sub}</span>
+    </Link>
+  );
+}
+
+/** 떨어져 가는 품목 한 줄. 이미 담았거나 오는 중이면 그렇다고 적어 두 번 주문하지 않게 한다 */
+function LowStockRow({ stock, arrived, coming, inCart, onAdd }) {
+  const [adding, setAdding] = useState(false);
+  const unit = stock.unitDescription || '개';
+  const qty = qtyToAdd(stock, arrived + coming);
+  const add = async () => { setAdding(true); await onAdd(stock, qty); setAdding(false); };
+  const notes = [
+    `기준 ${stock.minStockLevel}${unit}`,
+    arrived > 0 && `도착한 ${arrived}${unit} 수령 확인 전`,
+    coming > 0 && `${coming}${unit} 오는 중`,
+  ].filter(Boolean);
+  return (
+    <Row to={`/emp/stock-use/${stock.storeStockId}`} title={stock.itemName} sub={notes.join(' · ')}
+      right={<Tag tone={stock.quantity === 0 ? 'red' : 'orange'}>{stock.quantity === 0 ? '없음' : `${stock.quantity}${unit} 남음`}</Tag>}
+      action={inCart > 0 ? (
+        <Link to="/emp/cart" className="shrink-0 px-3 py-2 rounded-lg text-sm whitespace-nowrap bg-slate-100 text-slate-600">{inCart}{unit} 담김</Link>
+      ) : (
+        <button type="button" onClick={add} disabled={adding} aria-label={`${stock.itemName} ${qty}${unit} 장바구니에 담기`}
+          className="shrink-0 px-3 py-2 rounded-lg text-sm whitespace-nowrap border border-indigo-600 text-indigo-600 hover:bg-indigo-50 disabled:opacity-40">
+          {adding ? '담는 중' : '담기'}
+        </button>
+      )} />
+  );
+}
 
 export default function EmpDashboard() {
   const navigate = useNavigate();
-  const [data, setData] = useState(null);
-  const [recentOrders, setRecentOrders] = useState([]);
-  const [leaves, setLeaves] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const { parts, reload } = useParts(LOADERS);
+  const { summary, receipts, sheets, stocks, cart, requests } = parts;
 
-  const load = useCallback(() => {
-    setLoading(true);
-    Promise.all([
-      getEmpDashboardSummary(),
-      getMyOrderHistory().catch(() => []),
-      getMyLeaveList({ page: 0, size: 5 }).catch(() => ({ content: [] })),
-    ])
-      .then(([summary, orders, leavePage]) => {
-        setData(summary);
-        const list = Array.isArray(orders) ? orders : (orders?.content || []);
-        setRecentOrders(list.slice(0, 8));
-        setLeaves(leavePage?.content || (Array.isArray(leavePage) ? leavePage : []));
-      })
-      .catch(() => { /* interceptor */ })
-      .finally(() => setLoading(false));
-  }, []);
+  const arrived = receipts?.filter(hasArrived) ?? [];
+  const coming = receipts?.filter((r) => !hasArrived(r)) ?? [];
+  const arrivedLines = arrived.flatMap((r) => r.lines);
+  const comingLines = coming.flatMap((r) => r.lines);
+  // 안전재고에 견주어 많이 모자란 것부터
+  const low = (stocks?.filter((s) => s.low) ?? []).sort((a, b) => a.quantity / (a.minStockLevel || 1) - b.quantity / (b.minStockLevel || 1));
 
-  useEffect(() => { load(); }, [load]);
+  const tasks = [
+    task({ key: 'receipt', title: '도착한 배송 수령 확인', unit: '건', to: '/emp/receipts' }, receipts, () => {
+      const first = [...arrived].sort((a, b) => a.deliveredAt.localeCompare(b.deliveredAt))[0];
+      return {
+        count: arrived.length,
+        sub: first && `#${first.orderId} ${itemsOf(first)} · ${shortDate(first.deliveredAt)} 도착`,
+        ...(arrived.length === 1 && { to: `/emp/receipts/${first.orderId}` }),
+      };
+    }),
+    task({ key: 'count', title: '재고 실사표 작성', unit: '장', to: '/emp/stock-counts' }, sheets, (rows) => {
+      const open = rows.filter((s) => s.status === 'OPEN');
+      return { count: open.length, sub: open.length > 0 && `${open[0].sheetCode} · ${open[0].lineCount}품목` };
+    }),
+    task({ key: 'request', title: '내 수정 요청', unit: '건', to: '/emp/requests?mine=1' }, requests, (counts) => {
+      const [toHq, toOwner] = counts.map(openRequests);
+      return {
+        count: toHq + toOwner,
+        sub: `본사로 ${toHq} · 점주에게 ${toOwner} · 답을 기다리는 중`,
+        // 목록이 본사 / 점주로 나뉘어 있어, 본사로 보낸 것이 없으면 점주 쪽을 연다
+        ...(toHq === 0 && toOwner > 0 && { to: '/emp/requests?tab=owner&mine=1' }),
+      };
+    }),
+  ];
 
-  const total = data?.totalOrderCount ?? 0;
-  const completed = data?.completedOrderCount ?? 0;
-  const rejected = data?.rejectedOrderCount ?? 0;
-  const inProgress = Math.max(total - completed - rejected, 0);
-
-  const stockTotal = data?.totalActiveStockCount ?? 0;
-  const normal = data?.normalStockCount ?? 0;
-  const out = data?.outOfStockCount ?? 0;
-  const low = data ? Math.max((data.lowStockCount || 0) - out, 0) : 0;
-
-  const pendingLeaves = leaves.filter((l) => l.status === 'PENDING' || l.leaveStatus === 'PENDING').length;
-  const approvedLeaves = leaves.filter((l) => l.status === 'APPROVED' || l.leaveStatus === 'APPROVED').length;
+  /** 모자란 만큼 담는다. 본사에 그만큼 없으면 있는 만큼만 (본사 승인 때 반려되지 않도록) */
+  const addLow = async (stock, wanted) => {
+    const unit = stock.unitDescription || '개';
+    try {
+      const { currentStock } = await getEmpStockDetail(stock.itemId);
+      if (!currentStock) {
+        Toast.warning(`${stock.itemName}은(는) 본사에도 재고가 없어 지금은 담을 수 없습니다.`);
+        return;
+      }
+      const qty = Math.min(wanted, currentStock);
+      await addToCart(stock.itemId, qty);
+      Toast.show(`${stock.itemName} ${qty}${unit}를 담았습니다. 수량은 장바구니에서 바꿀 수 있습니다.`, 'success', undefined,
+        { label: '장바구니 보기', onClick: () => navigate('/emp/cart') });
+      dispatchHeaderRefresh({ role: 'EMPLOYEE' });
+      await reload();
+    } catch {
+      /* 오류 문구는 인터셉터가 보여 준다 */
+    }
+  };
 
   return (
     <DashboardShell
-      title="현장 업무 대시보드"
-      subtitle={data ? (
-        <>안녕하세요, <span className="font-semibold text-slate-700">{data.userName}</span>님
-          {data.storeName && <> · <span className="font-semibold">{data.storeName}</span></>}
-        </>
-      ) : '내 근태 · 발주 · 재고'}
-      actions={(
-        <button onClick={load} className="px-4 py-2 text-sm font-medium rounded-xl bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 shadow-sm">
-          새로고침
-        </button>
-      )}
-      quickSlot={<QuickTasks role="emp" />}
-      kpiSlot={(
-        <>
-          <KpiCard
-            title="예치금 잔액"
-            value={`${Number(data?.depositBalance ?? 0).toLocaleString('ko-KR')}원`}
-            sub="결제 가능 금액"
-            href="/emp/deposit"
-            accent="emerald"
-            loading={loading}
-            icon={(
-              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" strokeWidth="2" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M12 6v12m-3-2.818l.879.659c1.171.879 3.07.879 4.242 0 1.172-.879 1.172-2.303 0-3.182C13.536 12.219 12.768 12 12 12c-.725 0-1.45-.22-2.003-.659-1.106-.879-1.106-2.303 0-3.182s2.9-.879 4.006 0l.415.33M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-              </svg>
-            )}
-          />
-          <KpiCard
-            title="장바구니"
-            value={`${data?.cartItemCount ?? 0}종`}
-            sub="발주 대기 중"
-            href="/emp/cart"
-            accent="indigo"
-            loading={loading}
-            icon={(
-              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" strokeWidth="2" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M2.25 3h1.386c.51 0 .955.343 1.087.835l.383 1.437M7.5 14.25a3 3 0 00-3 3h15.75m-12.75-3h11.218c1.121-2.3 2.1-4.684 2.924-7.138a60.114 60.114 0 00-16.536-1.84M7.5 14.45L5.106 5.272M6 20.25a.75.75 0 11-1.5 0 .75.75 0 011.5 0zm12.75 0a.75.75 0 11-1.5 0 .75.75 0 011.5 0z" />
-              </svg>
-            )}
-          />
-          <KpiCard
-            title="진행 중 발주"
-            value={`${data?.inProgressOrderCount ?? 0}건`}
-            sub="승인 대기 · 배송 중"
-            href="/emp/orders"
-            accent="sky"
-            loading={loading}
-            icon={(
-              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" strokeWidth="2" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M8.25 18.75a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m3 0h6m-9 0H3.375a1.125 1.125 0 01-1.125-1.125V14.25m17.25 4.5a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m3 0h1.125c.621 0 1.129-.504 1.09-1.124a17.902 17.902 0 00-3.213-9.193 2.056 2.056 0 00-1.58-.86H14.25M16.5 18.75h-2.25m0-11.177v-.958c0-.568-.422-1.048-.987-1.106a48.554 48.554 0 00-10.026 0 1.106 1.106 0 00-.987 1.106v7.635m12-6.677v6.677m0 4.5v-4.5m0 0h-12" />
-              </svg>
-            )}
-          />
-          <KpiCard
-            title="연차 / 재고사용"
-            value={`대기 ${pendingLeaves} · 사용 ${data?.todayStockUseCount ?? 0}`}
-            sub={`승인 ${approvedLeaves}건 · 오늘 재고 차감`}
-            accent="amber"
-            loading={loading}
-            icon={(
-              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" strokeWidth="2" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 012.25-2.25h13.5A2.25 2.25 0 0121 7.5v11.25m-18 0A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75m-18 0v-7.5A2.25 2.25 0 015.25 9h13.5A2.25 2.25 0 0121 11.25v7.5" />
-              </svg>
-            )}
-          />
-        </>
-      )}
-      mainSlot={(
-        <>
-          <DashboardPanel title="내 발주 진행" subtitle={`총 ${total.toLocaleString('ko-KR')}건`}>
-            <div className="space-y-3">
-              <ProgressBar label="진행 중" value={inProgress} total={total || 1} colorClass="bg-sky-400" textClass="text-sky-600" />
-              <ProgressBar label="완료" value={completed} total={total || 1} colorClass="bg-indigo-500" textClass="text-indigo-600" />
-              <ProgressBar label="반려" value={rejected} total={total || 1} colorClass="bg-rose-400" textClass="text-rose-600" />
-            </div>
-            <button
-              type="button"
-              onClick={() => navigate('/emp/cart')}
-              className="mt-4 w-full py-2 text-xs font-bold rounded-lg border border-indigo-200 text-indigo-700 hover:bg-indigo-50"
-            >
-              장바구니에서 스마트 추천 보기
-            </button>
-          </DashboardPanel>
-          <DashboardPanel title="내 근태 / 연차" subtitle="최근 신청 기준">
-            {leaves.length === 0 ? (
-              <p className="text-sm text-slate-400 py-6 text-center">연차 신청 내역이 없습니다.</p>
-            ) : (
-              <ul className="space-y-2.5">
-                {leaves.slice(0, 4).map((leave) => {
-                  const status = leave.status || leave.leaveStatus || 'PENDING';
-                  return (
-                    <li
-                      key={leave.leaveId || leave.id}
-                      className="flex items-center justify-between gap-2 cursor-pointer hover:bg-slate-50 rounded-lg px-1 -mx-1"
-                      onClick={() => navigate(`/emp/leaves/${leave.leaveId || leave.id}`)}
-                    >
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold text-slate-800 truncate">
-                          {leave.type || leave.leaveType || '연차'}
-                        </p>
-                        <p className="text-[11px] text-slate-400">
-                          {leave.startDate} ~ {leave.endDate}
-                        </p>
-                      </div>
-                      <StatusBadge status={status} />
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-            <button
-              type="button"
-              onClick={() => navigate('/emp/leaves')}
-              className="mt-4 w-full py-2 text-xs font-bold rounded-lg border border-emerald-200 text-emerald-700 hover:bg-emerald-50"
-            >
-              연차 관리 / 신청
-            </button>
-          </DashboardPanel>
-          <DashboardPanel title="매장 재고 상태" subtitle="본사 등록 품목">
-            <div className="space-y-3">
-              <ProgressBar label="주문 가능" value={normal} total={stockTotal || 1} colorClass="bg-emerald-400" textClass="text-emerald-700" />
-              <ProgressBar label="품절 임박" value={low} total={stockTotal || 1} colorClass="bg-amber-400" textClass="text-amber-700" />
-              <ProgressBar label="본사 품절" value={out} total={stockTotal || 1} colorClass="bg-rose-400" textClass="text-rose-700" />
-            </div>
-            <button
-              type="button"
-              onClick={() => navigate('/emp/stocks')}
-              className="mt-4 w-full py-2 text-xs font-bold rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50"
-            >
-              재고 조회하기
-            </button>
-          </DashboardPanel>
-        </>
-      )}
-      activitySlot={(
-        <RecentActivityTable
-          title="내 최근 발주"
-          subtitle="신청 · 승인 · 배송 상태"
-          loading={loading}
-          emptyMessage="발주 내역이 없습니다."
-          action={(
-            <button onClick={() => navigate('/emp/orders')} className="text-xs font-semibold text-indigo-600 hover:underline">
-              전체 보기
-            </button>
-          )}
-          onRowClick={() => navigate('/emp/orders')}
-          columns={[
-            {
-              key: 'order',
-              label: '주문',
-              render: (o) => (
-                <div>
-                  <p className="font-semibold text-slate-800">#{o.orderRequestId}</p>
-                  <p className="text-xs text-slate-400">
-                    {o.requestDate ? new Date(o.requestDate).toLocaleDateString('ko-KR') : '-'}
-                  </p>
-                </div>
-              ),
-            },
-            { key: 'status', label: '상태', render: (o) => <StatusBadge status={o.status} /> },
-            {
-              key: 'totalPrice',
-              label: '금액',
-              align: 'right',
-              render: (o) => (
-                <span className="font-bold text-slate-800 tabular-nums">
-                  {Number(o.totalPrice || 0).toLocaleString('ko-KR')}원
-                </span>
-              ),
-            },
-          ]}
-          rows={recentOrders}
-        />
-      )}
-    />
+      title={summary ? `안녕하세요, ${summary.userName}님` : '오늘 업무'}
+      subtitle={`${summary ? `${summary.storeName} · ` : ''}${new Date().toLocaleDateString('ko-KR', { month: 'long', day: 'numeric', weekday: 'long' })}`}
+      onRefresh={reload}>
+      <div className="grid grid-cols-3 gap-2.5 sm:gap-4">
+        <BigButton primary to="/emp/stock-use" title="재고 사용 기록" sub="쓴 만큼 바로" />
+        <BigButton to="/emp/receipts" title="수령 확인" sub={receipts ? `도착 ${arrived.length}건` : '도착한 배송'} />
+        <BigButton to="/emp/cart" title="장바구니" sub={cart ? `${cart.items.length}종 담김` : '담아 둔 상품'} />
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+        <TaskPanel title="오늘 할 일" tasks={tasks} />
+        <DashboardPanel title={stocks ? `떨어져 가는 품목 ${low.length}` : '떨어져 가는 품목'} part={stocks} link={{ to: '/emp/stock-use', label: '전체 재고' }}>
+          {low.length === 0 && <p className="py-5 text-sm text-center text-slate-500">모자란 품목이 없습니다.</p>}
+          <ul>
+            {low.slice(0, MAX_LOW).map((s) => (
+              <LowStockRow key={s.storeStockId} stock={s} onAdd={addLow}
+                arrived={sumOf(arrivedLines, s.itemId, (l) => l.orderedQty)}
+                coming={sumOf(comingLines, s.itemId, (l) => l.orderedQty)}
+                inCart={sumOf(cart?.items ?? [], s.itemId, (l) => l.quantity)} />
+            ))}
+          </ul>
+          {low.length > MAX_LOW && <p className="pt-3 border-t border-slate-100 text-sm text-slate-500">이 밖에 {low.length - MAX_LOW}품목이 더 있습니다.</p>}
+        </DashboardPanel>
+      </div>
+
+      <DashboardPanel title="오는 배송" part={receipts} link={{ to: '/emp/deliveries', label: '배송 조회' }}>
+        {coming.length === 0 && <p className="py-5 text-sm text-center text-slate-500">오고 있는 배송이 없습니다.</p>}
+        <ul>
+          {coming.map((r) => (
+            <Row key={r.orderId} to={`/emp/deliveries/${r.orderId}`} title={`#${r.orderId} ${itemsOf(r)}`}
+              sub={`${shortDate(r.shippedAt)} ${r.resend ? '덜 온 수량을 다시 보냄' : '본사 출발'}`}
+              right={<Tag>{r.resend ? '보충 발송' : '배송 중'}</Tag>} />
+          ))}
+        </ul>
+      </DashboardPanel>
+
+      <WorkStatusTable summary={summary} />
+
+      <Link to="/emp/deposit" className="block px-4 py-3 rounded-xl bg-slate-50 text-sm text-slate-500 hover:underline">
+        매장 예치금 <b className="text-slate-900">{withUnit(summary?.depositBalance, '원')}</b>
+      </Link>
+    </DashboardShell>
   );
 }

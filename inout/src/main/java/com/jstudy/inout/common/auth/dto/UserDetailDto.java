@@ -1,5 +1,6 @@
 package com.jstudy.inout.common.auth.dto;
 
+import com.jstudy.inout.common.auth.validation.HireDate;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -27,6 +28,7 @@ public final class UserDetailDto {
         private String email;
         private String phone;
         private LocalDate birthday;
+        private LocalDate hireDate;
         private String profileImageUrl;
         private Long storeId;
         private String storeName;
@@ -49,9 +51,10 @@ public final class UserDetailDto {
                     .email(u.getEmail())
                     .phone(u.getPhone())
                     .birthday(u.getBirthday())
+                    .hireDate(u.getHireDate())
                     .profileImageUrl(u.getProfileImageUrl())
                     .storeId(u.getStore() != null ? u.getStore().getId() : null)
-                    .storeName(u.getStore() != null ? u.getStore().getName() : "본사 (소속 없음)")
+                    .storeName(u.getStore() != null ? u.getStore().getName() : com.jstudy.inout.common.auth.util.UserDisplayNames.NO_STORE_LABEL)
                     .status(u.getStatus())
                     .isLocked(u.isLocked())
                     .isAdmin(roles.contains("ROLE_ADMIN"))
@@ -64,7 +67,7 @@ public final class UserDetailDto {
         }
     }
 
-    /** 기본 정보(이름·연락처·사진) 수정. 사진은 먼저 업로드 API로 올리고 받은 경로를 보낸다. */
+    /** 기본 정보(이름·연락처·사진·입사일) 수정. 입사일을 비우면 비운 채로 저장한다. 사진은 먼저 업로드 API로 올리고 받은 경로를 보낸다. */
     @Getter
     @NoArgsConstructor
     @AllArgsConstructor
@@ -79,6 +82,9 @@ public final class UserDetailDto {
 
         @Size(max = 255, message = "사진 경로가 너무 깁니다.")
         private String profileImageUrl;
+
+        @HireDate
+        private LocalDate hireDate;
     }
 
     @Getter

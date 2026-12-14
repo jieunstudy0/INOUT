@@ -338,7 +338,7 @@ class DepositLedgerConcurrencyTest {
 
         tx.executeWithoutResult(s -> {
             DepositAccount account = depositAccountRepository
-                    .findByStoreIdForUpdate(store.getId()).orElseThrow();
+                    .findByStoreId(store.getId()).orElseThrow();
             for (int i = 0; i < WORKER_COUNT; i++) {
                 account.deductBalance(ITEM_PRICE);
                 depositHistoryRepository.save(DepositHistory.builder()
@@ -357,7 +357,8 @@ class DepositLedgerConcurrencyTest {
         AtomicInteger rejectedCount  = new AtomicInteger();
         runConcurrently(WORKER_COUNT, i -> {
             boolean approved = orderApprovalTxService
-                    .processSingleOrderApproval(orders.get(i).getId(), admin.getId());
+                    .processSingleOrderApproval(orders.get(i).getId(), admin.getId(),
+                            tx.execute(s -> orderRequestRepository.findByIdWithDetails(orders.get(i).getId()).orElseThrow().quantityKey()));
             if (approved) approvedCount.incrementAndGet();
             else          rejectedCount.incrementAndGet();
         });

@@ -36,6 +36,15 @@ public class StockRegister {
 
     @Size(max = 255, message = "사진 경로가 너무 깁니다.")
     private String imageUrl;
+
+    /** 협력사 id (없으면 기본 협력사·기본 리드타임) */
+    private Long vendorId;
+
+    /** 대체 협력사 id 목록. 없으면 대체 협력사 없음 (빈 목록 = 모두 지움) */
+    private java.util.List<Long> backupVendorIds;
+
+    /** 생산 공장 id (선택, 자체 공장만) */
+    private Long factoryId;
     
     public Item toEntity(ItemCategory category) {
         return Item.builder()
