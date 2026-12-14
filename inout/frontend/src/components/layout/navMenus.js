@@ -126,6 +126,7 @@ export const ADMIN_MENU = {
       key: 'people',
       label: '인사',
       items: [
+        { path: '/admin/signups', label: '가입 승인', desc: '이메일 가입 신청의 역할·매장·재직 상태를 정해 승인' },
         { path: '/admin/users', label: '직원 관리', desc: '전체 계정과 소속 매장' },
         { path: '/admin/leaves', label: '연차 현황', desc: '전사 연차 현황' },
       ],

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { saveSocialLogin } from '../utils/session';
 import { resolveHomeFromToken, getPrimaryRole, homePathByRole } from '../utils/roleUtils';
 
 /**
@@ -24,7 +25,7 @@ export default function OAuth2CallbackPage() {
       return;
     }
 
-    localStorage.setItem('accessToken', accessToken);
+    saveSocialLogin(accessToken);
 
     const path = resolveHomeFromToken(accessToken, role)
       || homePathByRole(getPrimaryRole(role));

@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import Logo from '../components/common/Logo';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, Link, useSearchParams } from 'react-router-dom';
 import { login } from '../api/authApi';
+import { saveLogin } from '../utils/session';
 import { Toast } from '../utils/toast';
 import { resolveHomeFromToken } from '../utils/roleUtils';
 
@@ -32,11 +33,23 @@ const OAUTH_PROVIDERS = [
   },
 ];
 
+/** 소셜 로그인이 거절된 이유 (서버 OAuth2AuthenticationSuccessHandler·FailureHandler가 보내는 코드) */
+const OAUTH2_ERRORS = {
+  PENDING: '가입 승인 대기 중입니다. 본사에서 승인하면 로그인할 수 있습니다.',
+  ON_LEAVE: '휴직 상태의 계정입니다. 점주·관리자에게 문의해 주세요.',
+  RESIGNED: '퇴사 처리된 계정입니다. 로그인이 불가합니다.',
+  LOCKED: '계정이 잠겼습니다. 관리자에게 문의해 주세요.',
+  NO_EMAIL: '이메일 정보를 받지 못했습니다. 소셜 계정의 이메일 공개 설정을 확인해 주세요.',
+};
+
 export default function LoginPage() {
+  const [searchParams] = useSearchParams();
+  const oauth2Error = searchParams.get('oauth2Error');
   const navigate = useNavigate();
   const [formData, setFormData] = useState({ email: '', password: '' });
+  const [keep, setKeep] = useState(false); // 자동 로그인: 브라우저를 닫았다 열어도 7일 동안 이어진다
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState(() => (oauth2Error ? OAUTH2_ERRORS[oauth2Error] || '소셜 로그인에 실패했습니다. 다시 시도해 주세요.' : ''));
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -55,8 +68,7 @@ export default function LoginPage() {
       const token = body?.accessToken || body?.token || body;
 
       if (token && typeof token === 'string') {
-        localStorage.setItem('accessToken', token);
-        if (body?.refreshToken) localStorage.setItem('refreshToken', body.refreshToken);
+        saveLogin({ accessToken: token, refreshToken: body?.refreshToken, keep });
 
         const home = resolveHomeFromToken(token, body?.role);
         setTimeout(() => navigate(home, { replace: true }), 100);
@@ -120,13 +132,13 @@ export default function LoginPage() {
 
           <div className="flex items-center pl-1 pt-1 pb-1">
             <label className="flex items-center gap-2 cursor-pointer">
-              <input type="checkbox" className="w-4 h-4 rounded text-indigo-600 border-slate-300 focus:ring-indigo-500" />
-              <span className="text-sm text-slate-600">자동 로그인</span>
+              <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} className="w-4 h-4 rounded accent-indigo-600 border-slate-300 focus:ring-indigo-500" />
+              <span className="text-sm text-slate-600">자동 로그인 <span className="text-xs text-slate-400">7일 동안</span></span>
             </label>
           </div>
 
           {error && (
-            <p className="text-xs text-rose-600 bg-rose-50 border border-rose-100 rounded-lg px-3 py-2 text-center">
+            <p className="text-xs text-rose-600 bg-rose-50 border border-rose-100 rounded-lg px-3 py-2 text-center break-keep">
               {error}
             </p>
           )}
@@ -186,10 +198,10 @@ export default function LoginPage() {
         <div>
           <button
             type="button"
-            onClick={() => Toast.info('공개 회원가입은 종료되었습니다. 매장 점주에게 계정 생성을 요청해 주세요.')}
+            onClick={() => navigate('/signup')}
             className="w-full flex items-center justify-center bg-white text-slate-500 py-3.5 rounded-xl font-bold border border-slate-200 hover:bg-slate-50 active:scale-[0.98] transition-all"
           >
-            이메일로 가입하기 (비활성)
+            이메일로 가입하기
           </button>
         </div>
       </div>

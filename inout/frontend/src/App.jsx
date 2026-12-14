@@ -40,6 +40,8 @@ import InquiryOwnerPage from './pages/InquiryOwnerPage';
 import InquiryDetailOwnerPage from './pages/InquiryDetailOwnerPage';
 import DepositAdmPage from './pages/DepositAdmPage';
 import DeliveryAdmPage from './pages/DeliveryAdmPage';
+import SignupPage from './pages/SignupPage';
+import SignupApprovalAdmPage from './pages/SignupApprovalAdmPage';
 import VacationEmpPage from './pages/VacationEmpPage';
 import VacationRegisterEmpPage from './pages/VacationRegisterEmpPage';
 import VacationEmpDetailPage from './pages/VacationEmpDetailPage';
@@ -80,6 +82,7 @@ export default function App() {
         <Route path="/oauth2/callback" element={<OAuth2CallbackPage />} />
         <Route path="/onboarding/complete-profile" element={<SocialOnboardingPage />} />
         <Route path="/find-account" element={<FindAccountPage />} />
+        <Route path="/signup" element={<SignupPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
 
         {/* 관리자 / 직원 — 기존 Layout */}
@@ -96,6 +99,7 @@ export default function App() {
           <Route path="/admin/stock" element={<StockPage />} />
           <Route path="/admin/stock/:itemId" element={<StockDetailAdmPage />} />
           <Route path="/admin/inquiries" element={<InquiryAdmPage />} />
+          <Route path="/admin/signups" element={<SignupApprovalAdmPage />} />
           <Route path="/admin/users" element={<UserAdmPage />} />
           <Route path="/admin/users/:userId" element={<UserDetailAdmPage />} />
           <Route path="/admin/inquiries/:inquiryId" element={<InquiryDetailAdmPage />} />
