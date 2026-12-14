@@ -105,6 +105,7 @@ export const ADMIN_MENU = {
       items: [
         { path: '/admin/orders', label: '발주 관리', desc: '매장 발주 승인·반려' },
         { path: '/admin/delivery', label: '배송 관리', desc: '운송장 발급과 배송 상태' },
+        { path: '/admin/receipts', label: '수령 확인', desc: '매장이 받은 수량 (덜 받은 품목 확인)' },
       ],
     },
     {
@@ -120,7 +121,7 @@ export const ADMIN_MENU = {
       key: 'support',
       label: '매장 지원',
       items: [
-        { path: '/admin/requests', label: '매장 수정 요청', desc: '배송 이상·상품 정보 오류 처리' },
+        { path: '/admin/requests', label: '매장 수정 요청 (이상 신고)', desc: '배송 이상 신고·상품 정보 오류 처리' },
         { path: '/admin/inquiries', label: '문의 사항', desc: '매장 문의 답변' },
         { path: '/admin/notifications', label: '알림', desc: '처리할 일과 새 소식' },
       ],

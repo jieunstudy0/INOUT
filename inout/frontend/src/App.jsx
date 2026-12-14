@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import Layout from './components/layout/Layout';
 import OwnerLayout from './components/layout/OwnerLayout';
 import RoleGuard from './components/auth/RoleGuard';
@@ -15,8 +15,10 @@ import StockCountEmpPage from './pages/StockCountEmpPage';
 import StockCountOwnerPage from './pages/StockCountOwnerPage';
 import StoreStockOwnerPage from './pages/StoreStockOwnerPage';
 import StoreReceiptPage from './pages/StoreReceiptPage';
+import StoreReceiptDetailPage from './pages/StoreReceiptDetailPage';
 import NotificationsPage from './pages/NotificationsPage';
 import ChangeRequestsPage from './pages/ChangeRequestsPage';
+import ChangeRequestDetailPage from './pages/ChangeRequestDetailPage';
 import StockDetailAdmPage from './pages/StockDetailAdmPage';
 import StockEmpDetailPage from './pages/StockEmpDetailPage';
 import StoreStockOwnerDetailPage from './pages/StoreStockOwnerDetailPage';
@@ -31,6 +33,7 @@ import InquiryEmpPage from './pages/InquiryEmpPage';
 import InquiryCreatePage from './pages/InquiryCreatePage';
 import ProfileEmpPage from './pages/ProfileEmpPage';
 import StockUseEmpPage from './pages/StockUseEmpPage';
+import StockUseEmpDetailPage from './pages/StockUseEmpDetailPage';
 import DepositEmpPage from './pages/DepositEmpPage';
 import PaymentEmpPage from './pages/PaymentEmpPage';
 import InquiryDetailEmpPage from './pages/InquiryDetailEmpPage';
@@ -48,6 +51,7 @@ import DeliveryStorePage from './pages/DeliveryStorePage';
 import OrderDetailStorePage from './pages/OrderDetailStorePage';
 import SignupPage from './pages/SignupPage';
 import SignupApprovalAdmPage from './pages/SignupApprovalAdmPage';
+import ReceiptsAdmPage from './pages/ReceiptsAdmPage';
 import VacationEmpPage from './pages/VacationEmpPage';
 import VacationRegisterEmpPage from './pages/VacationRegisterEmpPage';
 import VacationEmpDetailPage from './pages/VacationEmpDetailPage';
@@ -63,6 +67,13 @@ import FactoryAdmPage from './pages/FactoryAdmPage';
 import { resolveHomeFromToken } from './utils/roleUtils';
 import SocialOnboardingPage from './pages/SocialOnboardingPage';
 import NavigationBridge from './components/common/NavigationBridge';
+
+/** 예전 [발주·배송 → 이상 신고] 주소: ?orderId= 를 그대로 붙여 [매장 수정 요청 (이상 신고)]의 배송 이상 탭으로 */
+function DeliveryIssuesRedirect() {
+  const { search } = useLocation();
+  const orderId = new URLSearchParams(search).get('orderId');
+  return <Navigate to={`/admin/requests?category=DELIVERY_ISSUE${orderId ? `&orderId=${orderId}` : ''}`} replace />;
+}
 
 function NotFound() {
   return (
@@ -118,20 +129,27 @@ export default function App() {
           <Route path="/admin/deposit" element={<DepositAdmPage />} />
           <Route path="/admin/delivery" element={<DeliveryAdmPage />} />
           <Route path="/admin/delivery/:orderId" element={<DeliveryDetailAdmPage />} />
+          <Route path="/admin/receipts" element={<ReceiptsAdmPage />} />
+          {/* 예전 [이상 신고] 주소(예전 알림 링크 포함)는 [매장 수정 요청 (이상 신고)]의 배송 이상 탭으로 보낸다 */}
+          <Route path="/admin/delivery-issues" element={<DeliveryIssuesRedirect />} />
           <Route path="/admin/leaves" element={<VacationAdmPage />} />
           <Route path="/admin/notifications" element={<NotificationsPage />} />
           <Route path="/admin/requests" element={<ChangeRequestsPage role="admin" />} />
+          <Route path="/admin/requests/:id" element={<ChangeRequestDetailPage role="admin" />} />
 
           <Route path="/emp/dashboard" element={<DashboardEmpPage />} />
           <Route path="/emp/stocks" element={<StockEmpPage />} />
           <Route path="/emp/stocks/:itemId" element={<StockEmpDetailPage />} />
           <Route path="/emp/stock-use" element={<StockUseEmpPage />} />
+          <Route path="/emp/stock-use/:storeStockId" element={<StockUseEmpDetailPage />} />
           <Route path="/emp/stock-counts" element={<StockCountEmpPage />} />
           <Route path="/emp/deliveries" element={<DeliveryStorePage role="emp" />} />
           <Route path="/emp/deliveries/:orderId" element={<DeliveryDetailStorePage role="emp" />} />
           <Route path="/emp/receipts" element={<StoreReceiptPage role="emp" />} />
+          <Route path="/emp/receipts/:orderId" element={<StoreReceiptDetailPage role="emp" />} />
           <Route path="/emp/notifications" element={<NotificationsPage />} />
           <Route path="/emp/requests" element={<ChangeRequestsPage role="emp" />} />
+          <Route path="/emp/requests/:id" element={<ChangeRequestDetailPage role="emp" />} />
           <Route path="/emp/cart" element={<CartEmpPage />} />
           <Route path="/emp/orders" element={<OrderEmpPage />} />
           <Route path="/emp/orders/:orderId" element={<OrderDetailStorePage role="emp" />} />
@@ -170,8 +188,10 @@ export default function App() {
           <Route path="store-stocks/:storeStockId" element={<StoreStockOwnerDetailPage />} />
           <Route path="stock-counts" element={<StockCountOwnerPage />} />
           <Route path="receipts" element={<StoreReceiptPage role="owner" />} />
+          <Route path="receipts/:orderId" element={<StoreReceiptDetailPage role="owner" />} />
           <Route path="notifications" element={<NotificationsPage />} />
           <Route path="requests" element={<ChangeRequestsPage role="owner" />} />
+          <Route path="requests/:id" element={<ChangeRequestDetailPage role="owner" />} />
           <Route path="inquiries" element={<InquiryOwnerPage />} />
           <Route path="inquiries/new" element={<InquiryCreatePage />} />
           <Route path="inquiries/:inquiryId" element={<InquiryDetailOwnerPage />} />
