@@ -1,4 +1,4 @@
-# INOUT — 프랜차이즈 발주·재고·예치금 관리 시스템
+# INOUT — 프랜차이즈 본사·점주·직원이 함께 쓰는 발주·재고·예치금 관리 시스템
 
 [![빌드와 테스트](https://github.com/jieunstudy0/INOUT/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/jieunstudy0/INOUT/actions/workflows/ci.yml)
 
