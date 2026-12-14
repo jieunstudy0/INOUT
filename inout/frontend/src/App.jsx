@@ -46,6 +46,8 @@ import DepositChargesAdmPage from './pages/admin/deposit/DepositChargesAdmPage';
 import DepositChargeDetailAdmPage from './pages/admin/deposit/DepositChargeDetailAdmPage';
 import DepositHistoryAdmPage from './pages/admin/deposit/DepositHistoryAdmPage';
 import DepositManualAdmPage from './pages/admin/deposit/DepositManualAdmPage';
+import CardCancelsAdmPage from './pages/admin/deposit/CardCancelsAdmPage';
+import CardCancelDetailAdmPage from './pages/admin/deposit/CardCancelDetailAdmPage';
 import DeliveryAdmPage from './pages/DeliveryAdmPage';
 import InboundAdmPage from './pages/InboundAdmPage';
 import InboundDetailAdmPage from './pages/InboundDetailAdmPage';
@@ -63,6 +65,8 @@ import VacationAdmPage from './pages/VacationAdmPage';
 import OwnerDashboard from './pages/owner/OwnerDashboard';
 import OwnerUserManagement from './pages/OwnerUserManagement';
 import OwnerDepositRequestsPage from './pages/owner/OwnerDepositRequestsPage';
+import OwnerCardPayPage from './pages/owner/OwnerCardPayPage';
+import OwnerCardPayResultPage from './pages/owner/OwnerCardPayResultPage';
 import OwnerDepositManagement from './pages/OwnerDepositManagement';
 import OwnerOrderList from './pages/OwnerOrderList';
 import OwnerLeaveApproval from './pages/OwnerLeaveApproval';
@@ -136,6 +140,8 @@ export default function App() {
           <Route path="/admin/deposit/charges/:chargeId" element={<DepositChargeDetailAdmPage />} />
           <Route path="/admin/deposit/history" element={<DepositHistoryAdmPage />} />
           <Route path="/admin/deposit/manual" element={<DepositManualAdmPage />} />
+          <Route path="/admin/deposit/card-cancels" element={<CardCancelsAdmPage />} />
+          <Route path="/admin/deposit/card-cancels/:cancelId" element={<CardCancelDetailAdmPage />} />
           <Route path="/admin/delivery" element={<DeliveryAdmPage />} />
           <Route path="/admin/delivery/:orderId" element={<DeliveryDetailAdmPage />} />
           <Route path="/admin/receipts" element={<ReceiptsAdmPage />} />
@@ -190,6 +196,9 @@ export default function App() {
           <Route path="users/:userId" element={<UserDetailOwnerPage />} />
           <Route path="deposit" element={<OwnerDepositManagement />} />
           <Route path="deposit/requests" element={<OwnerDepositRequestsPage />} />
+          <Route path="deposit/card-pay" element={<OwnerCardPayPage />} />
+          <Route path="deposit/card-pay/success" element={<OwnerCardPayResultPage outcome="success" />} />
+          <Route path="deposit/card-pay/fail" element={<OwnerCardPayResultPage outcome="fail" />} />
           <Route path="orders" element={<OwnerOrderList />} />
           <Route path="orders/:orderId" element={<OrderDetailStorePage role="owner" />} />
           <Route path="deliveries" element={<DeliveryStorePage role="owner" />} />

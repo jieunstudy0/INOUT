@@ -148,6 +148,7 @@ export const ADMIN_MENU = {
       label: '예치금',
       items: [
         { path: '/admin/deposit/charges', label: '충전 승인 대기', desc: '점주 충전 신청을 사유와 함께 보고 승인·반려' },
+        { path: '/admin/deposit/card-cancels', label: '카드 충전 취소', desc: '점주가 카드로 충전한 돈을 카드로 돌려 달라는 요청 승인·반려' },
         { path: '/admin/deposit/history', label: '거래 이력', desc: '전 가맹점 충전·결제·환불 내역과 이번 달 합계' },
         { path: '/admin/deposit/manual', label: '수동 지급', desc: '신청 없이 본사가 가맹점 예치금에 직접 지급' },
       ],

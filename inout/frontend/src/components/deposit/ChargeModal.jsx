@@ -1,23 +1,51 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import AutoGrowTextarea from '../common/AutoGrowTextarea';
 import ModalFrame, { ModalSummary, ModalNotes, ModalButtons } from '../common/ModalFrame';
 import { requestOwnerCharge } from '../../api/depositOwnerApi';
+import { prepareCardCharge } from '../../api/cardChargeApi';
+import { savePendingCharge } from '../../utils/tossPayments';
 import { confirmDialog } from '../../utils/dialog';
 import { Toast } from '../../utils/toast';
 
 const QUICK_AMOUNTS = [100_000, 300_000, 500_000, 1_000_000];
+const CARD_MIN = 1_000;
+const CARD_MAX = 10_000_000;
 const won = (n) => `${Number(n || 0).toLocaleString('ko-KR')}원`;
 
 /**
- * 예치금 충전 신청 창. 본사가 입금을 확인하고 승인하면 매장 예치금에 더해진다 (사유 필수).
+ * 예치금 충전 창. 두 가지 방법:
+ *  - 카드로 바로 충전: 주문을 만들고 결제 화면(/owner/deposit/card-pay)으로 간다. 결제가 승인되면 본사 승인 없이 바로 더해진다.
+ *  - 계좌 입금 후 본사 승인: 지금까지처럼 본사에 충전을 신청한다 (사유 필수).
  * initialAmount·initialReason·changeRequestId: 직원의 예치금 충전 요청에서 넘어오면 금액·사유를 미리 채우고 그 요청과 연결한다.
  */
 export default function ChargeModal({ open, onClose, onSuccess, balance, initialAmount = 0, initialReason = '', changeRequestId = null, requesterName = '' }) {
+  const navigate = useNavigate();
   const [amount, setAmount] = useState(initialAmount > 0 ? initialAmount : 0);
+  const [method, setMethod] = useState('CARD');
   const [reason, setReason] = useState(initialReason);
   const [submitting, setSubmitting] = useState(false);
   if (!open) return null;
+  const card = method === 'CARD';
   const setRaw = (n) => setAmount(Math.min(Math.max(0, n), 100_000_000));
+
+  const payByCard = async () => {
+    if (amount < CARD_MIN || amount > CARD_MAX) {
+      Toast.warning(`카드 충전은 ${won(CARD_MIN)} 이상 ${won(CARD_MAX)} 이하로 할 수 있습니다.`);
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const prepared = await prepareCardCharge(amount, changeRequestId);
+      savePendingCharge({ ...prepared, changeRequestId, requesterName });
+      // 머리글·홈에서 연 창은 화면을 옮겨도 남아 있으니 먼저 닫는다
+      onClose();
+      navigate(`/owner/deposit/card-pay?orderId=${encodeURIComponent(prepared.orderId)}`);
+    } catch {
+      /* 오류 문구는 인터셉터가 보여 준다 */
+      setSubmitting(false);
+    }
+  };
 
   const requestToHq = async () => {
     if (!reason.trim()) {
@@ -51,11 +79,11 @@ export default function ChargeModal({ open, onClose, onSuccess, balance, initial
   };
 
   return (
-    <ModalFrame title="예치금 충전 신청" busy={submitting} onClose={onClose}
-      subtitle={changeRequestId ? `${requesterName ? `직원 ${requesterName}` : '직원'}의 요청 금액을 채워 두었습니다. 필요하면 고쳐서 신청하세요.` : '충전할 금액과 사유를 적어 주세요.'}
+    <ModalFrame title="예치금 충전" busy={submitting} onClose={onClose}
+      subtitle={changeRequestId ? `${requesterName ? `직원 ${requesterName}` : '직원'}의 요청 금액을 채워 두었습니다. 필요하면 고쳐서 충전하세요.` : '충전할 금액과 방법을 고르세요.'}
       footer={<ModalButtons onCancel={onClose} busy={submitting} disabled={amount <= 0}
-        onConfirm={requestToHq}
-        confirmLabel={`${won(amount)} 본사에 신청`} />}>
+        onConfirm={card ? payByCard : requestToHq}
+        confirmLabel={card ? `${won(amount)} 카드 결제로` : `${won(amount)} 본사에 신청`} />}>
       <div>
         <label htmlFor="owner-charge-amount" className="text-xs font-semibold text-slate-600">충전 금액</label>
         <div className="relative mt-1">
@@ -73,19 +101,49 @@ export default function ChargeModal({ open, onClose, onSuccess, balance, initial
         </div>
       </div>
 
-      <div>
-        <label htmlFor="owner-charge-reason" className="block text-xs font-semibold text-slate-600">충전 사유 (필수 · 본사가 보고 판단합니다)</label>
-        <AutoGrowTextarea id="owner-charge-reason" minRows={3} maxLength={500} value={reason}
-          onChange={(e) => setReason(e.target.value)}
-          placeholder="예: 다음 주 원두·우유 발주 예정, 주말 행사 대비"
-          className="w-full mt-1 px-4 py-3 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/40" />
-      </div>
+      <fieldset>
+        <legend className="text-xs font-semibold text-slate-600">충전 방법</legend>
+        <div className="mt-1 grid gap-2">
+          <MethodOption checked={card} onSelect={() => setMethod('CARD')} title="카드로 바로 충전" badge="바로 반영"
+            desc={`법인카드로 결제하면 승인 즉시 예치금에 더해집니다. 본사 승인이 필요 없습니다. (${won(CARD_MIN)} ~ ${won(CARD_MAX)})`} />
+          <MethodOption checked={!card} onSelect={() => setMethod('TRANSFER')} title="계좌 입금 후 본사 승인"
+            desc="본사에 충전을 신청하고, 입금을 확인한 본사가 승인하면 더해집니다." />
+        </div>
+      </fieldset>
+
+      {!card && (
+        <div>
+          <label htmlFor="owner-charge-reason" className="block text-xs font-semibold text-slate-600">충전 사유 (필수 · 본사가 보고 판단합니다)</label>
+          <AutoGrowTextarea id="owner-charge-reason" minRows={3} maxLength={500} value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            placeholder="예: 다음 주 원두·우유 발주 예정, 주말 행사 대비"
+            className="w-full mt-1 px-4 py-3 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/40" />
+        </div>
+      )}
 
       <ModalSummary rows={[
         { label: '지금 잔액', value: won(balance) },
-        { label: '승인되면 잔액', value: won(Number(balance) + amount), strong: true },
+        { label: card ? '결제 후 잔액' : '승인되면 잔액', value: won(Number(balance) + amount), strong: true },
       ]} />
-      <ModalNotes notes={['본사가 금액을 조정하거나 반려할 수 있습니다.']} />
+      <ModalNotes notes={card
+        ? ['다음 화면에서 결제 수단을 고르고 약관에 동의한 뒤 결제합니다.', '결제를 마치기 전에 창을 닫으면 아무것도 결제되지 않습니다.']
+        : ['본사가 금액을 조정하거나 반려할 수 있습니다.']} />
     </ModalFrame>
   );
 }
+
+function MethodOption({ checked, onSelect, title, desc, badge }) {
+  return (
+    <label className={`flex gap-3 px-4 py-3 rounded-xl border cursor-pointer ${checked ? 'border-indigo-600 bg-indigo-50/60' : 'border-slate-200 hover:bg-slate-50'}`}>
+      <input type="radio" name="owner-charge-method" checked={checked} onChange={onSelect} className="mt-1 accent-indigo-600" />
+      <span className="min-w-0">
+        <span className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+          {title}
+          {badge && <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-600 text-white">{badge}</span>}
+        </span>
+        <span className="block text-xs text-slate-500 mt-0.5 break-keep">{desc}</span>
+      </span>
+    </label>
+  );
+}
+

@@ -5,6 +5,7 @@ import {
   getOwnerChargeRequests,
 } from '../api/depositOwnerApi';
 import ChargeModal from '../components/deposit/ChargeModal';
+import CardChargeHistory from '../components/deposit/CardChargeHistory';
 import Spinner from '../components/common/Spinner';
 import EmptyState from '../components/common/EmptyState';
 import { dispatchHeaderRefresh } from '../utils/headerSync';
@@ -128,6 +129,8 @@ export default function OwnerDepositManagement() {
           <Pagination page={page} totalPages={totalPages} onPageChange={setPage} />
         </div>
       </section>
+
+      <CardChargeHistory balance={balance} />
 
       <section className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
         <div className="px-5 py-4 border-b border-slate-100">
