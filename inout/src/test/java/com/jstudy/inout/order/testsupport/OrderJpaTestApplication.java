@@ -25,7 +25,8 @@ import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
         "com.jstudy.inout.common.auth.repository",
         "com.jstudy.inout.leave.repository",
         "com.jstudy.inout.payment.repository",
-        "com.jstudy.inout.request.repository"
+        "com.jstudy.inout.request.repository",
+        "com.jstudy.inout.sales.repository"
 })
 @EntityScan(basePackages = {
         "com.jstudy.inout.order.entity",

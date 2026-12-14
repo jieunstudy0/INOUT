@@ -48,6 +48,7 @@ import DepositHistoryAdmPage from './pages/admin/deposit/DepositHistoryAdmPage';
 import DepositManualAdmPage from './pages/admin/deposit/DepositManualAdmPage';
 import CardCancelsAdmPage from './pages/admin/deposit/CardCancelsAdmPage';
 import CardCancelDetailAdmPage from './pages/admin/deposit/CardCancelDetailAdmPage';
+import SupplySalesAdmPage from './pages/admin/sales/SupplySalesAdmPage';
 import ContractDetailPage from './pages/ContractDetailPage';
 import ContractListPage from './pages/ContractListPage';
 import DeliveryAdmPage from './pages/DeliveryAdmPage';
@@ -144,6 +145,7 @@ export default function App() {
           <Route path="/admin/deposit/manual" element={<DepositManualAdmPage />} />
           <Route path="/admin/deposit/card-cancels" element={<CardCancelsAdmPage />} />
           <Route path="/admin/deposit/card-cancels/:cancelId" element={<CardCancelDetailAdmPage />} />
+          <Route path="/admin/sales" element={<SupplySalesAdmPage />} />
           <Route path="/admin/delivery" element={<DeliveryAdmPage />} />
           <Route path="/admin/delivery/:orderId" element={<DeliveryDetailAdmPage />} />
           <Route path="/admin/receipts" element={<ReceiptsAdmPage />} />

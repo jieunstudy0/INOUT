@@ -147,6 +147,13 @@ export const ADMIN_MENU = {
       ],
     },
     {
+      key: 'sales',
+      label: '매출',
+      items: [
+        { path: '/admin/sales', label: '공급 매출', desc: '매장에 상품을 공급하고 받은 돈 (매장별·상품별)', end: true },
+      ],
+    },
+    {
       key: 'money',
       label: '예치금',
       items: [
