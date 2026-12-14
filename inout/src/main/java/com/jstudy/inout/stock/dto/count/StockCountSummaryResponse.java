@@ -15,6 +15,8 @@ public class StockCountSummaryResponse {
     private Long sheetId;
     private String sheetCode;
     private StockCountStatus status;
+    /** 전체 실사인지 (false면 확인이 필요한 상품만) */
+    private boolean fullCount;
     private LocalDateTime createdAt;
     private int lineCount;
     /** 실재고가 입력된 줄 수 */
@@ -30,6 +32,7 @@ public class StockCountSummaryResponse {
                 .sheetId(sheet.getId())
                 .sheetCode(sheet.getSheetCode())
                 .status(sheet.getStatus())
+                .fullCount(sheet.isFullCount())
                 .createdAt(sheet.getCreatedAt())
                 .lineCount(sheet.getLines().size())
                 .countedCount((int) sheet.getLines().stream().filter(l -> l.getCountedQty() != null).count())

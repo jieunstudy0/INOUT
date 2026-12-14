@@ -59,6 +59,17 @@ public class StockCountOwnerController {
         return ResponseResult.success("실사 결과가 매장 재고에 반영되었습니다.", result);
     }
 
+    @Operation(summary = "영수증 값으로 정정 (한 줄)",
+            description = "직원이 첨부한 영수증을 AI가 확실히 읽은 값이 제출값과 다를 때, 그 줄의 실재고를 영수증 값으로 바꿉니다. "
+                    + "승인 대기면 제출값만, 반영 완료면 차이만큼 매장 재고도 고치고 이력을 남깁니다. 한 줄은 한 번만 정정할 수 있습니다.")
+    @PostMapping("/{sheetId}/lines/{lineId}/receipt-correction")
+    public ResponseEntity<?> correctToReceipt(@PathVariable("sheetId") Long sheetId,
+                                              @PathVariable("lineId") Long lineId,
+                                              @AuthenticationPrincipal CustomUserDetails principal) {
+        StockCountSheetResponse sheet = stockCountService.correctLineToReceipt(sheetId, lineId, principal.getUser().getId());
+        return ResponseResult.success("영수증 값으로 정정했습니다.", sheet);
+    }
+
     @Operation(summary = "반려", description = "직원이 다시 세어 제출할 수 있도록 작성 중 상태로 되돌립니다.")
     @PostMapping("/{sheetId}/reject")
     public ResponseEntity<?> reject(@PathVariable("sheetId") Long sheetId,

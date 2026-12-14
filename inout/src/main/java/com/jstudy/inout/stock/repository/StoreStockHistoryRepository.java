@@ -23,4 +23,21 @@ public interface StoreStockHistoryRepository extends JpaRepository<StoreStockHis
     List<Long> findStoreStockIdsChangedSince(@Param("storeId") Long storeId,
                                              @Param("type") StoreStockChangeType type,
                                              @Param("since") LocalDateTime since);
+
+    /** 매장 재고마다 해당 종류의 마지막 이력 번호. 줄마다 [매장 재고 ID, 이력 ID] */
+    @Query("SELECT h.storeStock.id, MAX(h.id) FROM StoreStockHistory h " +
+           "WHERE h.storeStock.store.id = :storeId AND h.type = :type GROUP BY h.storeStock.id")
+    List<Object[]> findLastIds(@Param("storeId") Long storeId, @Param("type") StoreStockChangeType type);
+
+    /**
+     * 실사표를 만들 때 본 마지막 실사 이력보다 뒤에, 실사로 늘고 준 수량의 합. 줄마다 [매장 재고 ID, 합계].
+     * 실사 이력은 매장 재고 행을 잠근 채 적으므로, 같은 매장 재고 안에서는 번호 순서가 곧 끝난 순서다.
+     * 이력 번호를 적지 않은 예전 실사표는 만든 시각으로 비교한다.
+     */
+    @Query("SELECT h.storeStock.id, SUM(h.changeQty) FROM StockCountLine l JOIN l.sheet s " +
+           "JOIN StoreStockHistory h ON h.storeStock = l.storeStock " +
+           "WHERE s.id = :sheetId AND h.type = com.jstudy.inout.stock.entity.StoreStockChangeType.COUNT " +
+           "AND (h.id > l.lastCountHistoryId OR (l.lastCountHistoryId IS NULL AND h.createdAt > s.createdAt)) " +
+           "GROUP BY h.storeStock.id")
+    List<Object[]> sumCountedAfterSheetCreated(@Param("sheetId") Long sheetId);
 }
