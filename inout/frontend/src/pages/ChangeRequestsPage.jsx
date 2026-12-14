@@ -7,6 +7,7 @@ import Spinner from '../components/common/Spinner';
 import EmptyState from '../components/common/EmptyState';
 import LineTabs from '../components/common/LineTabs';
 import Pagination from '../components/common/Pagination';
+import PrefillNotice from '../components/assistant/PrefillNotice';
 import ChangeRequestForm from '../components/request/ChangeRequestForm';
 import RequestStatusPill from '../components/request/RequestStatusPill';
 
@@ -264,6 +265,7 @@ export default function ChangeRequestsPage({ role = 'emp' }) {
       {prefill && (
         <>
           <ChangeRequestForm key={visit} role={role} preset={prefill} onClose={() => setClosedVisit(visit)} onDone={showSent} />
+          <PrefillNotice action="보내세요." className="fixed top-1 inset-x-2 mx-auto w-fit z-50 pointer-events-none !py-1.5 !text-[13px]" />
         </>
       )}
     </div>

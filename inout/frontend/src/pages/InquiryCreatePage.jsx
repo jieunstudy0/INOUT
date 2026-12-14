@@ -5,6 +5,7 @@ import { Toast } from '../utils/toast';
 import Spinner from '../components/common/Spinner';
 import { getPrimaryRole } from '../utils/roleUtils';
 import BackButton from '../components/common/BackButton';
+import PrefillNotice from '../components/assistant/PrefillNotice';
 
 function getCurrentRole() {
   try {
@@ -82,6 +83,7 @@ function InquiryForm({ prefill }) {
         <p className="text-sm text-slate-500 mt-1">문의 내용을 상세히 적어주세요. 필요시 파일을 첨부할 수 있습니다.</p>
       </div>
 
+      {prefill && <PrefillNotice action="등록하세요." />}
 
       {/* AI 안내 배너 (본사 문의인 경우에만) */}
       {targetType === 'ADMIN' && (

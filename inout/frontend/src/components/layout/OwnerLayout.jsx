@@ -4,6 +4,8 @@ import NotificationBell from '../common/NotificationBell';
 import InstallAppBanner from '../common/InstallAppBanner';
 import TopNav from './TopNav';
 import SideNav from './SideNav';
+import AssistantProvider from '../assistant/AssistantProvider';
+import AssistantLauncher from '../assistant/AssistantLauncher';
 import { OWNER_MENU } from './navMenus';
 import { logout } from '../../api/authApi';
 import { getOwnerDashboardSummary } from '../../api/dashboardOwnerApi';
@@ -113,6 +115,11 @@ export default function OwnerLayout() {
           dispatchHeaderRefresh({ role: 'OWNER' });
         }}
       />
+
+      {/* Outlet 바깥에 두어 화면을 옮겨도 대화가 이어진다 */}
+      <AssistantProvider>
+        <AssistantLauncher />
+      </AssistantProvider>
     </div>
   );
 }

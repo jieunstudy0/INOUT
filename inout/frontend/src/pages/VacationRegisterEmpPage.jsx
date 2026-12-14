@@ -5,6 +5,7 @@ import { Toast } from '../utils/toast.js';
 import { useAppBasePath } from '../utils/appPaths';
 import BackButton from '../components/common/BackButton';
 import Spinner from '../components/common/Spinner';
+import PrefillNotice from '../components/assistant/PrefillNotice';
 
 const LEAVE_TYPE_OPTIONS = [
   { value: 'ANNUAL',   label: '연차' },
@@ -110,6 +111,8 @@ function LeaveForm({ prefill, draftId, initial }) {
           </p>
         </div>
       </div>
+
+      {prefill && <PrefillNotice action="신청하거나 임시저장하세요." />}
 
       {/* 신청 폼 패널 */}
       <div className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">

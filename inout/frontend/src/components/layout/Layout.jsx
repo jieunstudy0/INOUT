@@ -4,6 +4,8 @@ import NotificationBell from '../common/NotificationBell';
 import InstallAppBanner from '../common/InstallAppBanner';
 import TopNav from './TopNav';
 import SideNav from './SideNav';
+import AssistantProvider from '../assistant/AssistantProvider';
+import AssistantLauncher from '../assistant/AssistantLauncher';
 import { EMP_MENU, ADMIN_MENU } from './navMenus';
 import { logout } from '../../api/authApi';
 import { getMyProfile } from '../../api/profileApi';
@@ -161,6 +163,11 @@ export default function Layout() {
           <Outlet />
         </div>
       </main>
+
+      {/* Outlet 바깥에 두어 화면을 옮겨도 대화가 이어진다 */}
+      <AssistantProvider>
+        <AssistantLauncher />
+      </AssistantProvider>
     </div>
   );
 }
