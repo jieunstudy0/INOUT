@@ -2,9 +2,11 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import client, { unwrap } from '../api/apiClient';
 import { Toast } from '../utils/toast';
-import { isStaleDataError } from '../utils/resultCodes';
+import { isOrderOverlap, isStaleDataError } from '../utils/resultCodes';
 import Spinner from '../components/common/Spinner';
 import { getCart } from '../api/cartEmpApi';
+import { previewEmpOrder, submitEmpOrder } from '../api/orderEmpApi';
+import OrderOverlapModal from '../components/order/OrderOverlapModal';
 import AiSmartOrderPanel from '../components/dashboard/AiSmartOrderPanel';
 import DueDateField from '../components/order/DueDateField';
 import { confirmDialog } from '../utils/dialog';
@@ -17,6 +19,9 @@ export default function CartEmpPage() {
   const [updatingIds, setUpdatingIds] = useState(new Set()); 
   const [confirmOpen, setConfirmOpen] = useState(false); // 발주 전 수량·금액 확인 창
   const [submitting, setSubmitting]   = useState(false);
+  const [checking, setChecking]       = useState(false); // 겹치는 발주가 있는지 확인하는 중
+  const [overlaps, setOverlaps]       = useState([]);    // 같은 매장 사람이 이미 보낸 발주와 겹치는 것 (있으면 안내 창)
+  const [confirmedOverlapIds, setConfirmedOverlapIds] = useState([]); // 안내를 보고도 그대로 신청하기로 한 발주
   const [selected, setSelected]       = useState(new Set()); // 삭제하려고 고른 cartId
   const [deleting, setDeleting]       = useState(false);
   const navigate = useNavigate();
@@ -122,9 +127,46 @@ export default function CartEmpPage() {
   };
 
   // 수량을 바꾸는 중이면 저장이 끝난 뒤에 확인 창을 연다 (화면 숫자와 저장된 숫자가 다를 수 있어서)
-  const openConfirm = () => {
+  // 같은 매장 사람이 이미 보낸 발주와 겹치면 그것부터 알린다
+  const openConfirm = async () => {
     if (updatingIds.size > 0) return Toast.info('수량을 저장하는 중입니다. 잠시 후 다시 눌러 주세요.');
+    if (checking) return;
+    setChecking(true);
+    setConfirmedOverlapIds([]);
+    try {
+      const { overlaps: found = [] } = await previewEmpOrder(cartData.items.map((i) => i.cartId));
+      if (found.length > 0) setOverlaps(found);
+      else setConfirmOpen(true);
+    } catch {
+      /* 토스트는 인터셉터가 표시 */
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  const keepOverlaps = () => {
+    setConfirmedOverlapIds(overlaps.map((o) => o.orderId));
+    setOverlaps([]);
     setConfirmOpen(true);
+  };
+
+  /** 겹치는 상품만 장바구니에서 뺀다. 남은 상품은 직원이 보고 다시 신청한다. */
+  const removeOverlaps = async () => {
+    const itemIds = new Set(overlaps.flatMap((o) => o.lines.map((l) => l.itemId)));
+    const ids = cartData.items.filter((i) => itemIds.has(i.itemId)).map((i) => i.cartId);
+    setDeleting(true);
+    try {
+      await unwrap(client.delete('/emp/carts/items', { data: ids }));
+      setOverlaps([]);
+      Toast.success(ids.length === cartData.items.length
+        ? '겹치는 상품을 모두 뺐습니다. 새로 신청할 상품이 없습니다.'
+        : `겹치는 상품 ${ids.length}개를 뺐습니다. 남은 상품을 확인하고 다시 신청해 주세요.`);
+      loadCart();
+    } catch {
+      /* 토스트는 인터셉터가 표시 */
+    } finally {
+      setDeleting(false);
+    }
   };
 
   /** 확인 창에서 [이대로 발주 신청]을 눌렀을 때만 실제로 보낸다. */
@@ -133,13 +175,15 @@ export default function CartEmpPage() {
     const ids = cartData.items.map((item) => item.cartId);
     setSubmitting(true);
     try {
-      const orderId = await unwrap(client.post('/emp/orders', { cartDetailIds: ids, deliveryDueDate: dueDate || null }));
+      const orderId = await submitEmpOrder({ cartDetailIds: ids, deliveryDueDate: dueDate || null, confirmedOverlapOrderIds: confirmedOverlapIds });
       Toast.success('발주 기안이 등록되었습니다. 점주 승인 후 본사로 전달됩니다.');
       navigate(`/emp/orders/${orderId}`, { replace: true });
     } catch (err) {
       setConfirmOpen(false);
       // 재고가 부족하면 최신 장바구니·재고 상태를 다시 불러온다 (토스트는 인터셉터가 표시)
       if (isStaleDataError(err)) loadCart();
+      // 확인 창을 보는 사이 다른 직원이 먼저 보냈으면, 무엇이 겹치는지 보여 준다
+      if (isOrderOverlap(err)) openConfirm();
     } finally {
       setSubmitting(false);
     }
@@ -247,14 +291,18 @@ export default function CartEmpPage() {
               </p>
             </div>
             <button
-              onClick={openConfirm} disabled={updatingIds.size > 0}
+              onClick={openConfirm} disabled={updatingIds.size > 0 || checking}
               className="w-full sm:w-auto px-8 py-3.5 bg-indigo-600 text-white text-sm font-bold rounded-xl hover:bg-indigo-700 shadow-md shadow-indigo-200 transition-all active:scale-[0.98] disabled:opacity-50">
-              발주 신청하기
+              {checking ? '확인하는 중...' : '발주 신청하기'}
             </button>
           </div>
         </div>
       )}
 
+      {overlaps.length > 0 && (
+        <OrderOverlapModal overlaps={overlaps} busy={deleting}
+          onClose={() => setOverlaps([])} onKeep={keepOverlaps} onRemove={removeOverlaps} />
+      )}
       {confirmOpen && (
         <OrderConfirmModal cart={cartData} submitting={submitting}
           onCancel={() => !submitting && setConfirmOpen(false)} onConfirm={handleOrder} />

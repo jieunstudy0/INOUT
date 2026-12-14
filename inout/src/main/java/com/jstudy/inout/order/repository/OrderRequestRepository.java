@@ -140,6 +140,23 @@ public interface OrderRequestRepository extends JpaRepository<OrderRequest, Long
     @Query("SELECT COUNT(o) FROM OrderRequest o WHERE o.requestDate >= :startOfDay AND o.status IN :statuses AND (o.orderType IS NULL OR o.orderType <> com.jstudy.inout.order.entity.OrderType.HQ_PURCHASE)")
     long countTodayOrders(@Param("startOfDay") java.time.LocalDateTime startOfDay, @Param("statuses") Collection<OrderStatus> statuses);
 
+    /**
+     * 한 매장에서 다른 사람이 보냈고 아직 받지 않은 발주 중, 이 상품들이 하나라도 든 것 (최근 순).
+     * 취소·반려된 발주와 본사가 반려한 품목은 뺀다. 수령 확인했거나 배송 완료 뒤 수령 기간(14일)이 지난 것도 이미 끝난 발주로 보고 뺀다.
+     */
+    @Query("SELECT DISTINCT o FROM OrderRequest o JOIN FETCH o.requestUser u JOIN FETCH o.orderDetails d JOIN FETCH d.item " +
+           "WHERE u.store.id = :storeId AND u.id <> :userId " +
+           "AND (o.orderType IS NULL OR o.orderType <> com.jstudy.inout.order.entity.OrderType.HQ_PURCHASE) " +
+           "AND o.status NOT IN (com.jstudy.inout.order.entity.OrderStatus.CANCELLED, com.jstudy.inout.order.entity.OrderStatus.REJECTED) " +
+           "AND EXISTS (SELECT 1 FROM OrderDetail x WHERE x.orderRequest = o AND x.item.itemId IN :itemIds " +
+           "AND x.status <> com.jstudy.inout.order.entity.OrderDetailStatus.REJECTED) " +
+           "AND NOT EXISTS (SELECT 1 FROM Delivery v WHERE v.orderRequest = o AND (v.receivedAt IS NOT NULL " +
+           "OR (v.status = com.jstudy.inout.delivery.entity.DeliveryStatus.COMPLETED AND v.deliveredAt < :completedSince))) " +
+           "ORDER BY o.requestDate DESC, o.id DESC")
+    List<OrderRequest> findOpenOrdersOfOthers(@Param("storeId") Long storeId, @Param("userId") Long userId,
+                                              @Param("itemIds") Collection<Long> itemIds,
+                                              @Param("completedSince") LocalDateTime completedSince);
+
     /** 점주가 결제할 직원 기안의 금액 합계 */
     @Query("SELECT COALESCE(SUM(o.totalPrice), 0) FROM OrderRequest o JOIN o.requestUser u " +
            "WHERE u.store.id = :storeId AND o.status = com.jstudy.inout.order.entity.OrderStatus.REQUESTED")

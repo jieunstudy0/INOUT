@@ -5,6 +5,7 @@ import com.jstudy.inout.notification.entity.NotificationType;
 import com.jstudy.inout.notification.service.NotificationEvent.Target;
 import com.jstudy.inout.notification.service.Notifier;
 import java.time.LocalDateTime;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -13,6 +14,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 import com.jstudy.inout.common.auth.entity.User;
@@ -26,6 +28,7 @@ import com.jstudy.inout.delivery.repository.DeliveryRepository;
 import com.jstudy.inout.order.dto.OrderCreateRequest;
 import com.jstudy.inout.order.dto.OrderAdminDetailResponse;
 import com.jstudy.inout.order.dto.OrderListResponse;
+import com.jstudy.inout.order.dto.OrderOverlap;
 import com.jstudy.inout.order.dto.OrderPreResponse;
 import com.jstudy.inout.order.entity.CartDetail;
 import com.jstudy.inout.order.entity.OrderDetail;
@@ -51,6 +54,7 @@ public class OrderEmpService {
     private final ItemRepository itemRepository;
     private final DeliveryRepository deliveryRepository;
     private final Notifier notifier;
+    private final OrderOverlapService orderOverlapService;
 
     @Transactional(readOnly = true)
     public OrderPreResponse getOrderPreview(Long userId, OrderCreateRequest request) {
@@ -68,10 +72,16 @@ public class OrderEmpService {
                 throw new InoutException(ErrorCode.NOT_OWNER, "본인의 장바구니 상품만 발주할 수 있습니다.");
             }
         }
-        return OrderPreResponse.from(user, selectedItems);
+        return OrderPreResponse.from(user, selectedItems, orderOverlapService.find(user, selectedItems));
     }
 
-    @Transactional
+    /**
+     * 직원이 장바구니 상품을 발주로 기안한다. 같은 매장 사람이 이미 보낸 발주와 겹치면, 직원이 안내를 보고 확인한 발주
+     * (confirmedOverlapOrderIds)가 아닌 한 접수하지 않는다.
+     * 두 직원이 동시에 눌러도 상품 행을 먼저 잠근 쪽이 저장을 끝낸 뒤에 다른 쪽이 겹침을 확인한다.
+     * 그때 먼저 끝난 기안이 보이도록 READ_COMMITTED로 읽는다 (MySQL 기본값은 거래를 시작할 때의 모습만 보여 준다).
+     */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public Long submitOrderRequest(Long userId, OrderCreateRequest request) {
 
         LocalDate dueDate = OrderRequest.checkDueDate(request.getDeliveryDueDate(), LocalDate.now());
@@ -84,7 +94,10 @@ public class OrderEmpService {
             throw new InoutException(ErrorCode.EMPTY_ORDER);
         }
 
-        for (CartDetail cartItem : selectedItems) {
+        // 같은 상품들을 다른 순서로 담은 두 직원이 서로를 기다리지 않게, 상품 번호 순서로 잠근다
+        List<CartDetail> lockOrder = selectedItems.stream()
+                .sorted(Comparator.comparing(c -> c.getItem().getItemId())).toList();
+        for (CartDetail cartItem : lockOrder) {
             if (!cartItem.getCart().getUser().getId().equals(userId)) {
                 throw new InoutException(ErrorCode.NOT_OWNER, "본인의 장바구니 상품만 발주할 수 있습니다.");
             }
@@ -96,6 +109,9 @@ public class OrderEmpService {
                 throw new InoutException(ErrorCode.STOCK_SHORTAGE, item.getName() + " 재고가 부족합니다.");
             }
         }
+
+        List<OrderOverlap> overlaps = orderOverlapService.find(user, selectedItems);
+        requireOverlapsConfirmed(overlaps, request.getConfirmedOverlapOrderIds());
 
         long calculatedTotalPrice = selectedItems.stream()
                 .mapToLong(cd -> cd.getItem().getUnitPrice() * cd.getQuantity())
@@ -130,7 +146,7 @@ public class OrderEmpService {
         if (user.getStore() != null) {
             notifier.send(NotificationType.ORDER_REQUESTED,
                     user.getName() + " 님의 발주 기안이 도착했습니다",
-                    selectedItems.size() + "개 품목 · 확인 후 승인·결제해 주세요.", userId,
+                    selectedItems.size() + "개 품목 · 확인 후 승인·결제해 주세요." + overlapNotice(overlaps), userId,
                     Target.storeOwners(user.getStore().getId(), "/owner/orders/" + orderRequest.getId()));
         }
         return orderRequest.getId();
@@ -219,6 +235,25 @@ public class OrderEmpService {
                     "점주 승인 전에 직원이 취소한 기안입니다. 처리할 필요가 없습니다.", userId,
                     Target.storeOwners(requester.getStore().getId(), "/owner/orders/" + orderRequestId));
         }
+    }
+
+    private static void requireOverlapsConfirmed(List<OrderOverlap> overlaps, List<Long> confirmedOrderIds) {
+        overlaps.stream()
+                .filter(o -> confirmedOrderIds == null || !confirmedOrderIds.contains(o.orderId()))
+                .findFirst()
+                .ifPresent(o -> {
+                    throw new InoutException(ErrorCode.DUPLICATE_ORDER_DRAFT, o.requesterName() + (o.byOwner() ? " 점주가" : " 직원이")
+                            + " 이미 보낸 발주 #" + o.orderId() + "에 같은 상품이 있습니다. 내용을 확인한 뒤 다시 신청해 주세요.");
+                });
+    }
+
+    /** 직원이 알고도 보낸 겹침은 결제하는 점주도 알 수 있게 알림에 적는다 */
+    private static String overlapNotice(List<OrderOverlap> overlaps) {
+        if (overlaps.isEmpty()) {
+            return "";
+        }
+        return " 같은 상품이 든 발주가 이미 있습니다: #" + overlaps.get(0).orderId()
+                + (overlaps.size() > 1 ? " 외 " + (overlaps.size() - 1) + "건" : "");
     }
 
     private String resolveReceiverName(OrderCreateRequest request, User user) {

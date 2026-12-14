@@ -51,6 +51,7 @@ public enum ErrorCode {
     // 발주·장바구니
     ALREADY_PROCESSED_DETAIL(409, "이미 처리된 발주 상세 항목은 상태를 변경할 수 없습니다."),
     CART_ITEM_NOT_FOUND(404, "장바구니 항목을 찾을 수 없습니다."),
+    DUPLICATE_ORDER_DRAFT(409, "같은 매장에서 이미 보낸 발주와 겹치는 상품이 있습니다. 내용을 확인한 뒤 다시 신청해 주세요."),
     EMPTY_ORDER(400, "발주할 품목이 없습니다."),
     EMPTY_ORDER_ITEMS(400, "처리할 품목이 없습니다."),
     EMPTY_SELECTION(400, "선택된 상품이 없습니다."),

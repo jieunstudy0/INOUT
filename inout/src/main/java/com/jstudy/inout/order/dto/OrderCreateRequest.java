@@ -31,4 +31,7 @@ public class OrderCreateRequest {
 
     @Size(max = 255)
     private String destinationAddress;
+
+    /** 겹친다고 안내받고도 그대로 신청하기로 한 발주 번호들. 여기에 없는 발주와 겹치면 접수하지 않는다 (DUPLICATE_ORDER_DRAFT) */
+    private List<Long> confirmedOverlapOrderIds;
 }

@@ -88,7 +88,7 @@ class StockConcurrencyTest {
                 .minStockLevel(0)
                 .deleted(false)
                 .build());
-        List<User> employees = createEmployees(store, suffix);
+        List<User> employees = createEmployees(suffix);
         Queue<Long> orderIds = new ConcurrentLinkedQueue<>();
         TransactionTemplate tx = new TransactionTemplate(transactionManager);
 
@@ -131,7 +131,8 @@ class StockConcurrencyTest {
         assertThat(reloadedItem.getCurrentStock()).isZero();
     }
 
-    private List<User> createEmployees(Store store, String suffix) {
+    /** 직원마다 다른 매장에 둔다 (한 매장에서 같은 상품을 또 기안하면 겹침 안내로 막힌다 — OrderOverlapFlowTest) */
+    private List<User> createEmployees(String suffix) {
         List<User> employees = new ArrayList<>();
         for (int i = 0; i < WORKER_COUNT; i++) {
             employees.add(User.builder()
@@ -140,7 +141,7 @@ class StockConcurrencyTest {
                     .name("직원" + i)
                     .phone(String.format("010-%04d-%04d", i, i))
                     .birthday(LocalDate.of(1990, 1, 1))
-                    .store(store)
+                    .store(storeRepository.save(Store.builder().name("동시성매장" + i + "-" + suffix).address("서울시 종로구").build()))
                     .build());
         }
         return userRepository.saveAll(employees);
