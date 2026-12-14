@@ -40,9 +40,12 @@ import InquiryOwnerPage from './pages/InquiryOwnerPage';
 import InquiryDetailOwnerPage from './pages/InquiryDetailOwnerPage';
 import DepositAdmPage from './pages/DepositAdmPage';
 import DeliveryAdmPage from './pages/DeliveryAdmPage';
+import InboundAdmPage from './pages/InboundAdmPage';
+import InboundDetailAdmPage from './pages/InboundDetailAdmPage';
 import DeliveryDetailAdmPage from './pages/DeliveryDetailAdmPage';
 import DeliveryDetailStorePage from './pages/DeliveryDetailStorePage';
 import DeliveryStorePage from './pages/DeliveryStorePage';
+import OrderDetailStorePage from './pages/OrderDetailStorePage';
 import SignupPage from './pages/SignupPage';
 import SignupApprovalAdmPage from './pages/SignupApprovalAdmPage';
 import VacationEmpPage from './pages/VacationEmpPage';
@@ -100,7 +103,9 @@ export default function App() {
         >
           <Route path="/admin/dashboard" element={<DashboardPage />} />
           <Route path="/admin/orders" element={<OrderAdmPage />} />
+          <Route path="/admin/inbound" element={<InboundAdmPage />} />
           <Route path="/admin/inbound/new" element={<HqPurchaseCreatePage />} />
+          <Route path="/admin/inbound/:id" element={<InboundDetailAdmPage />} />
           <Route path="/admin/factory" element={<FactoryAdmPage />} />
           <Route path="/admin/orders/:orderId" element={<OrderAdmDetailPage />} />
           <Route path="/admin/stock" element={<StockPage />} />
@@ -129,6 +134,7 @@ export default function App() {
           <Route path="/emp/requests" element={<ChangeRequestsPage role="emp" />} />
           <Route path="/emp/cart" element={<CartEmpPage />} />
           <Route path="/emp/orders" element={<OrderEmpPage />} />
+          <Route path="/emp/orders/:orderId" element={<OrderDetailStorePage role="emp" />} />
           <Route path="/emp/inquiries" element={<InquiryEmpPage />} />
           <Route path="/emp/inquiries/new" element={<InquiryCreatePage />} />
           <Route path="/emp/inquiries/:inquiryId" element={<InquiryDetailEmpPage />} />
@@ -154,7 +160,8 @@ export default function App() {
           <Route path="users" element={<OwnerUserManagement />} />
           <Route path="users/:userId" element={<UserDetailOwnerPage />} />
           <Route path="deposit" element={<OwnerDepositManagement />} />
-          <Route path="orders" element={<OwnerOrderList view="orders" key="orders" />} />
+          <Route path="orders" element={<OwnerOrderList />} />
+          <Route path="orders/:orderId" element={<OrderDetailStorePage role="owner" />} />
           <Route path="deliveries" element={<DeliveryStorePage role="owner" />} />
           <Route path="deliveries/:orderId" element={<DeliveryDetailStorePage role="owner" />} />
           <Route path="leaves" element={<OwnerLeaveApproval />} />

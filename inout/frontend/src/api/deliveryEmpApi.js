@@ -11,9 +11,3 @@ export function getEmpStoreDeliveryList({ status, page = 0, size = 10 } = {}) {
 export function getEmpStoreDeliveryDetail(orderId, { silent = false } = {}) {
   return unwrap(client.get(`/emp/deliveries/store/${orderId}`, { errorContext: '배송 상세를 불러오지 못했습니다.', silent }));
 }
-
-export function getEmpDeliveryList({ status, page = 0, size = 10 } = {}) {
-  const params = { page, size };
-  if (status) params.status = status;
-  return unwrap(client.get('/emp/deliveries', { errorContext: '배송 목록을 불러오지 못했습니다.', params }));
-}

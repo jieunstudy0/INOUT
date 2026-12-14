@@ -1,13 +1,20 @@
-import { useState, useEffect, useCallback, Fragment } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
-import { getDetail, processItems, approveAiSuggestedItems } from '../api/orderAdmApi.js';
+import { useState, useEffect, useCallback } from 'react';
+import { Navigate, useParams, useNavigate } from 'react-router-dom';
+import { getDetail, approveOrder, rejectOrder } from '../api/orderAdmApi.js';
 import { getDeliveryByOrder, generateWaybill, startShipping } from '../api/deliveryApi';
 import { Toast } from '../utils/toast';
 import { isStaleDataError } from '../utils/resultCodes';
+import { confirmDialog } from '../utils/dialog';
+import ModalFrame, { ModalSummary, ModalNotes, ModalButtons } from '../components/common/ModalFrame';
 import Spinner from '../components/common/Spinner';
 import EmptyState from '../components/common/EmptyState';
 import DeliveryTrackingModal from '../components/delivery/DeliveryTrackingModal';
 import PersonName from '../components/common/PersonName';
+import DueDateText from '../components/order/DueDateText';
+import ItemDecisionModal from '../components/order/ItemDecisionModal';
+import OrderDetailLayout from '../components/order/OrderDetailLayout';
+import ReasonField from '../components/order/ReasonField';
+import { isOrderOpen } from '../utils/orderStatus';
 
 const ORDER_STATUS_MAP = {
   REQUESTED: { label: '직원 기안', cls: 'bg-slate-100 text-slate-600'    },
@@ -20,12 +27,27 @@ const ORDER_STATUS_MAP = {
   CANCELLED: { label: '취소됨',   cls: 'bg-slate-100 text-slate-500'    },
 };
 
+/** 배송은 본사 승인 뒤에만 생긴다. 그 전에는 묻지 않는다 (없으면 "배송 정보를 찾을 수 없습니다"가 떴다) */
+const HAS_DELIVERY_STATUSES = ['APPROVED', 'PARTIAL', 'COMPLETED'];
+
+const DELIVERY_STATUS_LABEL = { READY: '배송 준비', SHIPPING: '배송 중', COMPLETED: '배송 완료' };
+
 const DETAIL_STATUS_MAP = {
-  WAITING:  { label: '대기 중', cls: 'bg-slate-100 text-slate-600'    },
+  WAITING:  { label: '처리 전', cls: 'bg-slate-100 text-slate-600'    },
   APPROVED: { label: '승인',   cls: 'bg-emerald-100 text-emerald-700' },
-  DELAYED:  { label: '지연',   cls: 'bg-amber-100 text-amber-700'     },
+  DELAYED:  { label: '대기',   cls: 'bg-amber-100 text-amber-700'     },
   REJECTED: { label: '반려',   cls: 'bg-rose-100 text-rose-700'        },
 };
+
+/** 본사가 아직 정할 수 있는 품목: 처리 전이거나, 사유를 남기고 대기로 둔 것 */
+const isPending = (i) => i.status === 'WAITING' || i.status === 'DELAYED';
+
+/** 품목을 승인·반려·대기로 정하는 버튼. 한 품목(작게)과 고른 여러 품목(크게)이 같은 색을 쓴다 */
+const DECISIONS = [
+  { status: 'APPROVED', label: '승인', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100' },
+  { status: 'REJECTED', label: '반려', cls: 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100' },
+  { status: 'DELAYED', label: '대기', cls: 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100' },
+];
 
 function OrderStatusBadge({ status }) {
   const cfg = ORDER_STATUS_MAP[status] || { label: status || '-', cls: 'bg-slate-100 text-slate-600' };
@@ -50,23 +72,28 @@ export default function OrderAdmDetailPage() {
   const navigate = useNavigate();
   const [detail, setDetail]   = useState(null);
   const [loading, setLoading] = useState(true);
-  const [processing, setProc] = useState(null);
+  const [picked, setPicked] = useState(new Set());   // 체크한 품목
+  const [decision, setDecision] = useState(null);    // 품목 처리 창: { status, items } | null
   const [delivery, setDelivery] = useState(null);
   const [issuing, setIssuing] = useState(false);
   const [starting, setStarting] = useState(false);
   const [trackOpen, setTrackOpen] = useState(false);
-  // 백엔드 직렬화 형태(isAiSuggested/aiSuggested) 차이를 모두 허용
-  const isAiSuggestedItem = (item) => (item?.isAiSuggested ?? item?.aiSuggested ?? false);
-
+  // 아래 내용 탭: 'items'(신청 품목) | 'delivery'(배송·운송장)
+  const [tab, setTab] = useState('items');
+  // 최종 처리 확인 창: 'approve' | 'reject' | null
+  const [confirm, setConfirm] = useState(null);
+  const [rejectText, setRejectText] = useState('');
+  const [deciding, setDeciding] = useState(false);
   const loadDelivery = useCallback(() => {
     if (!orderId) return;
-    getDeliveryByOrder(orderId)
+    getDeliveryByOrder(orderId, { silent: true })
       .then(setDelivery)
       .catch(() => setDelivery(null));
   }, [orderId]);
 
   const loadDetail = useCallback(() => {
     setLoading(true);
+    setPicked(new Set());
     getDetail(orderId)
       .then((data) => setDetail(data))
       .catch(() => {
@@ -76,7 +103,10 @@ export default function OrderAdmDetailPage() {
   }, [orderId, navigate]);
 
   useEffect(() => { loadDetail(); }, [loadDetail]);
-  useEffect(() => { loadDelivery(); }, [loadDelivery]);
+  const detailStatus = detail?.status;
+  useEffect(() => {
+    if (HAS_DELIVERY_STATUSES.includes(detailStatus)) loadDelivery();
+  }, [loadDelivery, detailStatus]);
 
   const handleGenerateWaybill = async () => {
     if (!delivery?.deliveryId) return;
@@ -94,6 +124,15 @@ export default function OrderAdmDetailPage() {
       Toast.warning('먼저 운송장을 발급하거나 입력해 주세요.');
       return;
     }
+    const okShip = await confirmDialog('이 운송장으로 발송을 시작할까요?', {
+      title: '발송 시작 확인',
+      subtitle: `발주 #${orderId}`,
+      details: [{ label: '택배사', value: delivery.carrier || '-' }, { label: '운송장 번호', value: delivery.trackingNumber }],
+      notes: ['발송을 시작하면 매장에서 배송 조회를 할 수 있고, 배송 준비로 되돌릴 수 없습니다.'],
+      confirmLabel: '발송 시작',
+      danger: false,
+    });
+    if (!okShip) return;
     setStarting(true);
     try {
       const res = await startShipping(orderId, delivery.trackingNumber);
@@ -111,153 +150,151 @@ export default function OrderAdmDetailPage() {
   const formatCurrency = (val) =>
     val != null ? `${Number(val).toLocaleString('ko-KR')}원` : '-';
 
-  const handleProcessItem = async (orderDetailId, status) => {
-    setProc(orderDetailId);
-    try {
-      await processItems(orderId, [{ orderDetailId, status }]);
-      const label = status === 'APPROVED' ? '승인' : status === 'REJECTED' ? '반려' : '대기';
-      Toast.success(`품목이 ${label} 처리되었습니다.`);
-      loadDetail();
-      loadDelivery();
-    } catch (err) {
-      // 이미 처리된 품목·재고 부족 등 화면 데이터가 낡았으면 상세를 다시 불러온다
-      if (isStaleDataError(err)) { loadDetail(); loadDelivery(); }
-    }
-    finally { setProc(null); }
-  };
-
-  const handleApproveAll = async () => {
-    if (!detail?.items) return;
-    const waitingItems = detail.items.filter((i) => !isAiSuggestedItem(i) && (i.status === 'WAITING' || i.status === 'DELAYED'));
-    if (waitingItems.length === 0) { Toast.info('처리 가능한 대기 중 품목이 없습니다.'); return; }
-    setProc('ALL');
-    try {
-      await processItems(orderId, waitingItems.map((i) => ({ orderDetailId: i.orderDetailId, status: 'APPROVED' })));
-      Toast.success(`${waitingItems.length}개 품목이 모두 승인 처리되었습니다.`);
-      loadDetail();
-      loadDelivery();
-    } catch (err) {
-      if (isStaleDataError(err)) { loadDetail(); loadDelivery(); }
-    }
-    finally { setProc(null); }
-  };
-
-  const handleAiDecision = async (orderDetailId, approve) => {
-    setProc(orderDetailId);
-    try {
-      await approveAiSuggestedItems(orderId, [{ orderDetailId, approve }]);
-      Toast.success(approve ? 'AI 제안 품목이 승인되었습니다.' : 'AI 제안 품목이 반려되었습니다.');
-      loadDetail();
-      loadDelivery();
-    } catch (err) {
-      // 이미 처리된 품목·재고 부족 등 화면 데이터가 낡았으면 상세를 다시 불러온다
-      if (isStaleDataError(err)) { loadDetail(); loadDelivery(); }
-    }
-    finally { setProc(null); }
-  };
-
-  const handleAiApproveAll = async () => {
-    if (!detail?.items) return;
-    const aiWaitingItems = detail.items.filter((i) => isAiSuggestedItem(i) && (i.status === 'WAITING' || i.status === 'DELAYED'));
-    if (aiWaitingItems.length === 0) { Toast.info('처리 가능한 AI 제안 품목이 없습니다.'); return; }
-    setProc('AI_ALL');
-    try {
-      await approveAiSuggestedItems(
-        orderId,
-        aiWaitingItems.map((i) => ({ orderDetailId: i.orderDetailId, approve: true })),
-      );
-      Toast.success(`AI 제안 품목 ${aiWaitingItems.length}건이 모두 승인되었습니다.`);
-      loadDetail();
-      loadDelivery();
-    } catch (err) {
-      if (isStaleDataError(err)) { loadDetail(); loadDelivery(); }
-    }
-    finally { setProc(null); }
-  };
-
   if (loading) return <div className="flex justify-center py-32"><Spinner size="lg" /></div>;
   if (!detail) return <EmptyState message="발주 정보를 찾을 수 없습니다." />;
+  // 본사가 공장·협력사에 낸 입고 요청은 발주가 아니다 (예전 링크로 들어온 경우)
+  if (detail.aiSuggestedOrder) return <Navigate to={`/admin/inbound/${orderId}`} replace />;
 
-  const waitingCount = detail.items?.filter((i) => !isAiSuggestedItem(i) && (i.status === 'WAITING' || i.status === 'DELAYED')).length ?? 0;
-  const aiWaitingCount = detail.items?.filter((i) => isAiSuggestedItem(i) && (i.status === 'WAITING' || i.status === 'DELAYED')).length ?? 0;
-  const hasAiSuggestedOrder = detail.items?.some((i) => isAiSuggestedItem(i)) ?? false;
+  const isAwaitingHq = detail.status === 'ORDERED' || detail.status === 'PAID';
+  // 품목을 아직 정할 수 있는 발주 (취소·반려된 발주는 이미 환불되어 품목을 바꾸지 않는다)
+  const canDecide = isAwaitingHq || detail.status === 'PARTIAL';
+  // 정할 품목이 남았을 때만 본사 재고가 모자란지 본다
+  const checksStock = canDecide && (detail.items || []).some(isPending);
+  const pendingItems = (detail.items || []).filter(isPending);
+  const shortItems = checksStock
+    ? pendingItems.filter((i) => i.hqStock != null && i.hqStock < (i.quantity ?? 0))
+    : [];
+  const countBy = (st) => (detail.items || []).filter((i) => i.status === st).length;
+  const itemCount = detail.items?.length ?? 0;
+  const firstItemName = detail.items?.[0]?.itemName;
+  const heldCount = countBy('DELAYED');
+  const pickedItems = pendingItems.filter((i) => picked.has(i.orderDetailId));
+  const allPicked = pendingItems.length > 0 && pickedItems.length === pendingItems.length;
+  const togglePick = (id) => setPicked((prev) => {
+    const next = new Set(prev);
+    if (!next.delete(id)) next.add(id);
+    return next;
+  });
+  const statusCounts = `승인 ${countBy('APPROVED')} · 반려 ${countBy('REJECTED')} · 대기 ${heldCount} · 처리 전 ${countBy('WAITING')}`;
+  const pendingTotal = pendingItems.reduce((sum, i) => sum + (i.subTotal || 0), 0);
+
+  const notice = (() => {
+    if (isAwaitingHq && heldCount > 0) {
+      return `대기로 둔 품목이 ${heldCount}개 있어 한 번에 최종 승인할 수 없습니다. 아래 신청 품목에서 골라 처리해 주세요.`;
+    }
+    if (isAwaitingHq) {
+      return shortItems.length > 0
+        ? `점주가 결제한 발주입니다. 본사 재고가 모자란 품목이 ${shortItems.length}개 있어 지금은 최종 승인할 수 없습니다. 품목별로 처리하거나 입고 뒤 다시 확인해 주세요.`
+        : '점주가 결제한 발주입니다. 신청 품목과 본사 재고를 확인한 뒤 오른쪽에서 최종 승인하거나 반려해 주세요.';
+    }
+    switch (detail.status) {
+      case 'REQUESTED':
+        return '매장 직원이 올린 기안입니다. 점주가 결제하면 본사 승인 대기로 넘어옵니다.';
+      case 'APPROVED':
+      case 'COMPLETED':
+        return '최종 승인된 발주입니다. [배송 · 운송장]에서 운송장 발급과 발송을 진행해 주세요.';
+      case 'PARTIAL':
+        return pendingItems.length > 0 ? `일부 품목만 처리된 발주입니다. 남은 품목 ${pendingItems.length}개를 정하면 배송을 준비할 수 있습니다.` : '일부 품목만 승인한 발주입니다. [배송 · 운송장]에서 운송장 발급과 발송을 진행해 주세요.';
+      case 'REJECTED':
+        return '반려된 발주입니다. 결제한 예치금은 매장에 환불되었습니다.';
+      case 'CANCELLED':
+        return '취소된 발주입니다.';
+      default:
+        return null;
+    }
+  })();
+
+  const handleFinalApprove = async () => {
+    setDeciding(true);
+    try {
+      await approveOrder(orderId, detail.quantityKey);
+      Toast.success(`발주 #${orderId}을(를) 최종 승인했습니다.`);
+      setConfirm(null);
+      setTab('delivery');
+      loadDetail();
+      loadDelivery();
+    } catch (err) {
+      // 재고 부족으로 자동 반려·환불됐거나 다른 관리자가 먼저 처리했으면 화면을 다시 불러온다
+      if (isStaleDataError(err)) { setConfirm(null); loadDetail(); loadDelivery(); }
+    } finally { setDeciding(false); }
+  };
+
+  const handleFinalReject = async () => {
+    const reason = rejectText.trim();
+    if (!reason) { Toast.warning('반려 사유를 입력해 주세요. 점주에게 그대로 보입니다.'); return; }
+    setDeciding(true);
+    try {
+      await rejectOrder(orderId, { reason, quantityKey: detail.quantityKey });
+      Toast.success(`발주 #${orderId}을(를) 반려하고 예치금을 환불했습니다.`);
+      setConfirm(null);
+      setRejectText('');
+      loadDetail();
+    } catch (err) {
+      if (isStaleDataError(err)) { setConfirm(null); loadDetail(); }
+    } finally { setDeciding(false); }
+  };
+
+  const infoRows = [
+    { label: '주문번호', value: `#${detail.orderRequestId}` },
+    { label: '매장', value: detail.storeName || '소속 없음' },
+    { label: '신청자', value: <PersonName name={detail.employeeName} /> },
+    { label: '신청일시', value: formatDate(detail.requestDate) },
+    detail.deliveryDueDate && { label: '배송 요청 기한', value: <DueDateText date={detail.deliveryDueDate} open={isOrderOpen(detail.status) || (!!delivery && delivery.status !== 'COMPLETED')} /> },
+    { label: '품목', value: `${itemCount}개 품목 · ${statusCounts}` },
+    ...(detail.rejectReason ? [{ label: '반려 사유', value: <span className="text-rose-700">{detail.rejectReason}</span> }] : []),
+  ];
+
+  // 신청 품목 표의 '본사 재고' 칸 — 아직 처리 전 품목이 모자라면 빨갛게
+  const stockCell = (item) => {
+    const short = isPending(item) && item.hqStock != null && item.hqStock < (item.quantity ?? 0);
+    return (
+      <td className={`px-6 py-4 text-sm align-top whitespace-nowrap ${short ? 'text-rose-600 font-semibold' : 'text-slate-600'}`}>
+        {item.hqStock == null ? '-' : item.hqStock.toLocaleString()}
+        {short && <span className="block text-[11px]">부족 {((item.quantity ?? 0) - item.hqStock).toLocaleString()}</span>}
+      </td>
+    );
+  };
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto">
-      <div className="flex items-center gap-3">
-        <button onClick={() => navigate('/admin/orders')} className="text-slate-400 hover:text-indigo-600 p-2 bg-white rounded-full shadow-sm border border-slate-200">
-          <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" strokeWidth="2.5" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18" /></svg>
-        </button>
-        <div>
-          <h2 className="text-xl font-bold text-slate-800">발주 상세 처리</h2>
-          <p className="text-sm text-slate-500 mt-0.5">
-            #{detail.orderRequestId} · {detail.storeName || '본점 (소속 없음)'} ·{' '}
-            <PersonName name={detail.employeeName} />
-          </p>
+    <OrderDetailLayout backTo="/admin/orders" orderId={detail.orderRequestId} storeName={detail.storeName} amount={detail.totalPrice}
+      badge={<OrderStatusBadge status={detail.status} />} notice={notice} noticeDanger={shortItems.length > 0} infoRows={infoRows}
+      itemsTitle={`${firstItemName || '-'}${itemCount > 1 ? ` 외 ${itemCount - 1}건` : ''}`}
+      summary={[
+        { label: '품목 수', value: `${itemCount}개` },
+        { label: '품목 상태', value: statusCounts },
+        checksStock && { label: '본사 재고', value: shortItems.length > 0 ? `부족 ${shortItems.length}품목` : '모두 충분', cls: shortItems.length > 0 ? 'text-rose-600 font-semibold' : 'text-emerald-700' },
+      ]}
+      amountLabel={detail.status === 'REJECTED' ? '환불 금액' : '결제 금액'}
+      tab={tab} onTabChange={setTab} itemCount={itemCount}
+      actions={isAwaitingHq ? (
+        <div className="grid grid-cols-2 gap-3">
+          <button type="button" onClick={() => { setRejectText(''); setConfirm('reject'); }} disabled={deciding}
+            className="h-12 rounded-full border border-rose-300 bg-white text-sm font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50">
+            발주 반려
+          </button>
+          <button type="button" onClick={() => setConfirm('approve')} disabled={deciding || heldCount > 0}
+            className="h-12 rounded-full bg-indigo-600 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50">
+            최종 승인
+          </button>
         </div>
-        <div className="ml-auto flex items-center gap-2">
-          {hasAiSuggestedOrder && (
-            <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold bg-indigo-100 text-indigo-700 border border-indigo-200">
-              ✦ AI 추천 발주
-            </span>
-          )}
-          {detail.inboundStatusLabel && (
-            <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold bg-sky-100 text-sky-700 border border-sky-200">
-              {detail.inboundStatusLabel}
-            </span>
-          )}
-          {aiWaitingCount > 0 && (
-            <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold bg-teal-100 text-teal-700 border border-teal-200">
-              AI 제안 대기 {aiWaitingCount}건
-            </span>
-          )}
-          <OrderStatusBadge status={detail.status} />
-        </div>
-      </div>
+      ) : (
+        <p className="rounded-xl bg-slate-50 px-4 py-3 text-xs text-slate-500">
+          {checksStock ? '품목별 처리가 시작된 발주입니다. 남은 품목은 아래 신청 품목에서 골라 처리해 주세요.' : '본사 승인 대기 상태가 아니라 이 화면에서 최종 승인·반려할 수 없습니다.'}
+        </p>
+      )}>
+      {tab === 'delivery' && !delivery && (
+        <p className="rounded-2xl border border-slate-200 bg-white px-6 py-10 text-center text-sm text-slate-500">
+          배송은 본사가 최종 승인한 뒤에 만들어집니다.
+        </p>
+      )}
 
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-px bg-slate-100">
-          {[
-            { label: '매장명',   value: detail.storeName || '본점 (소속 없음)' },
-            { label: '신청자',   value: <PersonName name={detail.employeeName} /> },
-            { label: '신청일시', value: formatDate(detail.requestDate) },
-            { label: '총 금액',  value: formatCurrency(detail.totalPrice) },
-          ].map((row) => (
-            <div key={row.label} className="bg-white px-6 py-4">
-              <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">{row.label}</span>
-              <p className="text-base font-semibold text-slate-800 mt-1">{row.value}</p>
-            </div>
-          ))}
-        </div>
-        {detail.aiSuggestedOrder && (
-          <div className="px-6 py-3 bg-indigo-50/70 border-t border-indigo-100">
-            <p className="text-xs text-indigo-800">
-              <span className="font-semibold text-indigo-600 mr-2">공급처</span>
-              {detail.vendorName || '(주)본사지정협력사'}
-            </p>
-            <p className="text-xs text-indigo-800 mt-1">
-              <span className="font-semibold text-indigo-600 mr-2">예상 입고일</span>
-              {detail.expectedInboundAt ? formatDate(detail.expectedInboundAt) : '-'}
-            </p>
-          </div>
-        )}
-        {detail.rejectReason && (
-          <div className="px-6 py-3 bg-rose-50 border-t border-rose-100 flex items-start gap-2">
-            <svg className="w-4 h-4 text-rose-500 mt-0.5 shrink-0" fill="none" viewBox="0 0 24 24" strokeWidth="2" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z" />
-            </svg>
-            <p className="text-xs text-rose-700"><span className="font-semibold">반려 사유: </span>{detail.rejectReason}</p>
-          </div>
-        )}
-      </div>
-
-      {delivery && (
+      {tab === 'delivery' && delivery && (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-3">
           <div className="flex items-center justify-between flex-wrap gap-2">
             <div>
               <h3 className="text-sm font-bold text-slate-800">배송 / 운송장</h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                상태: {delivery.status}
+                상태: {DELIVERY_STATUS_LABEL[delivery.status] || delivery.status}
                 {delivery.carrier ? ` · ${delivery.carrier}` : ''}
               </p>
             </div>
@@ -305,123 +342,80 @@ export default function OrderAdmDetailPage() {
         </div>
       )}
 
+      {tab === 'items' && (
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between flex-wrap gap-2">
+        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between flex-wrap gap-3">
           <div>
             <h3 className="text-lg font-bold text-slate-800">신청 품목 내역</h3>
-            {aiWaitingCount > 0 && (
-              <p className="text-xs text-teal-600 mt-0.5">AI 제안 품목은 사유를 확인한 뒤 승인·반려해 주세요.</p>
+            {canDecide && pendingItems.length > 0 && (
+              <p className="mt-0.5 text-sm text-slate-500" aria-live="polite">
+                {pickedItems.length > 0
+                  ? <><b className="text-slate-900">{pickedItems.length}개</b> 선택 · {formatCurrency(pickedItems.reduce((sum, i) => sum + (i.subTotal || 0), 0))}</>
+                  : '품목을 체크하면 한꺼번에 승인 · 반려 · 대기할 수 있습니다.'}
+              </p>
             )}
           </div>
-          <div className="flex items-center gap-2">
-            {aiWaitingCount > 0 && (
-              <button disabled={!!processing} onClick={handleAiApproveAll}
-                className="flex items-center gap-1.5 px-4 py-2 text-sm font-semibold rounded-xl bg-teal-600 text-white hover:bg-teal-700 disabled:opacity-60 transition-all shadow-sm">
-                {processing === 'AI_ALL' ? <Spinner size="sm" className="text-white" /> : null}
-                AI 제안 전체 승인 ({aiWaitingCount}건)
-              </button>
-            )}
-            {waitingCount > 0 && (
-              <button disabled={!!processing} onClick={handleApproveAll}
-                className="flex items-center gap-1.5 px-4 py-2 text-sm font-semibold rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-60 transition-all shadow-sm">
-                {processing === 'ALL' ? <Spinner size="sm" className="text-white" /> : (
-                  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" strokeWidth="2.5" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                  </svg>
-                )}
-                대기 품목 전체 승인 ({waitingCount}건)
-              </button>
-            )}
-          </div>
+          {canDecide && pendingItems.length > 0 && (
+            <div className="flex items-center gap-2" role="group" aria-label="선택한 품목 처리">
+              {DECISIONS.map((b) => (
+                <button key={b.status} type="button" disabled={pickedItems.length === 0} onClick={() => setDecision({ status: b.status, items: pickedItems })}
+                  className={`px-4 py-2 text-sm font-semibold rounded-xl border whitespace-nowrap disabled:opacity-40 ${b.cls}`}>
+                  선택 {b.label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="overflow-x-auto">
           <table className="min-w-full divide-y divide-slate-100">
             <thead className="bg-slate-50">
               <tr>
-                {['상품명', '수량', '단가', '소계', '상태', '처리'].map((h) => (
+                {canDecide && pendingItems.length > 0 && (
+                  <th className="pl-6 pr-1 py-3 w-10">
+                    <input type="checkbox" aria-label="처리할 품목 모두 선택" checked={allPicked}
+                      ref={(el) => { if (el) el.indeterminate = pickedItems.length > 0 && !allPicked; }}
+                      onChange={() => setPicked(allPicked ? new Set() : new Set(pendingItems.map((i) => i.orderDetailId)))}
+                      className="w-4 h-4 accent-indigo-600 cursor-pointer" />
+                  </th>
+                )}
+                {['상품명', '수량', ...(checksStock ? ['본사 재고'] : []), '단가', '소계', '상태', '처리'].map((h) => (
                   <th key={h} className="px-6 py-3 text-left text-[11px] font-semibold text-slate-500 uppercase tracking-wider whitespace-nowrap">{h}</th>
                 ))}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-50 bg-white">
               {detail.items?.map((item) => {
-                const isThis = processing === item.orderDetailId;
-                const isAiSuggested = isAiSuggestedItem(item);
-                const aiEditable = isAiSuggested && (item.status === 'WAITING' || item.status === 'DELAYED');
-
-                if (isAiSuggested) {
-                  return (
-                    <Fragment key={item.orderDetailId}>
-                      <tr className="hover:bg-teal-50/40 transition-colors bg-teal-50/20">
-                        <td className="px-6 py-4 text-sm font-medium text-slate-800 align-top">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-teal-100 text-teal-700 border border-teal-200">
-                              AI 제안
-                            </span>
-                            <span>{item.itemName}</span>
-                          </div>
-                        </td>
-                        <td className="px-6 py-4 text-sm text-slate-600 align-top">{(item.quantity ?? 0).toLocaleString()}</td>
-                        <td className="px-6 py-4 text-sm text-slate-600 align-top">{formatCurrency(item.priceSnapshot)}</td>
-                        <td className="px-6 py-4 text-sm font-semibold text-slate-700 align-top">{formatCurrency(item.subTotal)}</td>
-                        <td className="px-6 py-4 align-top"><DetailStatusBadge status={item.status} /></td>
-                        <td className="px-6 py-4 align-top">
-                          {aiEditable ? (
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <button disabled={!!processing}
-                                onClick={() => handleAiDecision(item.orderDetailId, true)}
-                                className="px-2.5 py-1 text-[11px] font-semibold rounded-lg bg-teal-600 text-white hover:bg-teal-700 disabled:opacity-50 transition-colors">
-                                {isThis ? '...' : '승인'}
-                              </button>
-                              <button disabled={!!processing}
-                                onClick={() => handleAiDecision(item.orderDetailId, false)}
-                                className="px-2.5 py-1 text-[11px] font-semibold rounded-lg bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 disabled:opacity-50 transition-colors">
-                                {isThis ? '...' : '반려'}
-                              </button>
-                            </div>
-                          ) : (
-                            <span className="text-xs text-slate-400">처리 완료</span>
-                          )}
-                        </td>
-                      </tr>
-                      {!!item.aiReason?.trim() && (
-                        <tr className="bg-indigo-50/50">
-                          <td colSpan={6} className="py-2 px-4 text-xs text-indigo-900 border-b border-indigo-100">
-                            <span className="font-semibold text-indigo-600 mr-2">✦ AI 제안 근거:</span>
-                            {item.aiReason}
-                          </td>
-                        </tr>
-                      )}
-                    </Fragment>
-                  );
-                }
-
+                const open = canDecide && isPending(item);
                 return (
-                  <tr key={item.orderDetailId} className="hover:bg-slate-50 transition-colors">
-                    <td className="px-6 py-4 text-sm font-medium text-slate-800">{item.itemName}</td>
-                    <td className="px-6 py-4 text-sm text-slate-600">{(item.quantity ?? 0).toLocaleString()}</td>
-                    <td className="px-6 py-4 text-sm text-slate-600">{formatCurrency(item.priceSnapshot)}</td>
-                    <td className="px-6 py-4 text-sm font-semibold text-slate-700">{formatCurrency(item.subTotal)}</td>
-                    <td className="px-6 py-4"><DetailStatusBadge status={item.status} /></td>
-                    <td className="px-6 py-4">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <button disabled={!!processing || item.status === 'APPROVED'}
-                          onClick={() => handleProcessItem(item.orderDetailId, 'APPROVED')}
-                          className="px-2.5 py-1 text-[11px] font-semibold rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 disabled:opacity-50 transition-colors">
-                          {isThis && processing !== 'ALL' ? '...' : '승인'}
-                        </button>
-                        <button disabled={!!processing || item.status === 'REJECTED'}
-                          onClick={() => handleProcessItem(item.orderDetailId, 'REJECTED')}
-                          className="px-2.5 py-1 text-[11px] font-semibold rounded-lg bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 disabled:opacity-50 transition-colors">
-                          {isThis && processing !== 'ALL' ? '...' : '반려'}
-                        </button>
-                        <button disabled={!!processing || item.status === 'WAITING'}
-                          onClick={() => handleProcessItem(item.orderDetailId, 'WAITING')}
-                          className="px-2.5 py-1 text-[11px] font-semibold rounded-lg bg-slate-100 text-slate-600 border border-slate-200 hover:bg-slate-200 disabled:opacity-50 transition-colors">
-                          {isThis && processing !== 'ALL' ? '...' : '대기'}
-                        </button>
-                      </div>
+                  <tr key={item.orderDetailId} className={`transition-colors ${picked.has(item.orderDetailId) ? 'bg-indigo-50/50' : 'hover:bg-slate-50'}`}>
+                    {canDecide && pendingItems.length > 0 && (
+                      <td className="pl-6 pr-1 py-4 align-top">
+                        {open && <input type="checkbox" aria-label={`${item.itemName} 선택`} checked={picked.has(item.orderDetailId)} onChange={() => togglePick(item.orderDetailId)}
+                          className="w-4 h-4 accent-indigo-600 cursor-pointer" />}
+                      </td>
+                    )}
+                    <td className="px-6 py-4 text-sm font-medium text-slate-800 align-top min-w-[160px]">{item.itemName}</td>
+                    <td className="px-6 py-4 text-sm text-slate-600 align-top">{(item.quantity ?? 0).toLocaleString()}</td>
+                    {checksStock && stockCell(item)}
+                    <td className="px-6 py-4 text-sm text-slate-600 align-top whitespace-nowrap">{formatCurrency(item.priceSnapshot)}</td>
+                    <td className="px-6 py-4 text-sm font-semibold text-slate-700 align-top whitespace-nowrap">{formatCurrency(item.subTotal)}</td>
+                    <td className="px-6 py-4 align-top min-w-[140px]">
+                      <DetailStatusBadge status={item.status} />
+                      {item.processReason && <p className="mt-1 max-w-[220px] text-xs text-slate-600 break-words">{item.processReason}</p>}
+                    </td>
+                    <td className="px-6 py-4 align-top">
+                      {open ? (
+                        <div className="flex items-center gap-1.5">
+                          {DECISIONS.map((b) => (
+                            <button key={b.status} type="button" onClick={() => setDecision({ status: b.status, items: [item] })}
+                              aria-label={`${item.itemName} ${b.label}`}
+                              className={`px-2.5 py-1 text-xs font-semibold rounded-lg border whitespace-nowrap transition-colors ${b.cls}`}>
+                              {b.label}
+                            </button>
+                          ))}
+                        </div>
+                      ) : <span className="text-xs text-slate-400 whitespace-nowrap">{isPending(item) ? '-' : '처리 완료'}</span>}
                     </td>
                   </tr>
                 );
@@ -430,6 +424,80 @@ export default function OrderAdmDetailPage() {
           </table>
         </div>
       </div>
+      )}
+
+      {decision && (
+        <ItemDecisionModal orderId={detail.orderRequestId} storeName={detail.storeName} status={decision.status} items={decision.items} quantityKey={detail.quantityKey}
+          onClose={() => setDecision(null)}
+          onDone={() => { setDecision(null); loadDetail(); loadDelivery(); }} />
+      )}
+
+      {/* 최종 승인 확인 창 — 무엇을 얼마나 승인하는지, 본사 재고가 어떻게 바뀌는지 보여 주고 한 번 더 누르게 한다 */}
+      {confirm === 'approve' && (
+        <ModalFrame title="최종 승인 확인" size="lg"
+          subtitle={<>발주 #{detail.orderRequestId} · {detail.storeName || '소속 없음'} · <PersonName name={detail.employeeName} /></>}
+          onClose={() => setConfirm(null)} busy={deciding}
+          footer={(
+            <ModalButtons onCancel={() => setConfirm(null)} onConfirm={handleFinalApprove} busy={deciding}
+              disabled={shortItems.length > 0 || pendingItems.length === 0}
+              confirmLabel={`${formatCurrency(pendingTotal)} 최종 승인`} />
+          )}>
+          <div className="rounded-xl border border-slate-200 overflow-hidden">
+            <table className="w-full text-sm">
+              <thead className="bg-slate-50 text-xs text-slate-500">
+                <tr>
+                  <th className="px-4 py-2.5 text-left font-semibold">상품</th>
+                  <th className="px-3 py-2.5 text-right font-semibold">수량</th>
+                  <th className="px-3 py-2.5 text-right font-semibold">본사 재고 → 승인 뒤</th>
+                  <th className="px-4 py-2.5 text-right font-semibold">소계</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {pendingItems.map((i) => {
+                  const short = i.hqStock != null && i.hqStock < (i.quantity ?? 0);
+                  return (
+                    <tr key={i.orderDetailId}>
+                      <td className="px-4 py-2.5 text-slate-800">{i.itemName}</td>
+                      <td className="px-3 py-2.5 text-right text-slate-700">{(i.quantity ?? 0).toLocaleString()}</td>
+                      <td className={`px-3 py-2.5 text-right whitespace-nowrap ${short ? 'text-rose-600 font-semibold' : 'text-slate-600'}`}>
+                        {i.hqStock == null ? '-' : `${i.hqStock.toLocaleString()} → ${short ? '부족' : (i.hqStock - (i.quantity ?? 0)).toLocaleString()}`}
+                      </td>
+                      <td className="px-4 py-2.5 text-right text-slate-700">{formatCurrency(i.subTotal)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <ModalSummary rows={[{ label: `승인 품목 ${pendingItems.length}개`, value: formatCurrency(pendingTotal), strong: true }]} />
+          {shortItems.length > 0 ? (
+            <ModalNotes tone="danger" notes={[
+              `본사 재고가 모자란 품목이 ${shortItems.length}개 있어 최종 승인할 수 없습니다.`,
+              '승인하면 이 발주는 자동 반려·환불됩니다. 품목별로 처리하거나 입고 뒤 다시 승인해 주세요.',
+            ]} />
+          ) : (
+            <ModalNotes notes={[
+              '승인하면 본사 재고에서 위 수량만큼 빠지고 매장으로 가는 배송이 만들어집니다.',
+              '승인 뒤에는 이 화면에서 되돌릴 수 없습니다.',
+            ]} />
+          )}
+        </ModalFrame>
+      )}
+
+      {/* 최종 반려 확인 창 — 환불 금액을 보여 주고, 점주에게 보일 반려 사유를 반드시 받는다 */}
+      {confirm === 'reject' && (
+        <ModalFrame title="발주 반려 확인"
+          subtitle={`발주 #${detail.orderRequestId} · ${detail.storeName || '소속 없음'} · ${firstItemName || '-'}${itemCount > 1 ? ` 외 ${itemCount - 1}건` : ''}`}
+          onClose={() => setConfirm(null)} busy={deciding}
+          footer={(
+            <ModalButtons onCancel={() => setConfirm(null)} onConfirm={handleFinalReject} busy={deciding} danger
+              disabled={!rejectText.trim()} confirmLabel="최종 반려 · 환불" />
+          )}>
+          <ModalSummary rows={[{ label: '매장에 환불할 예치금', value: formatCurrency(detail.totalPrice), strong: true, tone: 'danger' }]} />
+          <ReasonField label="반려 사유" placeholder="예: 해당 상품 단종으로 공급이 어렵습니다." value={rejectText} onChange={setRejectText} />
+          <ModalNotes notes={['반려 사유는 점주와 직원에게 그대로 보입니다.', '반려 뒤에는 되돌릴 수 없습니다.']} />
+        </ModalFrame>
+      )}
 
       <DeliveryTrackingModal
         open={trackOpen}
@@ -437,6 +505,6 @@ export default function OrderAdmDetailPage() {
         carrier={delivery?.carrier}
         trackingNumber={delivery?.trackingNumber}
       />
-    </div>
+    </OrderDetailLayout>
   );
 }

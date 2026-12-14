@@ -4,21 +4,32 @@ import client, { unwrap } from '../api/apiClient';
 import { Toast } from '../utils/toast';
 import { isStaleDataError } from '../utils/resultCodes';
 import Spinner from '../components/common/Spinner';
+import { getCart } from '../api/cartEmpApi';
 import AiSmartOrderPanel from '../components/dashboard/AiSmartOrderPanel';
+import DueDateField from '../components/order/DueDateField';
 import { confirmDialog } from '../utils/dialog';
+import { isDueDateValid } from '../utils/dueDate';
+import ModalFrame, { ModalSummary, ModalNotes, ModalButtons } from '../components/common/ModalFrame';
 
 export default function CartEmpPage() {
   const [cartData, setCartData]     = useState({ items: [], totalQuantity: 0, totalPrice: 0 });
   const [loading, setLoading]       = useState(true);
   const [updatingIds, setUpdatingIds] = useState(new Set()); 
+  const [confirmOpen, setConfirmOpen] = useState(false); // 발주 전 수량·금액 확인 창
+  const [submitting, setSubmitting]   = useState(false);
+  const [selected, setSelected]       = useState(new Set()); // 삭제하려고 고른 cartId
+  const [deleting, setDeleting]       = useState(false);
   const navigate = useNavigate();
 
   const loadCart = () => {
     setLoading(true);
-    unwrap(client.get('/emp/carts', { errorContext: '장바구니를 불러오지 못했습니다.' }))
+    getCart()
       .then((data) => {
+        const items = data?.items || [];
+        // 다시 불러온 목록에 없는 항목은 선택에서 뺀다
+        setSelected((prev) => new Set([...prev].filter((id) => items.some((i) => i.cartId === id))));
         setCartData({
-          items: data?.items || [],
+          items,
           totalQuantity: data?.totalQuantity || 0,
           totalPrice: data?.totalPrice || 0,
         });
@@ -67,28 +78,72 @@ export default function CartEmpPage() {
   };
 
 
+  const allIds = cartData.items.map((i) => i.cartId);
+  const allChecked = allIds.length > 0 && allIds.every((id) => selected.has(id));
+  const someChecked = selected.size > 0 && !allChecked;
+
+  const toggleOne = (id) => setSelected((prev) => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
+  const toggleAll = () => setSelected(allChecked ? new Set() : new Set(allIds));
+
+  /** 한 개 삭제와 선택 삭제가 같이 쓴다. 지울 상품 이름·개수를 확인 창에 보여 준다. */
   const handleDelete = async (ids) => {
-    if (!await confirmDialog('선택한 상품을 삭제하시겠습니까?')) return;
+    if (ids.length === 0 || deleting) return;
+    const targets = cartData.items.filter((i) => ids.includes(i.cartId));
+    const isAll = ids.length === cartData.items.length;
+    const ok = await confirmDialog(
+      isAll ? '장바구니에 담긴 상품을 모두 삭제할까요?' : `상품 ${ids.length}개를 장바구니에서 삭제할까요?`,
+      {
+        title: isAll ? '장바구니 비우기' : '상품 삭제',
+        details: [
+          ...targets.slice(0, 5).map((i) => ({ label: i.itemName, value: `${i.quantity}개` })),
+          ...(targets.length > 5 ? [{ label: `외 ${targets.length - 5}개 상품`, value: '' }] : []),
+          { label: '삭제 금액', value: `${targets.reduce((s, i) => s + (i.subTotal || 0), 0).toLocaleString()}원`, strong: true },
+        ],
+        notes: ['삭제한 상품은 본사 상품 화면에서 다시 담을 수 있습니다.'],
+        confirmLabel: isAll ? '모두 삭제' : '삭제',
+        danger: true,
+      });
+    if (!ok) return;
+    setDeleting(true);
     try {
       await unwrap(client.delete('/emp/carts/items', { data: ids }));
-      Toast.success('삭제되었습니다.');
+      Toast.success(`${ids.length}개 상품을 삭제했습니다.`);
+      setSelected((prev) => new Set([...prev].filter((id) => !ids.includes(id))));
       loadCart();
-    } catch {}
+    } catch {
+      /* 토스트는 인터셉터가 표시 */
+    } finally {
+      setDeleting(false);
+    }
   };
 
-const handleOrder = async () => {
-  const ids = cartData.items.map((item) => item.cartId);
-  try {
+  // 수량을 바꾸는 중이면 저장이 끝난 뒤에 확인 창을 연다 (화면 숫자와 저장된 숫자가 다를 수 있어서)
+  const openConfirm = () => {
+    if (updatingIds.size > 0) return Toast.info('수량을 저장하는 중입니다. 잠시 후 다시 눌러 주세요.');
+    setConfirmOpen(true);
+  };
 
-    const orderId = await unwrap(client.post('/emp/orders', { cartDetailIds: ids }));
-
-    Toast.success('발주 기안이 등록되었습니다. 점주 승인 후 본사로 전달됩니다.');
-    navigate('/emp/orders', { replace: true, state: { highlightOrderId: orderId } });
-  } catch (err) {
-    // 재고가 부족하면 최신 장바구니·재고 상태를 다시 불러온다 (토스트는 인터셉터가 표시)
-    if (isStaleDataError(err)) loadCart();
-  }
-};
+  /** 확인 창에서 [이대로 발주 신청]을 눌렀을 때만 실제로 보낸다. */
+  const handleOrder = async (dueDate) => {
+    if (submitting) return;
+    const ids = cartData.items.map((item) => item.cartId);
+    setSubmitting(true);
+    try {
+      const orderId = await unwrap(client.post('/emp/orders', { cartDetailIds: ids, deliveryDueDate: dueDate || null }));
+      Toast.success('발주 기안이 등록되었습니다. 점주 승인 후 본사로 전달됩니다.');
+      navigate(`/emp/orders/${orderId}`, { replace: true });
+    } catch (err) {
+      setConfirmOpen(false);
+      // 재고가 부족하면 최신 장바구니·재고 상태를 다시 불러온다 (토스트는 인터셉터가 표시)
+      if (isStaleDataError(err)) loadCart();
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
@@ -108,13 +163,36 @@ const handleOrder = async () => {
       ) : (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
 
+          {/* ── 전체 선택 · 선택 삭제 ── */}
+          <div className="flex items-center justify-between gap-3 px-6 py-3.5 border-b border-slate-200">
+            <label className="inline-flex items-center gap-2.5 cursor-pointer select-none">
+              <input type="checkbox" checked={allChecked} onChange={toggleAll} aria-label="전체 선택"
+                ref={(el) => { if (el) el.indeterminate = someChecked; }}
+                className="w-5 h-5 rounded border-slate-300 accent-indigo-600 cursor-pointer" />
+              <span className="text-sm text-slate-800">
+                전체 선택 <span className="text-slate-400 tabular-nums">({selected.size}/{allIds.length})</span>
+              </span>
+            </label>
+            <button type="button" onClick={() => handleDelete([...selected])}
+              disabled={selected.size === 0 || deleting}
+              className="text-sm px-3.5 py-1.5 rounded-lg border border-slate-300 text-slate-700 hover:border-rose-300 hover:text-rose-600 hover:bg-rose-50 disabled:opacity-40 disabled:pointer-events-none transition-colors">
+              선택 삭제{selected.size > 0 ? ` (${selected.size})` : ''}
+            </button>
+          </div>
+
           {/* ── 상품 목록 ── */}
           <div className="p-6 space-y-5">
             {cartData.items.map((item) => {
               const isUpdating = updatingIds.has(item.cartId);
+              const checked = selected.has(item.cartId);
               return (
                 <div key={item.cartId}
                   className="flex items-start justify-between border-b border-slate-100 pb-5 last:border-0 last:pb-0 gap-4">
+
+                  {/* 선택 칸 */}
+                  <input type="checkbox" checked={checked} onChange={() => toggleOne(item.cartId)}
+                    aria-label={`${item.itemName} 선택`}
+                    className="mt-1 w-5 h-5 shrink-0 rounded border-slate-300 accent-indigo-600 cursor-pointer" />
 
                   {/* 상품 정보 + 수량 컨트롤 */}
                   <div className="flex-1 min-w-0">
@@ -147,7 +225,7 @@ const handleOrder = async () => {
                     <p className={`font-extrabold text-lg transition-colors ${isUpdating ? 'text-indigo-500' : 'text-slate-800'}`}>
                       {item.subTotal?.toLocaleString()}원
                     </p>
-                    <button onClick={() => handleDelete([item.cartId])}
+                    <button onClick={() => handleDelete([item.cartId])} disabled={deleting}
                       className="text-xs font-semibold text-rose-500 hover:text-rose-700 bg-rose-50 hover:bg-rose-100 px-2.5 py-1 rounded-lg transition-colors">
                       삭제
                     </button>
@@ -169,13 +247,60 @@ const handleOrder = async () => {
               </p>
             </div>
             <button
-              onClick={handleOrder}
-              className="w-full sm:w-auto px-8 py-3.5 bg-indigo-600 text-white text-sm font-bold rounded-xl hover:bg-indigo-700 shadow-md shadow-indigo-200 transition-all active:scale-[0.98]">
-              전체 발주 결제하기
+              onClick={openConfirm} disabled={updatingIds.size > 0}
+              className="w-full sm:w-auto px-8 py-3.5 bg-indigo-600 text-white text-sm font-bold rounded-xl hover:bg-indigo-700 shadow-md shadow-indigo-200 transition-all active:scale-[0.98] disabled:opacity-50">
+              발주 신청하기
             </button>
           </div>
         </div>
       )}
+
+      {confirmOpen && (
+        <OrderConfirmModal cart={cartData} submitting={submitting}
+          onCancel={() => !submitting && setConfirmOpen(false)} onConfirm={handleOrder} />
+      )}
     </div>
+  );
+}
+
+/**
+ * 발주 전 확인 창 — 품목별 수량·단가·금액과 총 수량·총액을 한 번 더 보여 준다.
+ * 직원 발주는 기안이라 여기서 돈이 빠지지 않고, 점주가 검토·결제해야 본사로 넘어간다.
+ */
+function OrderConfirmModal({ cart, submitting, onCancel, onConfirm }) {
+  const [dueDate, setDueDate] = useState('');
+  return (
+    <ModalFrame title="발주 내용 확인" subtitle="수량과 금액이 맞는지 확인해 주세요." onClose={onCancel} busy={submitting}
+      footer={<ModalButtons onCancel={onCancel} onConfirm={() => onConfirm(dueDate)} busy={submitting} disabled={!isDueDateValid(dueDate)} cancelLabel="다시 확인" confirmLabel="이대로 발주 신청" />}>
+      <div className="rounded-xl border border-slate-200 overflow-hidden">
+        <table className="w-full text-sm">
+          <thead className="bg-slate-50 text-xs text-slate-500">
+            <tr>
+              <th className="px-4 py-2.5 text-left font-semibold">상품</th>
+              <th className="px-3 py-2.5 text-right font-semibold">수량</th>
+              <th className="px-4 py-2.5 text-right font-semibold">금액</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {cart.items.map((item) => (
+              <tr key={item.cartId}>
+                <td className="px-4 py-3">
+                  <p className="text-slate-900">{item.itemName}</p>
+                  <p className="text-xs text-slate-400 mt-0.5">{item.unitPrice?.toLocaleString()}원 × {item.quantity}개</p>
+                </td>
+                <td className="px-3 py-3 text-right tabular-nums text-slate-900">{item.quantity}개</td>
+                <td className="px-4 py-3 text-right tabular-nums font-semibold text-slate-900">{item.subTotal?.toLocaleString()}원</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <ModalSummary rows={[
+        { label: `${cart.items.length}개 상품 · 총 수량`, value: `${cart.totalQuantity}개` },
+        { label: '총 결제 예상 금액', value: `${cart.totalPrice?.toLocaleString()}원`, strong: true },
+      ]} />
+      <DueDateField value={dueDate} onChange={setDueDate} />
+      <ModalNotes notes={['발주 기안으로 올라갑니다.', '예치금은 점주가 검토·결제할 때 빠집니다.']} />
+    </ModalFrame>
   );
 }

@@ -21,7 +21,7 @@ export const EMP_MENU = {
       items: [
         { path: '/emp/stocks', label: '본사 상품 조회', desc: '발주할 수 있는 본사 상품과 재고' },
         { path: '/emp/cart', label: '장바구니', desc: '담아 둔 상품을 발주 기안으로 올립니다' },
-        { path: '/emp/orders', label: '발주 내역', desc: '내가 올린 발주의 진행 상태' },
+        { path: '/emp/orders', label: '발주 내역', desc: '우리 매장 발주와 내가 올린 발주의 진행 상태' },
         { path: '/emp/deliveries', label: '배송 조회', desc: '우리 매장으로 오는 배송 상태와 운송장' },
         { path: '/emp/receipts', label: '수령 확인', desc: '도착한 물건의 실제 수량을 확인합니다' },
       ],
@@ -112,6 +112,7 @@ export const ADMIN_MENU = {
       label: '상품 · 재고',
       items: [
         { path: '/admin/stock', label: '재고 관리', desc: '본사 상품 등록·입고·조정' },
+        { path: '/admin/inbound', label: '입고', desc: '공장·협력사에 낸 입고 요청과 본사 창고 입고' },
         { path: '/admin/factory', label: '공장', desc: '자체 공장의 생산 상품과 생산 요청' },
       ],
     },
