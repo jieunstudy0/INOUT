@@ -55,6 +55,8 @@ import OwnerDepositManagement from './pages/OwnerDepositManagement';
 import OwnerOrderList from './pages/OwnerOrderList';
 import OwnerLeaveApproval from './pages/OwnerLeaveApproval';
 import OrderAdmDetailPage from './pages/OrderAdmDetailPage';
+import HqPurchaseCreatePage from './pages/HqPurchaseCreatePage';
+import FactoryAdmPage from './pages/FactoryAdmPage';
 import { resolveHomeFromToken } from './utils/roleUtils';
 import SocialOnboardingPage from './pages/SocialOnboardingPage';
 import NavigationBridge from './components/common/NavigationBridge';
@@ -98,6 +100,8 @@ export default function App() {
         >
           <Route path="/admin/dashboard" element={<DashboardPage />} />
           <Route path="/admin/orders" element={<OrderAdmPage />} />
+          <Route path="/admin/inbound/new" element={<HqPurchaseCreatePage />} />
+          <Route path="/admin/factory" element={<FactoryAdmPage />} />
           <Route path="/admin/orders/:orderId" element={<OrderAdmDetailPage />} />
           <Route path="/admin/stock" element={<StockPage />} />
           <Route path="/admin/stock/:itemId" element={<StockDetailAdmPage />} />

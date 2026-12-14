@@ -112,6 +112,7 @@ export const ADMIN_MENU = {
       label: '상품 · 재고',
       items: [
         { path: '/admin/stock', label: '재고 관리', desc: '본사 상품 등록·입고·조정' },
+        { path: '/admin/factory', label: '공장', desc: '자체 공장의 생산 상품과 생산 요청' },
       ],
     },
     {

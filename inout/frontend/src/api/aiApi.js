@@ -15,7 +15,7 @@ export function triggerAiCsClassificationForOne(inquiryId) {
 }
 
 /**
- * 재고·판매속도 기반 AI 발주 초안을 즉시 생성합니다.
+ * 재고·판매속도 기반 AI 입고 초안(본사 구매)을 즉시 생성합니다.
  * (백엔드 AiAutoOrderScheduler와 동일 로직의 수동 트리거)
  */
 export function triggerAiAutoOrderAnalysis() {
