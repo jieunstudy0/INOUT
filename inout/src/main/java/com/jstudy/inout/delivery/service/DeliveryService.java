@@ -254,11 +254,4 @@ public class DeliveryService {
         delivery.completeDelivery(deliveredAt);
         return DeliveryDto.from(delivery);
     }
-
-    public Page<DeliveryDto.ListItem> getMyDeliveryList(Long userId, DeliveryStatus status, Pageable pageable) {
-        Page<Delivery> page = (status != null)
-                ? deliveryRepository.findByUserIdAndStatusWithOrder(userId, status, pageable)
-                : deliveryRepository.findByUserIdWithOrder(userId, pageable);
-        return page.map(DeliveryDto::toListItem);
-    }
 }

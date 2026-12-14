@@ -1,6 +1,7 @@
 package com.jstudy.inout.order.repository;
 
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.EntityGraph;
@@ -12,6 +13,17 @@ import com.jstudy.inout.order.entity.OrderDetail;
 
 @Repository
 public interface OrderDetailRepository extends JpaRepository<OrderDetail, Long> {
+
+    /** 발주 한 건의 모든 품목(반려·대기 포함)을 상품과 함께 (본사 배송 상세) */
+    @Query("SELECT od FROM OrderDetail od JOIN FETCH od.item WHERE od.orderRequest.id = :orderId ORDER BY od.orderDetailId")
+    List<OrderDetail> findAllWithItemByOrderId(@Param("orderId") Long orderId);
+
+    /** 여러 발주의 승인된 품목을 상품과 함께 한 번에 (본사 [수령 확인] 목록의 품목별 발주·수령 수량) */
+    @Query("SELECT od FROM OrderDetail od JOIN FETCH od.item " +
+           "WHERE od.orderRequest.id IN :orderIds " +
+           "AND od.status = com.jstudy.inout.order.entity.OrderDetailStatus.APPROVED " +
+           "ORDER BY od.orderDetailId")
+    List<OrderDetail> findApprovedWithItemByOrderIds(@Param("orderIds") Collection<Long> orderIds);
 
     @EntityGraph(attributePaths = {"item", "orderRequest"})
     @Query("select od from OrderDetail od where od.orderDetailId = :detailId and od.orderRequest.id = :orderId")

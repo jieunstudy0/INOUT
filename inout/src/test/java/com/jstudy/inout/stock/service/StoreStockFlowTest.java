@@ -134,6 +134,23 @@ class StoreStockFlowTest {
         assertThat(f.qtyOf(stock)).isEqualTo(10);
     }
 
+    @Test
+    @DisplayName("직원 상세: 내 매장 재고 한 건은 사진·수량·위치·안전재고와 함께 보이고, 다른 매장 직원은 CROSS_STORE_FORBIDDEN")
+    void getStoreStock_ownStoreOnly() {
+        Item item = f.item("상세", 100);
+        StoreStock stock = f.storeStock(store, item, 8, 3, "B-02");
+
+        var one = storeStockService.getStoreStock(employee.getId(), stock.getId());
+        assertThat(one.getStoreStockId()).isEqualTo(stock.getId());
+        assertThat(one.getQuantity()).isEqualTo(8);
+        assertThat(one.getMinStockLevel()).isEqualTo(3);
+        assertThat(one.getLocation()).isEqualTo("B-02");
+
+        assertThatThrownBy(() -> storeStockService.getStoreStock(otherEmployee.getId(), stock.getId()))
+                .isInstanceOf(InoutException.class)
+                .extracting("code").isEqualTo(ErrorCode.CROSS_STORE_FORBIDDEN);
+    }
+
     // ── 점주 조정 ─────────────────────────────────────────────────────
 
     @Test
@@ -264,5 +281,25 @@ class StoreStockFlowTest {
         var pending = storeReceiptService.getPendingReceipts(employee.getId());
 
         assertThat(pending).extracting(p -> p.getOrderId()).contains(mine.getId()).doesNotContain(others.getId());
+    }
+
+    @Test
+    @DisplayName("수령 대기 품목에는 상품 사진 경로가 함께 나온다 (무엇이 왔는지 사진으로 맞춰 본다)")
+    void pendingReceipts_includeItemImage() {
+        Item a = f.item("사진", 100);
+        new org.springframework.transaction.support.TransactionTemplate(tm).executeWithoutResult(t -> {
+            Item item = itemRepository.findById(a.getItemId()).orElseThrow();
+            item.updateInfo(item.getName(), item.getCategory(), item.getUnitPrice(), item.getMinStockLevel(),
+                    item.getUnitDescription(), item.getDescription(), "/uploads/test-item.png");
+        });
+        OrderRequest order = f.shippedOrder(employee, DeliveryStatus.SHIPPING, List.of(a), List.of(2));
+
+        var pending = storeReceiptService.getPendingReceipts(employee.getId());
+
+        assertThat(pending).filteredOn(p -> p.getOrderId().equals(order.getId()))
+                .singleElement()
+                .satisfies(p -> assertThat(p.getLines())
+                        .extracting(l -> l.getImageUrl())
+                        .containsExactly("/uploads/test-item.png"));
     }
 }

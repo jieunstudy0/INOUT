@@ -14,7 +14,7 @@ import com.jstudy.inout.common.auth.entity.User;
 import com.jstudy.inout.common.config.handler.GlobalExceptionHandler;
 import com.jstudy.inout.delivery.dto.DeliveryDto;
 import com.jstudy.inout.delivery.entity.DeliveryStatus;
-import com.jstudy.inout.delivery.service.DeliveryService;
+import com.jstudy.inout.delivery.service.DeliveryViewService;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -40,7 +40,7 @@ class DeliveryOwnerControllerTest {
     private MockMvc mockMvc;
 
     @MockBean
-    private DeliveryService deliveryService;
+    private DeliveryViewService deliveryViewService;
 
     @BeforeEach
     void setUp() {
@@ -66,7 +66,7 @@ class DeliveryOwnerControllerTest {
                 .status(DeliveryStatus.SHIPPING)
                 .receiverName("홍길동")
                 .build();
-        given(deliveryService.getStoreDeliveryList(eq(10L), isNull(), any()))
+        given(deliveryViewService.getStoreDeliveryList(eq(10L), isNull(), any()))
                 .willReturn(new PageImpl<>(List.of(item), PageRequest.of(0, 10), 1));
 
         // when & then
@@ -89,5 +89,16 @@ class DeliveryOwnerControllerTest {
         mockMvc.perform(get("/api/owner/deliveries"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.header.resultCode").value("STORE_REQUIRED"));
+    }
+
+    @Test
+    @DisplayName("점주 매장 배송 상세 - 로그인한 점주의 매장 id로 조회한다")
+    void getStoreDeliveryDetail_usesLoginStore() throws Exception {
+        given(deliveryViewService.getStoreDeliveryDetail(10L, 100L))
+                .willReturn(com.jstudy.inout.delivery.dto.DeliveryDetailDto.builder().orderId(100L).build());
+
+        mockMvc.perform(get("/api/owner/deliveries/100"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.body.orderId").value(100));
     }
 }

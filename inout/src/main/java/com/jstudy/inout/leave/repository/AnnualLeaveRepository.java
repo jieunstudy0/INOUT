@@ -61,6 +61,12 @@ public interface AnnualLeaveRepository extends JpaRepository<AnnualLeave, Long> 
     @Query("SELECT a FROM AnnualLeave a JOIN FETCH a.user WHERE a.id = :leaveId")
     Optional<AnnualLeave> findByIdWithLock(@Param("leaveId") Long leaveId);
 
+    /** 아직 살아 있는 신청 (반려·취소 제외), 늦은 날짜부터 */
+    @Query("SELECT a FROM AnnualLeave a WHERE a.user.id = :userId AND a.endDate >= :from " +
+           "AND a.status NOT IN (com.jstudy.inout.leave.entity.LeaveStatus.REJECTED, com.jstudy.inout.leave.entity.LeaveStatus.CANCELLED) " +
+           "ORDER BY a.startDate DESC, a.id DESC")
+    List<AnnualLeave> findOpenByUserId(@Param("userId") Long userId, @Param("from") LocalDate from);
+
     /** 반려·취소하지 않은 다른 신청과 날짜가 겹치는지. exceptId: 날짜를 바꾸려는 신청 자신 (새 신청이면 null) */
     @Query("SELECT CASE WHEN COUNT(a) > 0 THEN true ELSE false END FROM AnnualLeave a " +
            "WHERE a.user.id = :userId AND (:exceptId IS NULL OR a.id <> :exceptId) " +

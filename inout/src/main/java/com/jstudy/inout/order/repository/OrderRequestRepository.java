@@ -25,6 +25,10 @@ public interface OrderRequestRepository extends JpaRepository<OrderRequest, Long
     @EntityGraph(attributePaths = {"orderDetails", "orderDetails.item", "requestUser", "requestUser.store"})
     List<OrderRequest> findAllByRequestUser_IdOrderByRequestDateDesc(Long userId);
 
+    /** 한 사람이 올린 발주 중 이 상태인 것 (수정 요청에서 고를 발주) */
+    @EntityGraph(attributePaths = {"orderDetails", "orderDetails.item"})
+    List<OrderRequest> findByRequestUser_IdAndStatusInOrderByRequestDateDesc(Long userId, Collection<OrderStatus> statuses);
+
     @EntityGraph(attributePaths = {"orderDetails", "orderDetails.item", "requestUser", "requestUser.store"})
     List<OrderRequest> findAllByStatusOrderByRequestDateDesc(OrderStatus status);
 

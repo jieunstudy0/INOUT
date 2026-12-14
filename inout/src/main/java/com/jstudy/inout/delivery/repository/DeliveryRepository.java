@@ -72,6 +72,97 @@ public interface DeliveryRepository extends JpaRepository<Delivery, Long> {
 
     List<Delivery> findByOrderRequest_IdIn(java.util.Collection<Long> orderIds);
 
+    /**
+     * 본사 [수령 확인]: 매장이 수령 확인을 마친 배송 (본사 구매 발주의 본사 창고 입고는 뺀다).
+     * orderId가 있으면 그 발주 한 건, storeId가 있으면 그 지점만(0 = 지점이 없어진 직원의 발주), shortOnly면 덜 받은 품목이 있는 것만.
+     * 확인할 것(덜 받았거나 처리 안 한 이상 신고가 있는 것)이 먼저, 그 안에서 최근에 받은 순.
+     */
+    @Query(value = """
+                    SELECT d FROM Delivery d
+                    JOIN FETCH d.orderRequest o
+                    JOIN FETCH o.requestUser u
+                    LEFT JOIN FETCH u.store
+                    LEFT JOIN FETCH d.receivedBy
+                    WHERE d.receivedAt IS NOT NULL
+                      AND (o.orderType IS NULL OR o.orderType <> com.jstudy.inout.order.entity.OrderType.HQ_PURCHASE)
+                      AND (:orderId IS NULL OR o.id = :orderId)
+                      AND (:storeId IS NULL OR u.store.id = :storeId OR (:storeId = 0 AND u.store.id IS NULL))
+                      AND (:shortOnly = false OR EXISTS (
+                            SELECT od.orderDetailId FROM OrderDetail od
+                            WHERE od.orderRequest = o
+                              AND od.status = com.jstudy.inout.order.entity.OrderDetailStatus.APPROVED
+                              AND od.receivedQuantity + COALESCE(od.refundedQuantity, 0) < od.requestQuantity))
+                    ORDER BY CASE WHEN EXISTS (
+                            SELECT od2.orderDetailId FROM OrderDetail od2
+                            WHERE od2.orderRequest = o
+                              AND od2.status = com.jstudy.inout.order.entity.OrderDetailStatus.APPROVED
+                              AND od2.receivedQuantity + COALESCE(od2.refundedQuantity, 0) < od2.requestQuantity)
+                        OR EXISTS (
+                            SELECT r.id FROM ChangeRequest r
+                            WHERE r.refId = o.id
+                              AND r.refType = com.jstudy.inout.request.entity.ChangeRequestRefType.ORDER
+                              AND r.category = com.jstudy.inout.request.entity.ChangeRequestCategory.DELIVERY_ISSUE
+                              AND r.status IN (com.jstudy.inout.request.entity.ChangeRequestStatus.REQUESTED,
+                                               com.jstudy.inout.request.entity.ChangeRequestStatus.IN_PROGRESS))
+                        THEN 0 ELSE 1 END, d.receivedAt DESC, d.id DESC
+                    """,
+           countQuery = """
+                    SELECT COUNT(d) FROM Delivery d
+                    JOIN d.orderRequest o
+                    JOIN o.requestUser u
+                    WHERE d.receivedAt IS NOT NULL
+                      AND (o.orderType IS NULL OR o.orderType <> com.jstudy.inout.order.entity.OrderType.HQ_PURCHASE)
+                      AND (:orderId IS NULL OR o.id = :orderId)
+                      AND (:storeId IS NULL OR u.store.id = :storeId OR (:storeId = 0 AND u.store.id IS NULL))
+                      AND (:shortOnly = false OR EXISTS (
+                            SELECT od.orderDetailId FROM OrderDetail od
+                            WHERE od.orderRequest = o
+                              AND od.status = com.jstudy.inout.order.entity.OrderDetailStatus.APPROVED
+                              AND od.receivedQuantity + COALESCE(od.refundedQuantity, 0) < od.requestQuantity))
+                    """)
+    Page<Delivery> findStoreReceipts(@Param("orderId") Long orderId,
+                                     @Param("storeId") Long storeId,
+                                     @Param("shortOnly") boolean shortOnly,
+                                     Pageable pageable);
+
+    /** 지점별 수령 확인: [지점 id, 이름, 수령 확인한 배송 수, 최근 수령]. 배송은 있지만 아직 하나도 확인하지 않은 지점도 0으로 나온다 */
+    @Query("""
+            SELECT s.id, s.name, SUM(CASE WHEN d.receivedAt IS NOT NULL THEN 1 ELSE 0 END), MAX(d.receivedAt)
+            FROM Delivery d JOIN d.orderRequest o JOIN o.requestUser u LEFT JOIN u.store s
+            WHERE (o.orderType IS NULL OR o.orderType <> com.jstudy.inout.order.entity.OrderType.HQ_PURCHASE)
+            GROUP BY s.id, s.name
+            """)
+    List<Object[]> summarizeReceiptsByStore();
+
+    /** 지점별 덜 받은 발주 수: [지점 id, 개수] */
+    @Query("""
+            SELECT s.id, COUNT(d)
+            FROM Delivery d JOIN d.orderRequest o JOIN o.requestUser u LEFT JOIN u.store s
+            WHERE d.receivedAt IS NOT NULL
+              AND (o.orderType IS NULL OR o.orderType <> com.jstudy.inout.order.entity.OrderType.HQ_PURCHASE)
+              AND EXISTS (SELECT od.orderDetailId FROM OrderDetail od
+                          WHERE od.orderRequest = o
+                            AND od.status = com.jstudy.inout.order.entity.OrderDetailStatus.APPROVED
+                            AND od.receivedQuantity + COALESCE(od.refundedQuantity, 0) < od.requestQuantity)
+            GROUP BY s.id
+            """)
+    List<Object[]> countShortReceiptsByStore();
+
+    /** 지점별 아직 처리 안 한 배송 이상 신고 수 (수령 확인한 발주의 신고만): [지점 id, 개수] */
+    @Query("""
+            SELECT s.id, COUNT(r)
+            FROM ChangeRequest r, Delivery d JOIN d.orderRequest o JOIN o.requestUser u LEFT JOIN u.store s
+            WHERE r.refId = o.id
+              AND r.refType = com.jstudy.inout.request.entity.ChangeRequestRefType.ORDER
+              AND r.category = com.jstudy.inout.request.entity.ChangeRequestCategory.DELIVERY_ISSUE
+              AND r.status IN (com.jstudy.inout.request.entity.ChangeRequestStatus.REQUESTED,
+                               com.jstudy.inout.request.entity.ChangeRequestStatus.IN_PROGRESS)
+              AND d.receivedAt IS NOT NULL
+              AND (o.orderType IS NULL OR o.orderType <> com.jstudy.inout.order.entity.OrderType.HQ_PURCHASE)
+            GROUP BY s.id
+            """)
+    List<Object[]> countOpenIssuesByStore();
+
     @Query(value = "SELECT d FROM Delivery d JOIN FETCH d.orderRequest o JOIN FETCH o.requestUser u LEFT JOIN FETCH u.store WHERE d.status = :status AND (o.orderType IS NULL OR o.orderType <> com.jstudy.inout.order.entity.OrderType.HQ_PURCHASE)",
            countQuery = "SELECT COUNT(d) FROM Delivery d JOIN d.orderRequest o WHERE d.status = :status AND (o.orderType IS NULL OR o.orderType <> com.jstudy.inout.order.entity.OrderType.HQ_PURCHASE)")
     Page<Delivery> findByStatusWithOrder(@Param("status") DeliveryStatus status, Pageable pageable);
@@ -164,41 +255,4 @@ public interface DeliveryRepository extends JpaRepository<Delivery, Long> {
     long countByStoreIdAndStatus(@Param("storeId") Long storeId, @Param("status") DeliveryStatus status);
 
     long countByStatus(DeliveryStatus status);
-
-    @Query(
-            value = """
-                    SELECT d
-                    FROM Delivery d
-                    JOIN FETCH d.orderRequest o
-                    JOIN FETCH o.requestUser u
-                    WHERE u.id = :userId
-                    """,
-            countQuery = """
-                    SELECT COUNT(d)
-                    FROM Delivery d
-                    JOIN d.orderRequest o
-                    JOIN o.requestUser u
-                    WHERE u.id = :userId
-                    """)
-    Page<Delivery> findByUserIdWithOrder(@Param("userId") Long userId, Pageable pageable);
-
-    @Query(
-            value = """
-                    SELECT d
-                    FROM Delivery d
-                    JOIN FETCH d.orderRequest o
-                    JOIN FETCH o.requestUser u
-                    WHERE u.id = :userId AND d.status = :status
-                    """,
-            countQuery = """
-                    SELECT COUNT(d)
-                    FROM Delivery d
-                    JOIN d.orderRequest o
-                    JOIN o.requestUser u
-                    WHERE u.id = :userId AND d.status = :status
-                    """)
-    Page<Delivery> findByUserIdAndStatusWithOrder(
-            @Param("userId") Long userId,
-            @Param("status") DeliveryStatus status,
-            Pageable pageable);
 }

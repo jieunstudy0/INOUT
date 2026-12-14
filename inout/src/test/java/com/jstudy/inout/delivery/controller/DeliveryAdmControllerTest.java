@@ -46,6 +46,15 @@ class DeliveryAdmControllerTest {
     @MockBean
     private DeliveryService deliveryService;
 
+    @MockBean
+    private com.jstudy.inout.order.service.HqInboundService hqInboundService;
+
+    @MockBean
+    private com.jstudy.inout.delivery.service.DeliveryViewService deliveryViewService;
+
+    @MockBean
+    private com.jstudy.inout.order.service.ShortageResendService shortageResendService;
+
     private UsernamePasswordAuthenticationToken mockPrincipal;
 
     @BeforeEach
@@ -59,6 +68,34 @@ class DeliveryAdmControllerTest {
     @AfterEach
     void tearDown() {
         SecurityContextHolder.clearContext();
+    }
+
+    @Test
+    @DisplayName("부족분 보충 발송 API - 품목별 수량을 서비스에 그대로 넘긴다")
+    void resendShortage_success() throws Exception {
+        given(shortageResendService.resend(eq(100L), eq(99L), eq(java.util.Map.of(11L, 2, 12L, 0)))).willReturn(1);
+
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/admin/deliveries/orders/100/resend")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"items\":[{\"orderDetailId\":11,\"quantity\":2},{\"orderDetailId\":12,\"quantity\":0}]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.body").value(1));
+    }
+
+    @Test
+    @DisplayName("부족분 보충 발송 API - 같은 품목이 두 번이면 INVALID_RESEND_QUANTITY, 음수면 검증 오류")
+    void resendShortage_badRequest() throws Exception {
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/admin/deliveries/orders/100/resend")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"items\":[{\"orderDetailId\":11,\"quantity\":1},{\"orderDetailId\":11,\"quantity\":1}]}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.header.resultCode").value("INVALID_RESEND_QUANTITY"));
+
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/admin/deliveries/orders/100/resend")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"items\":[{\"orderDetailId\":11,\"quantity\":-1}]}"))
+                .andExpect(status().isBadRequest());
+        org.mockito.Mockito.verify(shortageResendService, org.mockito.Mockito.never()).resend(any(), any(), any());
     }
 
     @Test
