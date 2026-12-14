@@ -1,7 +1,5 @@
 package com.jstudy.inout.payment.repository;
 
-import org.springframework.data.jpa.repository.Lock;
-import jakarta.persistence.LockModeType;
 import com.jstudy.inout.payment.entity.DepositAccount;
 
 import java.util.List;
@@ -22,8 +20,4 @@ public interface DepositAccountRepository extends JpaRepository<DepositAccount, 
  
     @Query("SELECT da FROM DepositAccount da JOIN FETCH da.user u LEFT JOIN FETCH u.store")
     List<DepositAccount> findAllWithUserAndStore();
-
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select a from DepositAccount a join fetch a.store s where s.id = :storeId")
-    Optional<DepositAccount> findByStoreIdForUpdate(@Param("storeId") Long storeId);
 }
