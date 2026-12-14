@@ -12,6 +12,7 @@ public class UserProfileResponse {
     private String name;
     private String storeName;
     private LocalDate birthday;
+    private LocalDate hireDate;
     private String phone;
     private String status;
 
@@ -21,6 +22,7 @@ public class UserProfileResponse {
                 .name(user.getName())
                 .storeName(user.getStore() != null ? user.getStore().getName() : "")
                 .birthday(user.getBirthday())
+                .hireDate(user.getHireDate())
                 .phone(user.getPhone())
                 .status(user.getStatus().name())
                 .build();

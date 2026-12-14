@@ -15,7 +15,6 @@ public interface AuthService {
 
     void updateUser(Long id, UserUpdate userUpdate);
 
-    void checkEmail(String email);
 
     void resetPassword(UserPasswordResetInput userInput);
 

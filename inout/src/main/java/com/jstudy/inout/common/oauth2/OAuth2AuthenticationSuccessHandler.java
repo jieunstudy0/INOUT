@@ -3,6 +3,7 @@ package com.jstudy.inout.common.oauth2;
 import com.jstudy.inout.common.auth.dto.CustomUserDetails;
 import com.jstudy.inout.common.auth.entity.RefreshToken;
 import com.jstudy.inout.common.auth.entity.User;
+import com.jstudy.inout.common.auth.entity.UserStatus;
 import com.jstudy.inout.common.auth.repository.RefreshTokenRepository;
 import com.jstudy.inout.common.auth.repository.UserRepository;
 import com.jstudy.inout.common.jwt.JwtTokenProvider;
@@ -39,6 +40,7 @@ public class OAuth2AuthenticationSuccessHandler extends SimpleUrlAuthenticationS
     private final JwtTokenProvider jwtTokenProvider;
     private final RefreshTokenRepository refreshTokenRepository;
     private final UserRepository userRepository;
+    private final OAuth2AuthenticationFailureHandler failureHandler;
 
     @Value("${app.oauth2.authorized-redirect-uri:http://localhost:5173/oauth2/callback}")
     private String authorizedRedirectUri;
@@ -58,6 +60,15 @@ public class OAuth2AuthenticationSuccessHandler extends SimpleUrlAuthenticationS
                 .orElseThrow(() -> new IllegalStateException(
                         "OAuth2 성공 핸들러: 사용자를 찾을 수 없습니다. email=" + oAuth2Principal.getUser().getEmail()));
       
+        // 비밀번호 로그인과 같은 기준: 승인 대기·휴직·퇴사·잠긴 계정에는 토큰을 주지 않고 로그인 화면에서 이유를 알린다
+        String blocked = blockedReason(user);
+        if (blocked != null) {
+            log.info("OAuth2 로그인 거절 — userId={}, reason={}", user.getId(), blocked);
+            clearAuthenticationAttributes(request);
+            failureHandler.redirectToLogin(request, response, blocked);
+            return;
+        }
+
         List<SimpleGrantedAuthority> authorities = user.getUserRoles().stream()
                 .map(ur -> {
                     String name = ur.getRole().getRoleName();
@@ -70,11 +81,12 @@ public class OAuth2AuthenticationSuccessHandler extends SimpleUrlAuthenticationS
 
         JwtToken jwtToken = jwtTokenProvider.generateToken(jwtAuthentication);
 
-        refreshTokenRepository.save(RefreshToken.builder()
-                .user(user)
-                .token(jwtToken.getRefreshToken())
-                .expiresAt(LocalDateTime.now().plus(REFRESH_TOKEN_COOKIE_MAX_AGE))
-                .build());
+        // 사용자마다 한 줄이라, 전에 로그인한 적이 있으면 그 줄을 바꾼다 (새로 넣으면 유니크 제약에 걸려 두 번째 로그인이 실패한다)
+        LocalDateTime refreshExpiresAt = LocalDateTime.now().plus(REFRESH_TOKEN_COOKIE_MAX_AGE);
+        RefreshToken refreshToken = refreshTokenRepository.findByUser(user)
+                .orElseGet(() -> RefreshToken.builder().user(user).build());
+        refreshToken.updateToken(jwtToken.getRefreshToken(), refreshExpiresAt);
+        refreshTokenRepository.save(refreshToken);
 
         String role = authorities.stream()
                 .map(GrantedAuthority::getAuthority)
@@ -106,5 +118,16 @@ public class OAuth2AuthenticationSuccessHandler extends SimpleUrlAuthenticationS
 
         clearAuthenticationAttributes(request);
         getRedirectStrategy().sendRedirect(request, response, targetUrl);
+    }
+
+    /** 로그인할 수 없는 이유 (LOCKED, RESIGNED, ON_LEAVE, PENDING). 로그인할 수 있으면 null */
+    private static String blockedReason(User user) {
+        if (user.isLocked()) {
+            return "LOCKED";
+        }
+        if (user.isDeleted()) {
+            return UserStatus.RESIGNED.name();
+        }
+        return user.getStatus() == null || user.getStatus().allowsLogin() ? null : user.getStatus().name();
     }
 }

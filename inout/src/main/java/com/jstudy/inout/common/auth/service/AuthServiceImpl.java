@@ -24,6 +24,7 @@ import com.jstudy.inout.common.auth.repository.RoleRepository;
 import com.jstudy.inout.common.auth.repository.StoreRepository;
 import com.jstudy.inout.common.auth.repository.UserRepository;
 import com.jstudy.inout.common.auth.repository.UserRoleRepository;
+import com.jstudy.inout.common.auth.util.UserDisplayNames;
 import com.jstudy.inout.common.exception.ErrorCode;
 import com.jstudy.inout.common.exception.InoutException;
 import com.jstudy.inout.common.exception.UserNotFoundException;
@@ -48,6 +49,8 @@ public class AuthServiceImpl implements AuthService {
     private final MailTemplateRepository mailTemplateRepository;
     private final PasswordEncoder passwordEncoder;
     private final StoreRepository storeRepository;
+    private final EmailVerificationService emailVerificationService;
+    private final SignupRequestService signupRequestService;
 
     @Value("${app.server-url:http://localhost:8080}")
     private String serverUrl;
@@ -58,53 +61,26 @@ public class AuthServiceImpl implements AuthService {
     @Transactional
     @Override
     public void addUser(UserInput userInput) {
-        Optional<User> optionalUser = userRepository.findByEmail(userInput.getEmail());
+        Optional<User> optionalUser = userRepository.findByEmail(userInput.getEmail().trim());
         if (optionalUser.isPresent()) {
             throw new InoutException(ErrorCode.DUPLICATE_EMAIL);
         }
-
-        Store store = storeRepository.findById(userInput.getStoreId())
-                .orElseThrow(() -> new InoutException(ErrorCode.STORE_NOT_FOUND));
+        if (userInput.getConfirmPassword() == null || !userInput.getConfirmPassword().equals(userInput.getPassword())) {
+            throw new InoutException(ErrorCode.PASSWORD_MISMATCH);
+        }
+        SignupRequestService.Choice choice = signupRequestService.resolve(userInput.getRole(), userInput.getStoreId(), userInput.getHireDate());
+        emailVerificationService.consume(userInput.getEmail(), userInput.getEmailToken());
 
         String encryptPassword = passwordEncoder.encode(userInput.getPassword());
 
         User user = User.builder()
-                .email(userInput.getEmail())
-                .name(userInput.getName())
+                .email(userInput.getEmail().trim())
+                .name(userInput.getName().trim())
                 .password(encryptPassword)
                 .phone(userInput.getPhone())
-                .store(store)
-                .birthday(userInput.getBirthday())   
+                .birthday(userInput.getBirthday())
                 .build();
-        userRepository.save(user);
-
-        Role defaultRole = roleRepository.findByRoleName("ROLE_EMPLOYEE")
-            .orElseThrow(() -> new InoutException(ErrorCode.ROLE_NOT_FOUND, "기본 권한 정보를 찾을 수 없습니다."));
-       
-        UserRole userRole = UserRole.builder()
-            .user(user)
-            .role(defaultRole)
-            .build();
-        userRoleRepository.save(userRole);
-
-        String fromEmail = "jieunstudy@kakao.com";
-        String fromName = "관리자";
-        String toEmail = user.getEmail();
-        String toName = user.getName();
-        String title = "회원가입을 축하드립니다.";
-        String contents = "회원가입을 축하드립니다.";
-
-        boolean emailSent =  mailComponent.send(fromEmail, fromName, toEmail, toName, title, contents);
-        if (!emailSent) {
-            log.warn("회원가입 축하 메일 발송 실패: {}", user.getEmail());
-        }
-    }
-
-    @Override
-    public void checkEmail(String email) {
-        if (userRepository.existsByEmail(email)) {
-            throw new InoutException(ErrorCode.DUPLICATE_EMAIL);
-        }
+        signupRequestService.submit(user, choice);
     }
 
     @Transactional(readOnly = true)
@@ -114,21 +90,12 @@ public class AuthServiceImpl implements AuthService {
         return UserProfileResponse.from(user);
     }
 
+    /** 본인 정보 수정: 핸드폰 번호만 바꾼다. 이름·소속 매장은 본사·점주만, 비밀번호는 현재 비밀번호 확인 API로만. */
     @Transactional
     public void updateMyProfile(Long userId, UserProfileUpdateRequest request) {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new UserNotFoundException("사용자 정보를 찾을 수 없습니다."));
-
-        Store store = null;
-        if (StringUtils.hasText(request.getStoreName())) {
-            store = storeRepository.findByName(request.getStoreName())
-                    .orElseThrow(() -> new InoutException(ErrorCode.STORE_NOT_FOUND, "입력하신 매장명을 찾을 수 없습니다."));
-        }
-        user.updateProfile(request.getName(), request.getPhone(), store);
-
-        if (StringUtils.hasText(request.getPassword())) {
-            user.changePassword(passwordEncoder.encode(request.getPassword()));
-        }
+        user.changePhone(request.getPhone().trim());
     }
 
     @Transactional
@@ -237,7 +204,7 @@ public class AuthServiceImpl implements AuthService {
                     .phone(u.getPhone())
                     .profileImageUrl(u.getProfileImageUrl())
                     .storeId(u.getStore() != null ? u.getStore().getId() : null)
-                    .storeName(u.getStore() != null ? u.getStore().getName() : "본점 (소속 없음)")
+                    .storeName(u.getStore() != null ? u.getStore().getName() : UserDisplayNames.NO_STORE_LABEL)
                     .status(u.getStatus())
                     .isLocked(u.isLocked())
                     .isAdmin(isAdmin)
@@ -278,6 +245,8 @@ public class AuthServiceImpl implements AuthService {
         if (request.getStoreId() != null) {
             store = storeRepository.findById(request.getStoreId())
                     .orElseThrow(() -> new InoutException(ErrorCode.STORE_NOT_FOUND));
+        } else if (request.isAdmin()) {
+            store = storeRepository.findHeadquarters().orElse(null); // 본사 관리자는 매장을 고르지 않으면 본사 소속이다
         }
         user.updateStatusAndStore(request.getStatus(), store);
 
@@ -342,7 +311,7 @@ public class AuthServiceImpl implements AuthService {
                 .phone(u.getPhone())
                     .profileImageUrl(u.getProfileImageUrl())
                 .storeId(u.getStore() != null ? u.getStore().getId() : null)
-                .storeName(u.getStore() != null ? u.getStore().getName() : "본점 (소속 없음)")
+                .storeName(u.getStore() != null ? u.getStore().getName() : UserDisplayNames.NO_STORE_LABEL)
                 .status(u.getStatus())
                 .isLocked(u.isLocked())
                 .roleName(resolvePrimaryRoleName(u))
@@ -372,6 +341,7 @@ public class AuthServiceImpl implements AuthService {
                 .password(passwordEncoder.encode(request.getPassword()))
                 .phone(request.getPhone())
                 .birthday(request.getBirthday())
+                .hireDate(request.getHireDate())
                 .store(owner.getStore())
                 .status(UserStatus.ACTIVE)
                 .build();

@@ -1,5 +1,7 @@
 package com.jstudy.inout.common.auth.entity;
 
+import org.hibernate.type.SqlTypes;
+import org.hibernate.annotations.JdbcTypeCode;
 import com.jstudy.inout.common.entity.BaseTimeEntity;
 import jakarta.persistence.*;
 import java.util.List;
@@ -42,9 +44,28 @@ public class User extends BaseTimeEntity {
     @Column(nullable = false)
     private LocalDate birthday;
 
+    /** 입사일 (입사 예정일일 수도 있다). 직원이 가입할 때 적고 본사·점주가 고친다. 점주와, 입사일을 받기 전에 만든 계정은 비어 있다 */
+    @Column(name = "hire_date")
+    private LocalDate hireDate;
+
     /** 직원 사진 경로 (/uploads/...). 직원 목록·상세 화면에 보인다. */
     @Column(name = "profile_image_url", length = 255)
     private String profileImageUrl;
+
+    /** 가입할 때 고른 근무할 매장. 승인 화면에 미리 골라 주기만 하고, 승인이 끝나면 비운다 (실제 소속은 store) */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "requested_store_id")
+    private Store requestedStore;
+
+    /** 가입할 때 신청한 역할. 승인 전에는 아무 권한도 주지 않으며, 승인이 끝나면 비운다 */
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(name = "requested_role", length = 20)
+    private SignupRole requestedRole;
+
+    /** 개인정보 수집·이용에 동의한 시각 (동의를 받기 전에 만든 계정은 비어 있다) */
+    @Column(name = "privacy_agreed_at")
+    private LocalDateTime privacyAgreedAt;
 
     @Column(length = 30)
     private String provider;
@@ -146,12 +167,9 @@ public class User extends BaseTimeEntity {
     }
     
     
-    public void updateProfile(String name, String phone, Store store) {
-        this.name = name;
+    /** 본인이 바꿀 수 있는 정보는 핸드폰 번호뿐이다 (이름·소속 매장은 본사·점주가 관리 화면에서 바꾼다). */
+    public void changePhone(String phone) {
         this.phone = phone;
-        if (store != null) {
-            this.store = store;
-        }
     }
     
     /**
@@ -159,11 +177,34 @@ public class User extends BaseTimeEntity {
      * RESIGNED(퇴사) 시 Soft Delete: deleted=true, store=null (지점 통계·소속에서 분리).
      * 과거 발주/문의 FK는 User 행을 유지하므로 보존된다.
      */
-    /** 점주·본사가 직원 기본 정보(이름·연락처·사진)를 바꾼다. */
-    public void changeBasicInfo(String name, String phone, String profileImageUrl) {
+    /** 점주·본사가 직원 기본 정보(이름·연락처·사진·입사일)를 바꾼다. */
+    public void changeBasicInfo(String name, String phone, String profileImageUrl, LocalDate hireDate) {
         this.name = name;
         this.phone = phone;
         this.profileImageUrl = profileImageUrl;
+        this.hireDate = hireDate;
+    }
+
+    /** 가입 신청 접수(이메일·소셜): 본사 승인 전까지 로그인할 수 없고 매장도 없다. 고른 매장·역할은 신청 내용으로만 남긴다 */
+    public void requestSignup(Store requestedStore, SignupRole requestedRole, LocalDate hireDate, LocalDateTime privacyAgreedAt) {
+        this.status = UserStatus.PENDING;
+        this.store = null;
+        this.requestedStore = requestedStore;
+        this.requestedRole = requestedRole;
+        this.hireDate = hireDate;
+        this.privacyAgreedAt = privacyAgreedAt;
+    }
+
+    /** 본사 가입 승인: 재직 상태·소속 매장·입사일을 확정하고, 다 쓴 신청 내용은 비운다 */
+    public void approveSignup(UserStatus status, Store store, LocalDate hireDate) {
+        updateStatusAndStore(status, store);
+        this.hireDate = hireDate;
+        this.requestedStore = null;
+        this.requestedRole = null;
+    }
+
+    public boolean isPendingSignup() {
+        return status == UserStatus.PENDING;
     }
 
     public void updateStatusAndStore(UserStatus status, Store store) {
@@ -183,7 +224,7 @@ public class User extends BaseTimeEntity {
         this.providerId = providerId;
     }
 
-    /** 소셜 온보딩 완료 시 실명·전화·생년월일을 확정한다. */
+    /** 소셜 가입 신청 때 실명·전화·생년월일을 채운다. */
     public void completeSocialOnboarding(String name, String phone, LocalDate birthday) {
         this.name = name;
         this.phone = phone;

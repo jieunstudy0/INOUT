@@ -1,6 +1,8 @@
 package com.jstudy.inout.common.auth.dto;
 
+import com.jstudy.inout.common.auth.validation.HireDate;
 import com.jstudy.inout.common.auth.entity.UserStatus;
+import com.jstudy.inout.common.auth.validation.NewPassword;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -30,7 +32,7 @@ public class OwnerUserDto {
         @NotBlank(message = "이름은 필수 항목입니다.")
         private String name;
 
-        @Size(min = 4, message = "비밀번호는 4자 이상 입력해야 합니다.")
+        @NewPassword
         @NotBlank(message = "비밀번호는 필수 항목입니다.")
         private String password;
 
@@ -43,6 +45,10 @@ public class OwnerUserDto {
 
         @NotNull(message = "생년월일은 필수 항목입니다.")
         private LocalDate birthday;
+
+        @HireDate
+        @NotNull(message = "입사일은 필수 항목입니다.")
+        private LocalDate hireDate;
     }
 
     @Getter

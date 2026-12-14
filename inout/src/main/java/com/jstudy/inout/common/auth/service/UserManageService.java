@@ -7,6 +7,8 @@ import org.springframework.transaction.annotation.Transactional;
 import com.jstudy.inout.common.auth.dto.UserDetailDto.BasicInfoRequest;
 import com.jstudy.inout.common.auth.dto.UserDetailDto.Detail;
 import com.jstudy.inout.common.auth.dto.UserDetailDto.StoreOption;
+import com.jstudy.inout.common.auth.dto.EmailCodeDto;
+import com.jstudy.inout.common.auth.entity.Store;
 import com.jstudy.inout.common.auth.entity.User;
 import com.jstudy.inout.common.auth.repository.StoreRepository;
 import com.jstudy.inout.common.auth.repository.UserRepository;
@@ -33,7 +35,8 @@ public class UserManageService {
 
     @Transactional
     public void updateBasicInfoByAdmin(Long userId, BasicInfoRequest request) {
-        loadUser(userId).changeBasicInfo(request.getName().trim(), request.getPhone().trim(), blankToNull(request.getProfileImageUrl()));
+        loadUser(userId).changeBasicInfo(request.getName().trim(), request.getPhone().trim(), blankToNull(request.getProfileImageUrl()),
+                        request.getHireDate());
     }
 
     public Detail getDetailForOwner(Long ownerId, Long userId) {
@@ -43,7 +46,8 @@ public class UserManageService {
     @Transactional
     public void updateBasicInfoByOwner(Long ownerId, Long userId, BasicInfoRequest request) {
         requireSameStore(ownerId, userId)
-                .changeBasicInfo(request.getName().trim(), request.getPhone().trim(), blankToNull(request.getProfileImageUrl()));
+                .changeBasicInfo(request.getName().trim(), request.getPhone().trim(), blankToNull(request.getProfileImageUrl()),
+                        request.getHireDate());
     }
 
     /** 본사 직원 상세 화면의 소속 매장 선택 목록 */
@@ -51,6 +55,15 @@ public class UserManageService {
         return storeRepository.findAll().stream()
                 .sorted(Comparator.comparing(s -> s.getId()))
                 .map(s -> new StoreOption(s.getId(), s.getName()))
+                .toList();
+    }
+
+    /** 회원가입 화면의 근무할 매장 목록 (로그인 전에 보이므로 이름과 주소만) */
+    public List<EmailCodeDto.StoreChoice> getSignupStores() {
+        return storeRepository.findAll().stream()
+                .filter(s -> !s.isHeadquarters())
+                .sorted(Comparator.comparing(Store::getName))
+                .map(s -> new EmailCodeDto.StoreChoice(s.getId(), s.getName(), s.getAddress()))
                 .toList();
     }
 

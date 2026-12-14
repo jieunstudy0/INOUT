@@ -28,7 +28,7 @@ class UserResignPolicyTest {
         assertThat(user.isDeleted()).isTrue();
         assertThat(user.getStore()).isNull();
         assertThat(UserDisplayNames.displayName(user)).isEqualTo("김직원(퇴사자)");
-        assertThat(UserDisplayNames.storeName(user)).isEqualTo("본점 (소속 없음)");
+        assertThat(UserDisplayNames.storeName(user)).isEqualTo("소속 없음");
     }
 
     @Test
