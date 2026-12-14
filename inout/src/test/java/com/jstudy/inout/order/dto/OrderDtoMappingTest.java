@@ -28,7 +28,7 @@ class OrderDtoMappingTest {
         CartDetail detail2 = CartDetail.builder().cartDetailId(2L).item(item2).quantity(1).build(); 
 
         // when
-        OrderPreResponse response = OrderPreResponse.from(user, List.of(detail1, detail2));
+        OrderPreResponse response = OrderPreResponse.from(user, List.of(detail1, detail2), List.of());
 
         // then
         assertThat(response.getStoreName()).isEqualTo("강남점");

@@ -37,7 +37,7 @@ public class OrderEmpController {
     private final OrderEmpService orderEmpService;
 
     @Operation(summary = "발주 미리보기",
-               description = "장바구니에서 선택한 품목으로 발주 금액·수신자 정보를 사전 확인합니다. DB에 저장하지 않습니다.")
+               description = "장바구니에서 선택한 품목으로 발주 금액·수신자 정보를 사전 확인합니다. 같은 매장 사람이 이미 보낸 발주와 겹치면 `overlaps`에 담깁니다. DB에 저장하지 않습니다.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "미리보기 데이터 반환"),
             @ApiResponse(responseCode = "400", description = "선택 항목 없음"),
@@ -60,6 +60,7 @@ public class OrderEmpController {
                        - 예치금 결제는 점주 `modify-and-approve` 에서만 수행됩니다.
                        - 수신자·주소 미입력 시 직원 기본 정보로 자동 채워집니다.
                        - 성공 시 해당 장바구니 항목은 논리 삭제됩니다.
+                       - 같은 매장 사람이 이미 보낸 발주와 겹치면 409(DUPLICATE_ORDER_DRAFT). 알고도 신청하려면 그 발주 번호를 `confirmedOverlapOrderIds`에 담습니다.
                        """)
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "발주 기안 성공 (주문 ID 반환)"),

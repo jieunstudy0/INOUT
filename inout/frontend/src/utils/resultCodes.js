@@ -23,6 +23,11 @@ export function isStaleDataError(err) {
   return STALE_DATA_CODES.has(err?.resultCode);
 }
 
+/** 같은 매장 사람이 이미 보낸 발주와 겹쳐 접수하지 않음 → 겹치는 발주를 보여 주고 직원이 정하게 한다 */
+export function isOrderOverlap(err) {
+  return err?.resultCode === 'DUPLICATE_ORDER_DRAFT';
+}
+
 /** 비밀번호 재설정 링크를 더 이상 쓸 수 없음 → 재설정 메일을 다시 받아야 한다 */
 export function isUnusableResetLink(err) {
   return err?.resultCode === 'EXPIRED_LINK' || err?.resultCode === 'INVALID_LINK';

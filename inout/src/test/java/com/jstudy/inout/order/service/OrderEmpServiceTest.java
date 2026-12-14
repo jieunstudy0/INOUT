@@ -57,6 +57,7 @@ class OrderEmpServiceTest {
     @Mock private OrderDetailRepository orderDetailRepository;
     @Mock private ItemRepository itemRepository;
     @Mock private DeliveryRepository deliveryRepository;
+    @Mock private OrderOverlapService orderOverlapService;
 
     @Test
     @DisplayName("발주 요청 성공 - 장바구니 항목이 주문으로 변환되고 장바구니에서 삭제된다")

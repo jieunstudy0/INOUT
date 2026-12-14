@@ -24,7 +24,10 @@ public class OrderPreResponse {
     
     private Long totalPrice;
 
-    public static OrderPreResponse from(User user, List<CartDetail> cartDetails) {
+    /** 같은 매장 사람이 이미 보낸 발주와 겹치는 것 (없으면 빈 목록) */
+    private List<OrderOverlap> overlaps;
+
+    public static OrderPreResponse from(User user, List<CartDetail> cartDetails, List<OrderOverlap> overlaps) {
         String address = user.getStore() != null ? user.getStore().getAddress() : "";
         return OrderPreResponse.builder()
                 .storeName(UserDisplayNames.storeName(user))
@@ -33,6 +36,7 @@ public class OrderPreResponse {
                 .items(cartDetails.stream().map(OrderItemDto::from).collect(Collectors.toList()))
                 .totalQuantity(cartDetails.stream().mapToInt(CartDetail::getQuantity).sum())
                 .totalPrice(cartDetails.stream().mapToLong(cd -> (long) cd.getQuantity() * cd.getItem().getUnitPrice()).sum())
+                .overlaps(overlaps)
                 .build();
     }
 }
