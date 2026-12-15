@@ -162,6 +162,31 @@ docker compose up -d --build       # 변경된 서비스만 재빌드 후 교체
 docker image prune -f              # 이전 dangling 이미지 정리 (디스크 절약)
 ```
 
+### 3.7 DB에 칸을 더하는 버전을 배포할 때
+
+운영은 `ddl-auto=validate`라 새 칸이 DB에 없으면 앱이 뜨지 않는다. **칸을 먼저 만들고**(빈 칸이라 예전 앱도 그대로 돈다) 새 코드를 배포한다.
+
+**예치금 거래의 원래 건 칸** (`deposit_history.source_type`, `source_id`)
+
+```bash
+docker compose exec mysql mysql -u root -p "$MYSQL_DATABASE" -e "
+ALTER TABLE deposit_history
+  ADD COLUMN source_type VARCHAR(20) NULL,
+  ADD COLUMN source_id BIGINT NULL;"
+```
+
+1. 위 ALTER 실행 → 2. `docker compose up -d --build`로 새 코드 배포
+3. 앱이 뜰 때 `DepositHistorySourceRunner`가 예전 거래의 원래 건을 한 번 채운다. 로그에서 결과를 확인한다.
+
+```bash
+docker compose logs backend | grep "원래 건"
+# [예치금] 예전 거래에 원래 건을 채웠습니다: {CHARGE_REQUEST=…, ORDER_PAYMENT=…, UNKNOWN=…}
+```
+
+- `UNKNOWN`은 설명 글로도 원래 건을 찾지 못한 거래다. 상세 화면에서 "원래 건 정보 없음"으로 보이고, 금액·잔액·설명은 그대로 보인다.
+- 다시 시작해도 비어 있는 거래만 채우므로 두 번째부터는 할 일이 없다.
+- `mysql`·`backend`는 `docker-compose.yml`의 서비스 이름, `$MYSQL_DATABASE`는 `.env`의 DB 이름이다 (기본 `inout`). `.env`를 불러온 셸에서 실행하거나 DB 이름을 직접 적는다.
+
 ---
 
 ## 4. 로그 확인

@@ -1,5 +1,6 @@
 package com.jstudy.inout.order.service;
 
+import com.jstudy.inout.payment.entity.DepositSource;
 import com.jstudy.inout.notification.service.Notifier;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -98,7 +99,7 @@ class OrderOwnerServiceTest {
         assertThat(order.getOrderDetails().get(0).getRequestQuantity()).isEqualTo(3);
 
         ArgumentCaptor<Long> amountCaptor = ArgumentCaptor.forClass(Long.class);
-        verify(depositService).deductDeposit(eq(7L), eq(5L), amountCaptor.capture(), any(), eq(100L));
+        verify(depositService).deductDeposit(eq(7L), eq(5L), amountCaptor.capture(), any(), eq(DepositSource.orderPayment(100L)));
         assertThat(amountCaptor.getValue()).isEqualTo(3_000L);
     }
 

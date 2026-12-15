@@ -1,5 +1,6 @@
 package com.jstudy.inout.common.config.demo;
 
+import com.jstudy.inout.payment.entity.DepositSource;
 import com.jstudy.inout.common.auth.entity.Role;
 import com.jstudy.inout.common.auth.entity.Store;
 import com.jstudy.inout.common.auth.entity.User;
@@ -250,7 +251,7 @@ public class DemoDataGenerator {
 
             DepositAccount account = depositAccountRepository.save(
                     DepositAccount.builder().user(owner).store(store).balance(0L).build());
-            deposit(account, TransactionType.CHARGE, 20_000_000L, "가맹 계약 초기 예치금", null, null, admin, daysAgo(30, 10));
+            deposit(account, TransactionType.CHARGE, 20_000_000L, "가맹 계약 초기 예치금", DepositSource.manual(), null, admin, daysAgo(30, 10));
             branches.add(new Branch(store, owner, new ArrayList<>(), account));
         }
         for (int i = 1; i <= EMPLOYEES.length; i++) {
@@ -385,11 +386,11 @@ public class DemoDataGenerator {
 
             if (paid) {
                 deposit(branch.account(), TransactionType.PAYMENT, total, "발주 결제 (#" + order.getId() + ")",
-                        order.getId(), order.getRequestUser(), branch.owner(), paidAt);
+                        DepositSource.orderPayment(order.getId()), order.getRequestUser(), branch.owner(), paidAt);
             }
             if (plan.status() == OrderStatus.REJECTED) {
                 deposit(branch.account(), TransactionType.REFUND, total, "본사 반려 환불 (#" + order.getId() + ")",
-                        order.getId(), null, admin, decidedAt);
+                        DepositSource.orderReject(order.getId()), null, admin, decidedAt);
             }
             if (plan.status() == OrderStatus.APPROVED) {
                 for (Map.Entry<Item, Integer> line : lines.entrySet()) {
@@ -782,7 +783,7 @@ public class DemoDataGenerator {
                 .reason("주말 행사 대비 원두·우유 추가 발주 예정입니다.").build());
         approved.approve(admin, 2_000_000L, null);
         deposit(branch.account(), TransactionType.CHARGE, 2_000_000L, "예치금 충전 승인 (요청 #" + approved.getId() + ")",
-                null, branch.owner(), admin, daysAgo(11, 15));
+                DepositSource.chargeRequest(approved.getId()), branch.owner(), admin, daysAgo(11, 15));
         defer("UPDATE `charge_request` SET `request_date` = ?, `process_date` = ? WHERE `id` = ?",
                 daysAgo(11, 10), daysAgo(11, 15), approved.getId());
 
@@ -868,7 +869,7 @@ public class DemoDataGenerator {
     // ── 공통 ─────────────────────────────────────────────────
 
     private void deposit(DepositAccount account, TransactionType type, long amount, String description,
-                         Long orderId, User requester, User by, LocalDateTime at) {
+                         DepositSource source, User requester, User by, LocalDateTime at) {
         if (type == TransactionType.PAYMENT) {
             account.deductBalance(amount);
         } else {
@@ -876,7 +877,7 @@ public class DemoDataGenerator {
         }
         DepositHistory history = depositHistoryRepository.save(DepositHistory.builder()
                 .depositAccount(account).type(type).amount(amount).balanceAfter(account.getBalance())
-                .description(description).relatedOrderId(orderId).processedBy(by == null ? null : by.getId())
+                .description(description).source(source).processedBy(by == null ? null : by.getId())
                 .requestedBy(requester == null ? null : requester.getId())
                 .build());
         backdate("deposit_history", history.getId(), at);

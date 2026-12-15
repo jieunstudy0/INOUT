@@ -1,5 +1,6 @@
 package com.jstudy.inout.payment.controller;
 
+import com.jstudy.inout.payment.entity.DepositSource;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import com.jstudy.inout.common.auth.dto.CustomUserDetails;
@@ -58,7 +59,7 @@ public class DepositController {
 
         Long adminId = userDetails.getUser().getId();
         DepositDto.Response responseData = depositService.refundDeposit(
-                request.getTargetUserId(), adminId, request);
+                request.getTargetUserId(), adminId, request, DepositSource.manual());   // 본사가 직접 환불
 
         return ResponseResult.successWithData(responseData);
     }

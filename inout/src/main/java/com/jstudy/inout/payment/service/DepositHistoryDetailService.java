@@ -25,28 +25,20 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * 예치금 거래 한 건의 상세.
  *
- * 거래 내역(deposit_history)에는 원래 건의 번호가 따로 없는 경우가 많다 (발주 번호 칸만 있고, 예전 환불은 그것도 비어 있다).
- * 그래서 카드 취소는 취소 요청에 남긴 거래 번호로, 나머지는 서버가 정해 둔 설명 형식
- * ("요청번호: 12", "주문번호 DEP-…", "발주 #2513", "신고 #720")으로 원래 건을 찾는다.
- * 설명 형식을 바꾸면 여기서 찾지 못하게 되니 {@code DepositHistoryDetailServiceTest}가 실제 흐름으로 만든 기록을 읽어 확인한다.
+ * 원래 건은 거래 내역의 원래 건 칸(source_type, source_id)과 발주 번호 칸(related_order_id)으로만 찾는다.
+ * 설명 글은 사람이 읽는 글이라 화면에 그대로 보여 줄 뿐 읽어서 판단하지 않는다 — 문구를 바꿔도 상세가 깨지지 않게.
+ * 칸이 생기기 전 기록은 LegacyDepositSourceBackfill이 한 번 채운다. 원래 건을 모르면(UNKNOWN·빈 칸·지워진 건)
+ * "직접 지급"처럼 추측하지 않고 모른다고 안내한다.
  */
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class DepositHistoryDetailService {
 
-    private static final Pattern CHARGE_REQUEST = Pattern.compile("요청(?:번호: | #)(\\d+)");
-    private static final Pattern CARD_ORDER = Pattern.compile("주문번호 (DEP-[A-Za-z0-9-]+)");
-    /** "발주 #12", "주문번호: #12", "(#12)", "(#12 - 상품)". "신고 #12"는 발주가 아니다 */
-    private static final Pattern ORDER = Pattern.compile("(?:발주 |주문번호: |\\()#(\\d+)");
-    private static final Pattern ISSUE = Pattern.compile("신고 #(\\d+)");
-    private static final Pattern PARTIAL_ITEM = Pattern.compile("\\(#\\d+ - (.+)\\)$");
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
     private static final Map<CardCancelStatus, String> CANCEL_STATUS = Map.of(
@@ -144,8 +136,15 @@ public class DepositHistoryDetailService {
     // ── 충전 ─────────────────────────────────────────────
 
     private void charge(Ctx c) {
-        String desc = c.h.getDescription();
-        Optional<CardCharge> card = match(CARD_ORDER, desc).flatMap(cardChargeRepository::findByOrderId);
+        DepositSourceType type = c.h.getSourceType();
+        if (type == DepositSourceType.MANUAL) {
+            c.source = Source.MANUAL;
+            c.summary = "본사가 충전 신청 없이 직접 지급했습니다.";
+            c.step("본사가 직접 지급", c.h.getCreatedAt(), name(userOf(c.h.getProcessedBy())), c.h.getDescription(), true);
+            return;
+        }
+        Optional<CardCharge> card = type == DepositSourceType.CARD_CHARGE
+                ? cardChargeRepository.findById(c.h.getSourceId()) : Optional.empty();
         if (card.isPresent()) {
             CardCharge charge = card.get();
             c.source = Source.CARD_CHARGE;
@@ -158,7 +157,8 @@ public class DepositHistoryDetailService {
             c.sections.add(cardSection("카드 결제", charge, c.viewer));
             return;
         }
-        Optional<ChargeRequest> request = matchLong(CHARGE_REQUEST, desc).flatMap(chargeRequestRepository::findById);
+        Optional<ChargeRequest> request = type == DepositSourceType.CHARGE_REQUEST
+                ? chargeRequestRepository.findById(c.h.getSourceId()) : Optional.empty();
         if (request.isPresent()) {
             ChargeRequest r = request.get();
             long approved = r.getApprovedAmount() != null ? r.getApprovedAmount() : r.getAmount();
@@ -188,26 +188,32 @@ public class DepositHistoryDetailService {
             c.sections.add(Section.builder().title("충전 신청").rows(rows).build());
             return;
         }
-        c.source = Source.MANUAL;
-        c.summary = "본사가 충전 신청 없이 직접 지급했습니다.";
-        c.step("본사가 직접 지급", c.h.getCreatedAt(), name(userOf(c.h.getProcessedBy())), c.h.getDescription(), true);
+        unknown(c);
     }
 
     // ── 카드 충전 취소 ────────────────────────────────────
 
     private void cardCancel(Ctx c) {
         boolean revert = c.h.getType() == TransactionType.CARD_CANCEL_REVERT;
-        Optional<CardChargeCancel> found = cardCancelRepository
-                .findFirstByDeductHistoryIdOrRevertHistoryId(c.h.getId(), c.h.getId());
-        c.source = Source.CARD_CANCEL;
+        DepositSourceType type = c.h.getSourceType();
+        Optional<CardChargeCancel> found = type == DepositSourceType.CARD_CANCEL
+                ? cardCancelRepository.findById(c.h.getSourceId()) : Optional.empty();
         if (found.isEmpty()) {
+            // 취소 요청과 이어지지 않은 예전 기록은 원래 카드 결제만 안다
+            Optional<CardCharge> card = type == DepositSourceType.CARD_CHARGE
+                    ? cardChargeRepository.findById(c.h.getSourceId()) : Optional.empty();
+            if (card.isEmpty()) {
+                unknown(c);
+                return;
+            }
+            c.source = Source.CARD_CANCEL;
             c.summary = revert ? "결제사가 카드 취소를 거절해, 먼저 뺀 예치금을 되돌렸습니다."
                     : "카드 충전을 취소하며 예치금에서 뺐습니다.";
-            match(CARD_ORDER, c.h.getDescription()).flatMap(cardChargeRepository::findByOrderId)
-                    .ifPresent(card -> c.sections.add(cardSection("원래 카드 결제", card, c.viewer)));
+            c.sections.add(cardSection("원래 카드 결제", card.get(), c.viewer));
             c.step(c.typeLabel(), c.h.getCreatedAt(), null, money(c.h.getAmount()), true);
             return;
         }
+        c.source = Source.CARD_CANCEL;
         CardChargeCancel x = found.get();
         CardCharge card = x.getCardCharge();
         c.summary = revert
@@ -247,20 +253,25 @@ public class DepositHistoryDetailService {
 
     private void orderMoney(Ctx c) {
         DepositHistory h = c.h;
-        Long orderId = orderIdOf(h);
-        Optional<ChangeRequest> issue = matchLong(ISSUE, h.getDescription()).flatMap(changeRequestRepository::findById);
-        Optional<OrderRequest> order = Optional.ofNullable(orderId).flatMap(orderRequestRepository::findWithDetailsGraphById);
-
-        if (order.isEmpty()) {
+        DepositSourceType type = h.getSourceType();
+        if (type == DepositSourceType.MANUAL) {
             c.source = Source.MANUAL;
             c.summary = h.getType() == TransactionType.REFUND
-                    ? "본사가 발주와 상관없이 직접 환불했습니다." : "예치금에서 결제했습니다.";
+                    ? "본사가 발주와 상관없이 직접 환불했습니다." : "본사가 발주와 상관없이 직접 처리했습니다.";
             c.step(c.typeLabel(), h.getCreatedAt(), name(userOf(h.getProcessedBy())), h.getDescription(), true);
+            return;
+        }
+        Optional<ChangeRequest> issue = type == DepositSourceType.DELIVERY_ISSUE
+                ? changeRequestRepository.findById(h.getSourceId()) : Optional.empty();
+        Optional<OrderRequest> order = !isOrderSource(type) || h.getRelatedOrderId() == null ? Optional.empty()
+                : orderRequestRepository.findWithDetailsGraphById(h.getRelatedOrderId());
+        if (order.isEmpty() || (type == DepositSourceType.DELIVERY_ISSUE && issue.isEmpty())) {
+            unknown(c);
             return;
         }
         OrderRequest o = order.get();
         c.source = issue.isPresent() ? Source.DELIVERY_ISSUE : Source.ORDER;
-        c.summary = orderSummary(h, issue.orElse(null));
+        c.summary = orderSummary(h, o, issue.orElse(null));
 
         c.step("직원이 발주 기안", o.getRequestDate(), name(o.getRequestUser()), null, false);
         if (o.getProcessDate() != null && o.getProcessUser() != null) {
@@ -270,8 +281,7 @@ public class DepositHistoryDetailService {
         }
         // 같은 발주에서 오간 예치금 거래 (이 거래 포함)
         List<DepositHistory> money = historyRepository
-                .findOrderMoneyCandidates(h.getDepositAccount().getId(), o.getId(), String.valueOf(o.getId()))
-                .stream().filter(d -> o.getId().equals(orderIdOf(d))).toList();
+                .findByDepositAccountIdAndRelatedOrderIdOrderByCreatedAtAscIdAsc(h.getDepositAccount().getId(), o.getId());
         for (DepositHistory d : money) {
             boolean current = d.getId().equals(h.getId());
             c.step((current ? "이 거래 · " : "") + typeLabel(d.getType()), d.getCreatedAt(), null,
@@ -282,7 +292,7 @@ public class DepositHistoryDetailService {
         }
 
         Set<Long> focusDetails = new HashSet<>();
-        String partialItem = match(PARTIAL_ITEM, h.getDescription()).orElse(null);
+        if (type == DepositSourceType.ORDER_ITEM) focusDetails.add(h.getSourceId());   // 반려해 환불한 그 품목
         issue.ifPresent(r -> {
             c.step("매장이 " + issueLabel(r) + " 신고", r.getCreatedAt(), name(r.getRequester()), r.getTitle(), false);
             if (r.getHandledAt() != null) {
@@ -326,7 +336,7 @@ public class DepositHistoryDetailService {
                     .quantity(qty).unitPrice(unit).subtotal(unit * qty)
                     .statusLabel(d.getStatus().getDescription())
                     .refundedQuantity(d.getRefundedQuantity())
-                    .focus(focusDetails.contains(d.getOrderDetailId()) || d.getItem().getName().equals(partialItem))
+                    .focus(focusDetails.contains(d.getOrderDetailId()))
                     .build());
         }
         c.order = OrderInfo.builder().id(o.getId()).statusLabel(o.getStatus().getDescription())
@@ -335,19 +345,36 @@ public class DepositHistoryDetailService {
                 .lines(lines).build();
     }
 
-    private static String orderSummary(DepositHistory h, ChangeRequest issue) {
-        String d = h.getDescription() == null ? "" : h.getDescription();
-        if (h.getType() == TransactionType.PAYMENT) {
-            return d.contains("수량 변경") ? "점주가 결제한 발주의 수량을 늘려, 늘어난 금액만 더 결제했습니다."
+    private static boolean isOrderSource(DepositSourceType type) {
+        return switch (type) {
+            case ORDER_PAYMENT, ORDER_CHANGE, ORDER_CANCEL, ORDER_REJECT, ORDER_STOCK_SHORT, ORDER, ORDER_ITEM, DELIVERY_ISSUE -> true;
+            default -> false;
+        };
+    }
+
+    /** 한 줄 요약. 설명 글이 아니라 원래 건 종류로 정한다 */
+    private static String orderSummary(DepositHistory h, OrderRequest o, ChangeRequest issue) {
+        boolean pay = h.getType() == TransactionType.PAYMENT;
+        return switch (h.getSourceType()) {
+            case ORDER_PAYMENT -> o.getRequestUser() != null && "점주".equals(roleOf(o.getRequestUser()))
+                    ? "점주가 직접 발주하며 매장 예치금으로 결제했습니다."
                     : "점주가 직원의 발주를 승인하며 매장 예치금으로 결제했습니다.";
-        }
-        if (issue != null) return "매장이 " + issueLabel(issue) + "을 신고했고, 본사가 확인한 수량만큼 발주 때 단가로 환불했습니다.";
-        if (d.contains("품목 반려")) return "본사가 발주 품목 일부를 반려해, 그 품목 금액만 환불했습니다.";
-        if (d.contains("재고 부족")) return "본사 재고가 모자라 발주가 자동으로 취소되고, 결제한 금액을 모두 환불했습니다.";
-        if (d.contains("반려")) return "본사가 발주를 반려해, 결제한 금액을 모두 환불했습니다.";
-        if (d.contains("수량 변경")) return "점주가 결제한 발주의 수량을 줄여, 줄어든 금액만 환불했습니다.";
-        if (d.contains("취소")) return "결제한 발주를 취소해, 결제한 금액을 환불했습니다.";
-        return "발주와 관련해 환불했습니다.";
+            case ORDER_CHANGE -> pay ? "점주가 결제한 발주의 수량을 늘려, 늘어난 금액만 더 결제했습니다."
+                    : "점주가 결제한 발주의 수량을 줄여, 줄어든 금액만 환불했습니다.";
+            case ORDER_CANCEL -> "결제한 발주를 취소해, 결제한 금액을 환불했습니다.";
+            case ORDER_REJECT -> "본사가 발주를 반려해, 결제한 금액을 모두 환불했습니다.";
+            case ORDER_STOCK_SHORT -> "본사 재고가 모자라 발주가 자동으로 취소되고, 결제한 금액을 모두 환불했습니다.";
+            case ORDER_ITEM -> "본사가 발주 품목 일부를 반려해, 그 품목 금액만 환불했습니다.";
+            case DELIVERY_ISSUE -> "매장이 " + issueLabel(issue) + "을 신고했고, 본사가 확인한 수량만큼 발주 때 단가로 환불했습니다.";
+            default -> pay ? "발주와 관련해 결제했습니다." : "발주와 관련해 환불했습니다.";
+        };
+    }
+
+    /** 원래 건을 모를 때. 직접 지급·환불이라고 추측하지 않는다 */
+    private void unknown(Ctx c) {
+        c.source = Source.UNKNOWN;
+        c.summary = "원래 건 정보가 남아 있지 않은 기록입니다. 금액과 잔액, 설명만 보여 드립니다.";
+        c.step(c.typeLabel(), c.h.getCreatedAt(), name(userOf(c.h.getProcessedBy())), c.h.getDescription(), true);
     }
 
     // ── 공통 ─────────────────────────────────────────────
@@ -391,22 +418,6 @@ public class DepositHistoryDetailService {
             rows.add(Row.builder().label("영수증").value("결제사 영수증 보기").externalLink(card.getReceiptUrl()).build());
         }
         return Section.builder().title(title).rows(rows).build();
-    }
-
-    static Long orderIdOf(DepositHistory d) {
-        if (d.getRelatedOrderId() != null) return d.getRelatedOrderId();
-        if (d.getType() != TransactionType.PAYMENT && d.getType() != TransactionType.REFUND) return null;
-        return matchLong(ORDER, d.getDescription()).orElse(null);
-    }
-
-    private static Optional<String> match(Pattern p, String text) {
-        if (text == null) return Optional.empty();
-        Matcher m = p.matcher(text);
-        return m.find() ? Optional.of(m.group(1)) : Optional.empty();
-    }
-
-    private static Optional<Long> matchLong(Pattern p, String text) {
-        return match(p, text).map(Long::valueOf);
     }
 
     private Map<Long, User> people(Long... ids) {

@@ -86,7 +86,7 @@ public class CardCancelTxService {
         DepositHistory deducted;
         try {
             deducted = depositService.deductForCardCancel(cancel.getStore(), requester.getId(), adminId, cancel.getAmount(),
-                    "카드 충전 취소 (주문번호 " + charge.getOrderId() + ")");
+                    "카드 충전 취소 (주문번호 " + charge.getOrderId() + ")", cancel.getId());
         } catch (InoutException e) {
             if (e.getCode() == ErrorCode.INSUFFICIENT_BALANCE) {
                 // 이미 쓴 돈은 카드로 돌려줄 수 없다. 이 트랜잭션은 롤백되고 요청은 '요청됨' 그대로 남는다
@@ -128,7 +128,7 @@ public class CardCancelTxService {
         Long requesterId = cancel.getRequester().getId();
         Long adminId = cancel.getProcessor() != null ? cancel.getProcessor().getId() : requesterId;
         DepositHistory restored = depositService.restoreCardCancel(cancel.getStore(), requesterId, adminId, cancel.getAmount(),
-                "카드 충전 취소 실패로 되돌림 (주문번호 " + cancel.getCardCharge().getOrderId() + ")");
+                "카드 충전 취소 실패로 되돌림 (주문번호 " + cancel.getCardCharge().getOrderId() + ")", cancel.getId());
         cancel.fail(code, message, restored.getId());
         notifier.send(NotificationType.CARD_CANCEL_DECIDED, "카드 충전 취소를 하지 못했습니다",
                 "결제사가 취소를 거절했습니다: " + message + " 예치금은 그대로입니다.", adminId,

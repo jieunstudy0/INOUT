@@ -1,5 +1,6 @@
 package com.jstudy.inout.payment.service;
 
+import com.jstudy.inout.payment.entity.DepositSource;
 import com.jstudy.inout.common.auth.entity.User;
 import com.jstudy.inout.common.auth.repository.UserRepository;
 import com.jstudy.inout.common.exception.ErrorCode;
@@ -120,10 +121,11 @@ public class ChargeService {
         // 신청한 때의 매장에 넣는다 (예전 신청은 매장이 비어 있어 신청한 점주의 지금 매장)
         if (request.getStore() != null) {
             depositService.chargeStore(request.getStore(), request.getRequestUser().getId(), adminId,
-                    firstRequesterId(request), amount, description);
+                    firstRequesterId(request), amount, description, DepositSource.chargeRequest(request.getId()));
         } else {
             depositService.chargeDeposit(request.getRequestUser().getId(), adminId, firstRequesterId(request),
-                    DepositDto.ChargeRequest.builder().amount(amount).description(description).build());
+                    DepositDto.ChargeRequest.builder().amount(amount).description(description).build(),
+                    DepositSource.chargeRequest(request.getId()));
         }
 
         String summary = adjusted

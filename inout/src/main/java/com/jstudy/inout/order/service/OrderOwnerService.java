@@ -1,5 +1,6 @@
 package com.jstudy.inout.order.service;
 
+import com.jstudy.inout.payment.entity.DepositSource;
 import java.time.LocalDate;
 import com.jstudy.inout.notification.entity.NotificationType;
 import com.jstudy.inout.notification.service.NotificationEvent.Target;
@@ -141,7 +142,7 @@ public class OrderOwnerService {
                 ownerUserId,
                 newTotal,
                 "점주 승인 결제 — 발주 #" + order.getId(),
-                order.getId());
+                DepositSource.orderPayment(order.getId()));
 
         order.updateStatus(OrderStatus.ORDERED);
         order.updateProcessDate(LocalDateTime.now());
@@ -244,7 +245,7 @@ public class OrderOwnerService {
                 ownerUserId,
                 total,
                 "점주 직접 발주 결제 — 발주 #" + order.getId(),
-                order.getId());
+                DepositSource.orderPayment(order.getId()));
 
         return order.getId();
     }

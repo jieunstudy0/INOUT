@@ -1,5 +1,6 @@
 package com.jstudy.inout.order.service;
 
+import com.jstudy.inout.payment.entity.DepositSource;
 import com.jstudy.inout.common.auth.entity.User;
 import com.jstudy.inout.common.auth.repository.UserRepository;
 import com.jstudy.inout.common.config.CacheConfig;
@@ -84,7 +85,7 @@ public class OrderChangeService {
         boolean paid = order.getStatus().isAwaitingHq();
         long refund = paid ? order.getTotalPrice() : 0;
         if (refund > 0) {
-            refund(order, ownerId, refund, "발주 취소 환불 — 발주 #" + orderId);
+            refund(order, ownerId, refund, "발주 취소 환불 — 발주 #" + orderId, DepositSource.orderCancel(orderId));
         }
         order.updateStatus(OrderStatus.CANCELLED);
         order.updateRejectReason(reason);
@@ -139,15 +140,15 @@ public class OrderChangeService {
             } catch (IllegalStateException e) {
                 throw new InoutException(ErrorCode.DAILY_DEPOSIT_LIMIT_EXCEEDED);
             }
-            depositService.deductDeposit(payerId, ownerId, difference, "발주 수량 변경 추가 결제 — 발주 #" + order.getId(), order.getId());
+            depositService.deductDeposit(payerId, ownerId, difference, "발주 수량 변경 추가 결제 — 발주 #" + order.getId(), DepositSource.orderChange(order.getId()));
         } else if (difference < 0) {
-            refund(order, ownerId, -difference, "발주 수량 변경 환불 — 발주 #" + order.getId());
+            refund(order, ownerId, -difference, "발주 수량 변경 환불 — 발주 #" + order.getId(), DepositSource.orderChange(order.getId()));
         }
     }
 
-    private void refund(OrderRequest order, Long ownerId, long amount, String description) {
+    private void refund(OrderRequest order, Long ownerId, long amount, String description, DepositSource source) {
         depositService.refundDeposit(order.getRequestUser().getId(), ownerId,
-                DepositDto.RefundRequest.builder().amount(amount).description(description).build(), order.getId());
+                DepositDto.RefundRequest.builder().amount(amount).description(description).build(), source);
     }
 
     private static long amountOf(OrderRequest order) {

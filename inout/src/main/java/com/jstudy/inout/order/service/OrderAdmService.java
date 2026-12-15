@@ -1,5 +1,7 @@
 package com.jstudy.inout.order.service;
 
+import com.jstudy.inout.payment.entity.DepositSource;
+
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.ArrayList;
@@ -376,7 +378,7 @@ public class OrderAdmService {
                         .amount(refundAmount)
                         .description("품목 반려 부분 환불 (#" + order.getId() + " - " + detail.getItem().getName() + ")")
                         .build(),
-                order.getId()
+                DepositSource.orderItem(order.getId(), detail.getOrderDetailId())
         );
     }
 

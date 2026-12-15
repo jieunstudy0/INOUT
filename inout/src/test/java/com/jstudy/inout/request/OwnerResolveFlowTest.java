@@ -1,5 +1,6 @@
 package com.jstudy.inout.request;
 
+import com.jstudy.inout.payment.entity.DepositSource;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.jstudy.inout.common.auth.entity.Store;
@@ -118,7 +119,7 @@ class OwnerResolveFlowTest {
         otherOwner = f.user(f.store("바로처리다른매장"), "or-other-owner");
         beans = f.item("원두", 100);
         milk = f.item("우유", 100);
-        depositService.chargeDeposit(owner.getId(), owner.getId(), DepositDto.ChargeRequest.builder().amount(100_000L).description("준비").build());
+        depositService.chargeDeposit(owner.getId(), owner.getId(), null, DepositDto.ChargeRequest.builder().amount(100_000L).description("준비").build(), DepositSource.manual());
     }
 
     @AfterEach

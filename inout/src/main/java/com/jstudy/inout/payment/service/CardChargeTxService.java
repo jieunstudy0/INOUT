@@ -1,5 +1,6 @@
 package com.jstudy.inout.payment.service;
 
+import com.jstudy.inout.payment.entity.DepositSource;
 import com.jstudy.inout.common.auth.entity.User;
 import com.jstudy.inout.common.exception.ErrorCode;
 import com.jstudy.inout.common.exception.InoutException;
@@ -79,7 +80,7 @@ public class CardChargeTxService {
                 : changeRequestService.findRequesterId(charge.getChangeRequestId()).orElse(ownerId);
         // 결제한 매장에 넣는다 (그 사이 점주 소속이 바뀌어도 돈을 낸 매장으로)
         depositService.chargeStore(charge.getStore(), ownerId, ownerId, requestedBy, charge.getAmount(),
-                "카드 충전 (주문번호 " + charge.getOrderId() + ")");
+                "카드 충전 (주문번호 " + charge.getOrderId() + ")", DepositSource.cardCharge(charge.getId()));
 
         if (charge.getChangeRequestId() != null) {
             changeRequestService.closeDepositCharge(charge.getChangeRequestId(), ownerId, true,

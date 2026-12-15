@@ -1,5 +1,6 @@
 package com.jstudy.inout.payment.service;
 
+import com.jstudy.inout.payment.entity.DepositSource;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
@@ -45,7 +46,7 @@ class DepositServiceInsufficientTest {
         given(accountRepository.findByStoreId(10L)).willReturn(Optional.of(account));
 
         // when & then
-        assertThatThrownBy(() -> depositService.deductDeposit(1L, 99L, 50_000L, "주문 결제", 100L))
+        assertThatThrownBy(() -> depositService.deductDeposit(1L, 99L, 50_000L, "주문 결제", DepositSource.orderPayment(100L)))
                 .isInstanceOf(InoutException.class)
                 .extracting("resultCode")
                 .isEqualTo("INSUFFICIENT_BALANCE");
