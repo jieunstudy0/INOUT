@@ -375,7 +375,8 @@ public class OrderAdmService {
                 DepositDto.RefundRequest.builder()
                         .amount(refundAmount)
                         .description("품목 반려 부분 환불 (#" + order.getId() + " - " + detail.getItem().getName() + ")")
-                        .build()
+                        .build(),
+                order.getId()
         );
     }
 

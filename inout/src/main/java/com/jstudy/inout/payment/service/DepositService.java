@@ -70,12 +70,18 @@ public class DepositService {
 
     @Transactional
     public DepositDto.Response refundDeposit(Long targetUserId, Long processedBy, DepositDto.RefundRequest request) {
+        return refundDeposit(targetUserId, processedBy, request, null);
+    }
+
+    /** orderId: 이 환불이 생긴 발주. 거래 상세에서 그 발주와 같은 발주의 다른 거래를 찾는 데 쓴다 */
+    @Transactional
+    public DepositDto.Response refundDeposit(Long targetUserId, Long processedBy, DepositDto.RefundRequest request, Long orderId) {
         validateAmount(request.getAmount());
         User targetUser = getUser(targetUserId);
         DepositAccount account = getOrCreateAccountForUpdate(targetUser);
 
         account.addBalance(request.getAmount());
-        saveHistory(account, TransactionType.REFUND, request.getAmount(), request.getDescription(), processedBy, null);
+        saveHistory(account, TransactionType.REFUND, request.getAmount(), request.getDescription(), processedBy, null, orderId);
 
         return DepositDto.Response.builder()
                 .userId(targetUserId)
@@ -118,6 +124,11 @@ public class DepositService {
 
     private DepositHistory saveHistory(DepositAccount account, TransactionType type,
             Long amount, String desc, Long processedBy, Long requestedBy) {
+        return saveHistory(account, type, amount, desc, processedBy, requestedBy, null);
+    }
+
+    private DepositHistory saveHistory(DepositAccount account, TransactionType type,
+            Long amount, String desc, Long processedBy, Long requestedBy, Long orderId) {
         DepositHistory history = DepositHistory.builder()
                 .depositAccount(account)
                 .type(type)
@@ -125,6 +136,7 @@ public class DepositService {
                 .description(desc)
                 .processedBy(processedBy)
                 .requestedBy(requestedBy)
+                .relatedOrderId(orderId)
                 .balanceAfter(account.getBalance())
                 .build();
         return historyRepository.save(history);

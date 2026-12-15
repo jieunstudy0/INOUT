@@ -34,14 +34,16 @@ public class DepositEmpService {
      * 개인 계좌가 있으면 우선, 없으면 소속 매장 계좌로 폴백.
      */
     public DepositEmpDto.HistoryResponse getMyDepositHistory(Long userId, Pageable pageable) {
-        DepositAccount account = accountRepository.findByUserId(userId).orElse(null);
-        if (account == null) {
-            User user = userRepository.findById(userId).orElse(null);
-            if (user != null && user.getStore() != null) {
-                account = accountRepository.findByStoreId(user.getStore().getId()).orElse(null);
-            }
-        }
-        return toHistoryResponse(account, pageable);
+        return toHistoryResponse(myAccount(userId).orElse(null), pageable);
+    }
+
+    /** 직원 [매장 예치금]에 보이는 계좌: 개인 계좌가 있으면 그것, 없으면 소속 매장 계좌 */
+    public java.util.Optional<DepositAccount> myAccount(Long userId) {
+        java.util.Optional<DepositAccount> own = accountRepository.findByUserId(userId);
+        if (own.isPresent()) return own;
+        return userRepository.findById(userId)
+                .filter(user -> user.getStore() != null)
+                .flatMap(user -> accountRepository.findByStoreId(user.getStore().getId()));
     }
 
     public DepositEmpDto.HistoryResponse getStoreDepositHistory(Long storeId, Pageable pageable) {

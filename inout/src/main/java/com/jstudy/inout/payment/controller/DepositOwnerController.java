@@ -18,6 +18,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -32,6 +33,7 @@ public class DepositOwnerController {
 
     private final DepositEmpService depositEmpService;
     private final ChargeService chargeService;
+    private final com.jstudy.inout.payment.service.DepositHistoryDetailService historyDetailService;
 
     @Operation(summary = "매장 예치금 잔액 및 거래 내역 조회")
     @GetMapping("/deposit")
@@ -43,6 +45,15 @@ public class DepositOwnerController {
         DepositEmpDto.HistoryResponse response =
                 depositEmpService.getStoreDepositHistory(storeId, pageable);
         return ResponseResult.success("매장 예치금 내역 조회가 완료되었습니다.", response);
+    }
+
+    @Operation(summary = "매장 예치금 거래 한 건의 상세", description = "자기 매장 계좌의 거래만 볼 수 있다")
+    @GetMapping("/deposit/{historyId}")
+    public ResponseEntity<?> getHistoryDetail(
+            @AuthenticationPrincipal CustomUserDetails principal,
+            @PathVariable("historyId") Long historyId) {
+        return ResponseResult.success("예치금 거래 상세 조회가 완료되었습니다.",
+                historyDetailService.forStore(historyId, requireStoreId(principal)));
     }
 
     @Operation(summary = "예치금 충전 신청",

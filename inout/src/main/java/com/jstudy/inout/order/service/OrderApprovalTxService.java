@@ -137,8 +137,9 @@ public class OrderApprovalTxService {
                     adminId,                        
                     DepositDto.RefundRequest.builder()
                             .amount(order.getTotalPrice())
-                            .description("재고 부족으로 인한 시스템 자동 취소 및 환불")
-                            .build()
+                            .description("재고 부족으로 인한 시스템 자동 취소 및 환불 (발주 #" + order.getId() + ")")
+                            .build(),
+                    order.getId()
             );
 
             order.updateStatus(OrderStatus.REJECTED);
@@ -175,7 +176,8 @@ public class OrderApprovalTxService {
                 DepositDto.RefundRequest.builder()
                         .amount(order.getTotalPrice())
                         .description("관리자 전체 반려로 인한 예치금 환불 (주문번호: #" + orderId + ")")
-                        .build()
+                        .build(),
+                orderId
         );
 
         order.updateStatus(OrderStatus.REJECTED);

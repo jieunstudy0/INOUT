@@ -29,6 +29,10 @@ public interface CardChargeCancelRepository extends JpaRepository<CardChargeCanc
     @Query("select c from CardChargeCancel c where c.cardCharge.id = :chargeId and c.status in :statuses")
     List<CardChargeCancel> findActiveForUpdate(@Param("chargeId") Long cardChargeId, @Param("statuses") Collection<CardCancelStatus> statuses);
 
+    /** 예치금 거래 내역에서 그 거래를 만든 취소 요청 (승인 때 뺀 거래 또는 실패로 되돌린 거래) */
+    @EntityGraph(attributePaths = {"cardCharge", "requester", "processor"})
+    Optional<CardChargeCancel> findFirstByDeductHistoryIdOrRevertHistoryId(Long deductHistoryId, Long revertHistoryId);
+
     @EntityGraph(attributePaths = {"requester", "processor"})
     List<CardChargeCancel> findByCardChargeIdInOrderByIdDesc(Collection<Long> cardChargeIds);
 

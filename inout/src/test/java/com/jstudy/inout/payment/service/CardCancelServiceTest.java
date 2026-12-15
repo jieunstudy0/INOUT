@@ -76,6 +76,7 @@ class CardCancelServiceTest {
 
     @Autowired private CardChargeService cardChargeService;
     @Autowired private CardCancelService cardCancelService;
+    @Autowired private DepositHistoryDetailService historyDetailService;
     @Autowired private StoreRepository storeRepository;
     @Autowired private UserRepository userRepository;
     @Autowired private DepositAccountRepository depositAccountRepository;
@@ -149,6 +150,18 @@ class CardCancelServiceTest {
         assertThat(detail.getGatewayAttempts()).isEqualTo(1);
         assertThat(detail.getCanceledAt()).as("결제사가 응답을 비워도 끝난 때는 남긴다").isNotNull();
         assertThat(detail.getReverted()).isNull();
+
+        // 예치금 거래 상세: 뺀 거래에서 취소 요청과 원래 카드 결제를 찾는다
+        Long deductedId = histories().stream().filter(h -> h.getType() == TransactionType.CARD_CANCEL).findFirst().orElseThrow().getId();
+        var history = historyDetailService.forAdmin(deductedId);
+        assertThat(history.getSource()).isEqualTo(com.jstudy.inout.payment.dto.DepositHistoryDetailDto.Source.CARD_CANCEL);
+        assertThat(history.getSummary()).contains("카드 결제도 취소됐습니다");
+        assertThat(history.getSections()).extracting(s -> s.getTitle()).containsExactly("카드 충전 취소 요청", "원래 카드 결제");
+        assertThat(history.getSections().get(0).getRows().get(0).getLink()).isEqualTo("/admin/deposit/card-cancels/" + req.getId());
+        assertThat(history.getSteps()).extracting(s -> s.getLabel())
+                .containsExactly("카드 결제", "점주가 취소 요청", "본사 승인, 예치금에서 뺌", "카드 결제 취소 완료");
+        assertThat(history.getSteps().get(2).isCurrent()).isTrue();
+        assertThat(historyDetailService.forStore(deductedId, store.getId()).getSections().get(0).getRows().get(0).getLink()).isNull();
     }
 
     @Test
@@ -222,6 +235,14 @@ class CardCancelServiceTest {
         assertThat(detail.getDeducted().getBalanceAfter()).isEqualTo(INITIAL_BALANCE + CHARGED - 20_000L);
         assertThat(detail.getReverted().getAmount()).as("되돌린 기록이 남는다").isEqualTo(20_000L);
         assertThat(detail.getReverted().getBalanceAfter()).isEqualTo(INITIAL_BALANCE + CHARGED);
+
+        Long revertedId = histories().stream().filter(h -> h.getType() == TransactionType.CARD_CANCEL_REVERT).findFirst().orElseThrow().getId();
+        var history = historyDetailService.forStore(revertedId, store.getId());
+        assertThat(history.getSummary()).contains("거절");
+        assertThat(history.getSteps()).filteredOn(s -> s.isCurrent()).extracting(s -> s.getLabel()).containsExactly("뺀 예치금을 되돌림");
+        assertThat(history.getSteps()).extracting(s -> s.getNote()).contains("취소할 수 없는 결제입니다.");
+        assertThat(history.getSteps()).extracting(s -> s.getLabel()).as("거절한 뒤에 되돌린다")
+                .endsWith("결제사가 취소를 거절", "뺀 예치금을 되돌림");
     }
 
     @Test

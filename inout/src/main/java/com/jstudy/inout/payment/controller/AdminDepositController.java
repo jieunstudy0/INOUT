@@ -28,6 +28,7 @@ public class AdminDepositController {
 
     private final AdminDepositService adminDepositService;
     private final DepositService depositService; 
+    private final com.jstudy.inout.payment.service.DepositHistoryDetailService historyDetailService;
 
     @Operation(summary = "전체 가맹점 예치금 내역 및 요약 조회")
     @GetMapping
@@ -40,6 +41,13 @@ public class AdminDepositController {
             
         AdminDepositDto.ListResponse response = adminDepositService.getAdminDepositHistory(storeId, type, keyword, pageable);
         return ResponseResult.success("예치금 내역 조회가 완료되었습니다.", response);
+    }
+
+    @Operation(summary = "예치금 거래 한 건의 상세", description = "금액·잔액과 함께 그 돈이 생긴 충전 신청·카드 결제·카드 취소·발주·배송 신고를 보여 준다")
+    @GetMapping("/{historyId}")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<?> getHistoryDetail(@PathVariable("historyId") Long historyId) {
+        return ResponseResult.success("예치금 거래 상세 조회가 완료되었습니다.", historyDetailService.forAdmin(historyId));
     }
 
     @Operation(summary = "가맹점 목록 조회 (셀렉트박스용)")

@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { getAdminDepositList } from '../../../api/adminDepositApi';
 import Spinner from '../../../components/common/Spinner';
 import EmptyState from '../../../components/common/EmptyState';
@@ -8,6 +9,7 @@ const PAGE_SIZE = 10;
 
 /** 본사 — 거래 이력. 전 가맹점의 예치금 충전·결제·환불 흐름과 이번 달 합계를 본다. */
 export default function DepositHistoryAdmPage() {
+  const navigate = useNavigate();
   const [histories, setHistories] = useState([]);
   const [summary, setSummary] = useState({ totalBalance: 0, monthlyCharge: 0, monthlyUsage: 0 });
   const [loading, setLoading] = useState(true);
@@ -44,7 +46,7 @@ export default function DepositHistoryAdmPage() {
 
   return (
     <div className="space-y-6">
-      <DepositPageHeader title="거래 이력" description="전 가맹점의 예치금 충전·발주 결제·환불 내역입니다." />
+      <DepositPageHeader title="거래 이력" description="전 가맹점의 예치금 충전·발주 결제·환불 내역입니다. 한 줄을 누르면 그 거래가 어떻게 이루어졌는지 자세히 볼 수 있습니다." />
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {cards.map((c) => (
@@ -89,11 +91,13 @@ export default function DepositHistoryAdmPage() {
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {histories.map((h) => (
-                    <tr key={h.id} className="hover:bg-indigo-50/30">
+                    <tr key={h.id} onClick={() => navigate(`/admin/deposit/history/${h.id}`)} className="cursor-pointer hover:bg-indigo-50/30">
                       <td className="px-5 py-3.5 text-xs text-slate-500 whitespace-nowrap">{new Date(h.createdAt).toLocaleString('ko-KR')}</td>
                       <td className="px-5 py-3.5 text-slate-800 whitespace-nowrap">{h.storeName}</td>
                       <td className="px-5 py-3.5"><TransactionTypeBadge type={h.type} /></td>
-                      <td className="px-5 py-3.5 text-slate-600">{h.description}</td>
+                      <td className="px-5 py-3.5 text-slate-600">
+                        <Link to={`/admin/deposit/history/${h.id}`} onClick={(e) => e.stopPropagation()} className="hover:text-indigo-700 hover:underline">{h.description || '상세 보기'}</Link>
+                      </td>
                       <td className="px-5 py-3.5 text-right whitespace-nowrap"><SignedAmount type={h.type} amount={h.amount} /></td>
                       <td className="px-5 py-3.5 text-right text-slate-700 tabular-nums whitespace-nowrap">{Number(h.balanceAfter || 0).toLocaleString('ko-KR')}원</td>
                     </tr>

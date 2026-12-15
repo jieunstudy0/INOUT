@@ -78,7 +78,10 @@ export default function DepositEmpPage() {
 
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
         <div className="px-6 py-5 border-b border-slate-100 flex justify-between items-center bg-slate-50/50">
-          <h3 className="font-bold text-slate-800">거래 내역</h3>
+          <div>
+            <h3 className="font-bold text-slate-800">거래 내역</h3>
+            <p className="text-xs text-slate-500 mt-0.5">한 줄을 누르면 결제·환불·충전이 어떻게 이루어졌는지 자세히 볼 수 있습니다.</p>
+          </div>
           <button onClick={() => loadDeposit(page)} className="text-slate-400 hover:text-indigo-600 transition-colors p-1 rounded hover:bg-slate-100">
             <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" strokeWidth="2" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99" />
@@ -104,11 +107,11 @@ export default function DepositEmpPage() {
               </thead>
               <tbody className="divide-y divide-slate-100 bg-white">
                 {histories.map((item) => (
-                  <tr key={item.id} className="hover:bg-indigo-50/30 transition-colors">
+                  <tr key={item.id} onClick={() => navigate(`/emp/deposit/history/${item.id}`)} className="cursor-pointer hover:bg-indigo-50/30 transition-colors">
                     <td className="hidden sm:table-cell px-3 sm:px-5 py-4 text-sm text-slate-500 whitespace-nowrap">{dateTime(item.createdAt)}</td>
                     <td className="px-3 sm:px-5 py-4 text-center"><TransactionTypeBadge type={item.type} /></td>
                     <td className="px-3 sm:px-5 py-4 text-sm text-slate-800 font-medium break-keep">
-                      {item.description || '-'}
+                      <Link to={`/emp/deposit/history/${item.id}`} onClick={(e) => e.stopPropagation()} className="hover:text-indigo-700 hover:underline">{item.description || '상세 보기'}</Link>
                       <span className="sm:hidden block mt-1 text-xs font-normal text-slate-500">{item.requester}<br />{dateTime(item.createdAt)}</span>
                     </td>
                     <td className="hidden sm:table-cell px-3 sm:px-5 py-4 text-sm text-slate-600 whitespace-nowrap">{item.requester}</td>
