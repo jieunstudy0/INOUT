@@ -1,5 +1,6 @@
 package com.jstudy.inout.payment.service;
 
+import com.jstudy.inout.payment.entity.DepositSource;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -187,7 +188,7 @@ class CardCancelServiceTest {
     @Test
     @DisplayName("지금 예치금보다 많이 요청하면 막는다 (이미 쓴 돈은 돌려받을 수 없다)")
     void request_overBalance() {
-        depositService.deductDeposit(owner.getId(), owner.getId(), 45_000L, "발주 결제");   // 잔액 15,000원
+        depositService.deductDeposit(owner.getId(), owner.getId(), 45_000L, "발주 결제", DepositSource.manual());   // 잔액 15,000원
 
         assertThatThrownBy(() -> cardCancelService.request(owner.getId(), orderId, 20_000L, "환불"))
                 .extracting("resultCode").isEqualTo("INSUFFICIENT_BALANCE");
@@ -206,7 +207,7 @@ class CardCancelServiceTest {
     @DisplayName("요청 뒤 예치금을 써서 모자라면 승인을 막고, 카드 쪽은 건드리지 않는다")
     void approve_balanceSpentAfterRequest() {
         CardCancelDto.Item req = cardCancelService.request(owner.getId(), orderId, 50_000L, "전액");
-        depositService.deductDeposit(owner.getId(), owner.getId(), 30_000L, "발주 결제");   // 잔액 30,000원
+        depositService.deductDeposit(owner.getId(), owner.getId(), 30_000L, "발주 결제", DepositSource.manual());   // 잔액 30,000원
 
         assertThatThrownBy(() -> cardCancelService.approve(admin.getId(), req.getId()))
                 .extracting("resultCode").isEqualTo("INSUFFICIENT_BALANCE");

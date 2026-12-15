@@ -14,6 +14,7 @@ const SOURCE_LABEL = {
   ORDER: '발주',
   DELIVERY_ISSUE: '배송 신고',
   MANUAL: '본사 직접 처리',
+  UNKNOWN: '원래 건 정보 없음',
 };
 
 /**

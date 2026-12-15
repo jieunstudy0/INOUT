@@ -19,7 +19,8 @@ public class DepositHistoryDetailDto {
         CARD_CANCEL,      // 카드 충전 취소 (예치금 차감·되돌림)
         ORDER,            // 발주 결제·환불
         DELIVERY_ISSUE,   // 배송 신고로 받은 환불
-        MANUAL            // 본사가 신청 없이 직접 지급·환불
+        MANUAL,           // 본사가 신청 없이 직접 지급·환불
+        UNKNOWN           // 원래 건을 모름 (예전 기록이거나 원래 건이 지워짐). 추측하지 않는다
     }
 
     @Getter

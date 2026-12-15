@@ -25,22 +25,22 @@ public class DepositService {
     private final EntityManager entityManager;
 
 
-    /** 본사가 신청 없이 직접 지급한다 (요청한 사람 없음) */
-    @Transactional
-    public DepositDto.Response chargeDeposit(Long targetUserId, Long processedBy, DepositDto.ChargeRequest request) {
-        return chargeDeposit(targetUserId, processedBy, null, request);
-    }
+    /*
+     * 거래를 남기는 메서드는 모두 원래 건(DepositSource)을 필수로 받는다. 상세 화면은 설명 글이 아니라 이 값으로 원래 건을 찾는다.
+     * 본사가 신청 없이 직접 지급·환불한 것도 DepositSource.manual()로 분명히 적는다.
+     */
 
-    /** requestedBy: 충전을 요청한 직원·점주. 거래 내역의 [요청자]에 보인다 */
+    /** requestedBy: 충전을 요청한 직원·점주. 거래 내역의 [요청자]에 보인다 (본사 직접 지급은 null) */
     @Transactional
-    public DepositDto.Response chargeDeposit(Long targetUserId, Long processedBy, Long requestedBy, DepositDto.ChargeRequest request) {
+    public DepositDto.Response chargeDeposit(Long targetUserId, Long processedBy, Long requestedBy,
+            DepositDto.ChargeRequest request, DepositSource source) {
         validateAmount(request.getAmount());
         User targetUser = getUser(targetUserId);
         DepositAccount account = getOrCreateAccountForUpdate(targetUser);
 
         account.addBalance(request.getAmount());
 
-        saveHistory(account, TransactionType.CHARGE, request.getAmount(), request.getDescription(), processedBy, requestedBy);
+        saveHistory(account, TransactionType.CHARGE, request.getAmount(), request.getDescription(), processedBy, requestedBy, source);
 
         return DepositDto.Response.builder()
                 .userId(targetUserId)
@@ -54,12 +54,13 @@ public class DepositService {
      * 그 사이 점주의 소속이 바뀌어도 돈을 낸 매장에 들어가게 (점주의 "지금 매장"으로 넣지 않는다).
      */
     @Transactional
-    public DepositDto.Response chargeStore(Store store, Long ownerId, Long processedBy, Long requestedBy, long amount, String description) {
+    public DepositDto.Response chargeStore(Store store, Long ownerId, Long processedBy, Long requestedBy, long amount,
+            String description, DepositSource source) {
         validateAmount(amount);
         User owner = getUser(ownerId);
         DepositAccount account = getOrCreateAccountForUpdate(store, owner);
         account.addBalance(amount);
-        saveHistory(account, TransactionType.CHARGE, amount, description, processedBy, requestedBy);
+        saveHistory(account, TransactionType.CHARGE, amount, description, processedBy, requestedBy, source);
         return DepositDto.Response.builder()
                 .userId(ownerId)
                 .currentBalance(account.getBalance())
@@ -69,19 +70,13 @@ public class DepositService {
 
 
     @Transactional
-    public DepositDto.Response refundDeposit(Long targetUserId, Long processedBy, DepositDto.RefundRequest request) {
-        return refundDeposit(targetUserId, processedBy, request, null);
-    }
-
-    /** orderId: 이 환불이 생긴 발주. 거래 상세에서 그 발주와 같은 발주의 다른 거래를 찾는 데 쓴다 */
-    @Transactional
-    public DepositDto.Response refundDeposit(Long targetUserId, Long processedBy, DepositDto.RefundRequest request, Long orderId) {
+    public DepositDto.Response refundDeposit(Long targetUserId, Long processedBy, DepositDto.RefundRequest request, DepositSource source) {
         validateAmount(request.getAmount());
         User targetUser = getUser(targetUserId);
         DepositAccount account = getOrCreateAccountForUpdate(targetUser);
 
         account.addBalance(request.getAmount());
-        saveHistory(account, TransactionType.REFUND, request.getAmount(), request.getDescription(), processedBy, null, orderId);
+        saveHistory(account, TransactionType.REFUND, request.getAmount(), request.getDescription(), processedBy, null, source);
 
         return DepositDto.Response.builder()
                 .userId(targetUserId)
@@ -123,12 +118,8 @@ public class DepositService {
 
 
     private DepositHistory saveHistory(DepositAccount account, TransactionType type,
-            Long amount, String desc, Long processedBy, Long requestedBy) {
-        return saveHistory(account, type, amount, desc, processedBy, requestedBy, null);
-    }
-
-    private DepositHistory saveHistory(DepositAccount account, TransactionType type,
-            Long amount, String desc, Long processedBy, Long requestedBy, Long orderId) {
+            Long amount, String desc, Long processedBy, Long requestedBy, DepositSource source) {
+        java.util.Objects.requireNonNull(source, "예치금 거래의 원래 건이 필요합니다");
         DepositHistory history = DepositHistory.builder()
                 .depositAccount(account)
                 .type(type)
@@ -136,7 +127,7 @@ public class DepositService {
                 .description(desc)
                 .processedBy(processedBy)
                 .requestedBy(requestedBy)
-                .relatedOrderId(orderId)
+                .source(source)
                 .balanceAfter(account.getBalance())
                 .build();
         return historyRepository.save(history);
@@ -149,13 +140,8 @@ public class DepositService {
     }
     
     @Transactional
-    public void deductDeposit(Long targetUserId, Long adminId, long amount, String description) {
-        deductDeposit(targetUserId, adminId, amount, description, null);
-    }
-
-    @Transactional
-    public void deductDeposit(Long targetUserId, Long adminId, long amount, String description, Long orderId) {
-        deduct(targetUserId, adminId, amount, description, orderId, TransactionType.PAYMENT);
+    public void deductDeposit(Long targetUserId, Long adminId, long amount, String description, DepositSource source) {
+        deduct(targetUserId, adminId, amount, description, source, TransactionType.PAYMENT);
     }
 
     /**
@@ -163,11 +149,11 @@ public class DepositService {
      * ownerId는 취소를 요청한 점주(거래 내역의 요청자), adminId는 승인한 본사 관리자다.
      */
     @Transactional
-    public DepositHistory deductForCardCancel(Store store, Long ownerId, Long adminId, long amount, String description) {
+    public DepositHistory deductForCardCancel(Store store, Long ownerId, Long adminId, long amount, String description, Long cancelId) {
         validateAmount(amount);
         DepositAccount account = lockAccountOfStore(store.getId())
                 .orElseThrow(() -> new InoutException(ErrorCode.ACCOUNT_NOT_FOUND));
-        return deductFrom(account, ownerId, adminId, amount, description, null, TransactionType.CARD_CANCEL);
+        return deductFrom(account, ownerId, adminId, amount, description, DepositSource.cardCancel(cancelId), TransactionType.CARD_CANCEL);
     }
 
     /**
@@ -175,14 +161,14 @@ public class DepositService {
      * 종류를 충전(CHARGE)과 나눈다 — 새로 들어온 돈이 아니라서 "이번 달 충전"에 더하면 안 된다.
      */
     @Transactional
-    public DepositHistory restoreCardCancel(Store store, Long ownerId, Long adminId, long amount, String description) {
+    public DepositHistory restoreCardCancel(Store store, Long ownerId, Long adminId, long amount, String description, Long cancelId) {
         validateAmount(amount);
         DepositAccount account = getOrCreateAccountForUpdate(store, getUser(ownerId));
         account.addBalance(amount);
-        return saveHistory(account, TransactionType.CARD_CANCEL_REVERT, amount, description, adminId, ownerId);
+        return saveHistory(account, TransactionType.CARD_CANCEL_REVERT, amount, description, adminId, ownerId, DepositSource.cardCancel(cancelId));
     }
 
-    private DepositHistory deduct(Long targetUserId, Long adminId, long amount, String description, Long orderId, TransactionType type) {
+    private DepositHistory deduct(Long targetUserId, Long adminId, long amount, String description, DepositSource source, TransactionType type) {
         User targetUser = getUser(targetUserId);
         if (targetUser.getStore() == null) {
             throw new InoutException(ErrorCode.STORE_REQUIRED, "소속 매장이 없는 사용자는 예치금을 사용할 수 없습니다.");
@@ -190,11 +176,12 @@ public class DepositService {
 
         DepositAccount account = lockAccountOfStore(targetUser.getStore().getId())
                 .orElseThrow(() -> new InoutException(ErrorCode.ACCOUNT_NOT_FOUND));
-        return deductFrom(account, targetUserId, adminId, amount, description, orderId, type);
+        return deductFrom(account, targetUserId, adminId, amount, description, source, type);
     }
 
     private DepositHistory deductFrom(DepositAccount account, Long targetUserId, Long adminId, long amount,
-            String description, Long orderId, TransactionType type) {
+            String description, DepositSource source, TransactionType type) {
+        java.util.Objects.requireNonNull(source, "예치금 거래의 원래 건이 필요합니다");
         try {
             account.deductBalance(amount);
         } catch (IllegalStateException e) {
@@ -206,7 +193,7 @@ public class DepositService {
                 .type(type)
                 .amount(amount)
                 .description(description)
-                .relatedOrderId(orderId)
+                .source(source)
                 .processedBy(adminId)
                 .requestedBy(targetUserId)
                 .balanceAfter(account.getBalance())

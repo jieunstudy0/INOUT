@@ -1,5 +1,6 @@
 package com.jstudy.inout.payment.controller;
 
+import com.jstudy.inout.payment.entity.DepositSource;
 import java.util.List;
 
 import io.swagger.v3.oas.annotations.Operation;
@@ -73,8 +74,10 @@ public class AdminDepositController {
 
         DepositDto.Response responseData = depositService.chargeDeposit(
                 request.getTargetUserId(), 
-                userDetails.getUser().getId(), 
-                chargeReq);
+                userDetails.getUser().getId(),
+                null,
+                chargeReq,
+                DepositSource.manual());   // 본사가 신청 없이 직접 지급
         
         return ResponseResult.success("가맹점 수동 충전이 완료되었습니다.", responseData);
     }

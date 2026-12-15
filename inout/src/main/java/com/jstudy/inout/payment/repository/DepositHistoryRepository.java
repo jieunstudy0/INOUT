@@ -11,14 +11,11 @@ public interface DepositHistoryRepository extends JpaRepository<DepositHistory, 
     
     Page<DepositHistory> findByDepositAccountIdOrderByCreatedAtDesc(Long depositAccountId, Pageable pageable);
 
-    /**
-     * 한 매장 계좌에서 이 발주와 이어졌을 수 있는 거래. 예전 환불은 발주 번호 칸이 비어 있어 설명의 "#번호"로도 찾는다.
-     * "#25"가 "#2511"에도 걸리므로 부른 쪽에서 설명을 다시 읽어 걸러야 한다.
-     */
-    @Query("SELECT d FROM DepositHistory d WHERE d.depositAccount.id = :accountId " +
-           "AND (d.relatedOrderId = :orderId OR d.description LIKE CONCAT('%#', :orderKey, '%')) ORDER BY d.createdAt, d.id")
-    java.util.List<DepositHistory> findOrderMoneyCandidates(@Param("accountId") Long accountId,
-            @Param("orderId") Long orderId, @Param("orderKey") String orderKey);
+    /** 한 매장 계좌에서 이 발주와 이어진 거래 (예전 기록은 DepositHistorySourceRunner가 발주 번호를 채운다) */
+    java.util.List<DepositHistory> findByDepositAccountIdAndRelatedOrderIdOrderByCreatedAtAscIdAsc(Long depositAccountId, Long relatedOrderId);
+
+    /** 원래 건 칸이 비어 있는 예전 거래 */
+    java.util.List<DepositHistory> findBySourceTypeIsNullOrderByIdAsc(Pageable pageable);
 
     /**
      * 이번 달 매장에 새로 들어온 돈: 충전 − 카드로 돌려준 충전 + 카드 취소 실패로 되돌린 돈.

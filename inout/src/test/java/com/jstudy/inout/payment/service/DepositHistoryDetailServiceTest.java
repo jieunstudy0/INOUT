@@ -1,5 +1,6 @@
 package com.jstudy.inout.payment.service;
 
+import com.jstudy.inout.payment.entity.DepositSource;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -27,6 +28,8 @@ import com.jstudy.inout.payment.dto.DepositHistoryDetailDto.Source;
 import com.jstudy.inout.payment.dto.DepositHistoryDetailDto.Step;
 import com.jstudy.inout.payment.entity.ChargeStatus;
 import com.jstudy.inout.payment.entity.DepositHistory;
+import com.jstudy.inout.payment.entity.DepositSourceType;
+import org.springframework.test.util.ReflectionTestUtils;
 import com.jstudy.inout.payment.entity.TransactionType;
 import com.jstudy.inout.payment.gateway.PaymentApproval;
 import com.jstudy.inout.payment.gateway.PaymentGateway;
@@ -63,7 +66,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 
 /**
  * 예치금 거래 상세: 실제 충전·결제·환불 흐름이 남긴 기록을 읽어, 그 돈이 생긴 원래 건을 찾는지 본다.
- * 원래 건은 서버가 정해 둔 설명 형식으로 찾으므로, 흐름 쪽 설명을 바꾸면 이 테스트가 깨진다.
+ * 원래 건은 거래 내역의 원래 건 칸으로 찾는다. 설명 문구를 바꿔도 상세가 그대로인지도 확인한다.
  */
 @SpringBootTest
 @ActiveProfiles("test")
@@ -146,7 +149,10 @@ class DepositHistoryDetailServiceTest {
                 .filter(c -> c.getStatus() == ChargeStatus.PENDING).findFirst().orElseThrow().getId();
         chargeService.approveCharge(admin.getId(), chargeId, 300_000L, "이번 달 한도");
 
-        Response d = detailService.forAdmin(only(TransactionType.CHARGE).getId());
+        DepositHistory h = only(TransactionType.CHARGE);
+        assertThat(h.getSourceType()).isEqualTo(DepositSourceType.CHARGE_REQUEST);
+        assertThat(h.getSourceId()).isEqualTo(chargeId);
+        Response d = detailService.forAdmin(h.getId());
 
         assertThat(d.getSource()).isEqualTo(Source.CHARGE_REQUEST);
         assertThat(d.getSummary()).contains("조정");
@@ -177,7 +183,7 @@ class DepositHistoryDetailServiceTest {
     @Test
     @DisplayName("다른 매장의 거래는 점주가 번호를 알아도 볼 수 없다")
     void otherStore_notFound() {
-        depositService.chargeDeposit(owner.getId(), admin.getId(), DepositDto.ChargeRequest.builder().amount(10L).description("지급").build());
+        depositService.chargeDeposit(owner.getId(), admin.getId(), null, DepositDto.ChargeRequest.builder().amount(10L).description("지급").build(), DepositSource.manual());
         Long id = only(TransactionType.CHARGE).getId();
 
         assertThatThrownBy(() -> detailService.forStore(id, otherStore.getId()))
@@ -196,7 +202,10 @@ class DepositHistoryDetailServiceTest {
         CardChargeDto.Prepared p = cardChargeService.prepare(owner.getId(), 50_000L, null);
         cardChargeService.confirm(owner.getId(), "pay_detail_key", p.getOrderId(), 50_000L);
 
-        Response d = detailService.forStore(only(TransactionType.CHARGE).getId(), store.getId());
+        DepositHistory h = only(TransactionType.CHARGE);
+        assertThat(h.getSourceType()).isEqualTo(DepositSourceType.CARD_CHARGE);
+        assertThat(h.getSourceId()).isEqualTo(cardChargeRepository.findByOrderId(p.getOrderId()).orElseThrow().getId());
+        Response d = detailService.forStore(h.getId(), store.getId());
 
         assertThat(d.getSource()).isEqualTo(Source.CARD_CHARGE);
         Section card = section(d, "카드 결제");
@@ -217,14 +226,31 @@ class DepositHistoryDetailServiceTest {
         Item cup = f.item("상세컵", 100);
         Item lid = f.item("상세뚜껑", 100);
         OrderRequest order = f.receivedOrder(employee, List.of(cup, lid), List.of(3, 2));
-        depositService.chargeDeposit(owner.getId(), admin.getId(), DepositDto.ChargeRequest.builder().amount(100_000L).description("지급").build());
-        depositService.deductDeposit(employee.getId(), owner.getId(), 5_000L, "점주 승인 결제 — 발주 #" + order.getId(), order.getId());
-        // 발주 번호 칸이 비어 있던 예전 환불 형식
+        depositService.chargeDeposit(owner.getId(), admin.getId(), null,
+                DepositDto.ChargeRequest.builder().amount(100_000L).description("지급").build(), DepositSource.manual());
+        depositService.deductDeposit(employee.getId(), owner.getId(), 5_000L, "점주 승인 결제 — 발주 #" + order.getId(),
+                DepositSource.orderPayment(order.getId()));
+        Long lidLine = f.detailsOf(order).get(1).getOrderDetailId();
         depositService.refundDeposit(employee.getId(), admin.getId(), DepositDto.RefundRequest.builder()
-                .amount(2_000L).description("품목 반려 부분 환불 (#" + order.getId() + " - " + lid.getName() + ")").build());
-        depositService.deductDeposit(employee.getId(), owner.getId(), 1_000L, "발주 결제 (#" + order.getId() + "9)", null);
+                .amount(2_000L).description("품목 반려 부분 환불 (#" + order.getId() + " - " + lid.getName() + ")").build(),
+                DepositSource.orderItem(order.getId(), lidLine));
+        // 번호가 앞자리만 같은 다른 발주의 결제
+        depositService.deductDeposit(employee.getId(), owner.getId(), 1_000L, "발주 결제 (#" + order.getId() + "9)",
+                DepositSource.orderPayment(order.getId() * 10 + 9));
 
         DepositHistory refund = only(TransactionType.REFUND);
+        assertOrderRefundDetail(refund, order, lid);
+
+        // 설명 문구를 모두 바꿔도 상세는 그대로다 (원래 건 칸으로 찾는다)
+        f.tx.executeWithoutResult(t -> historyRepository.findAllById(List.of(refund.getId())).forEach(x ->
+                ReflectionTestUtils.setField(x, "description", "문구를 바꾼 환불")));
+        f.tx.executeWithoutResult(t -> historyRepository.findAll().stream()
+                .filter(x -> order.getId().equals(x.getRelatedOrderId()) && x.getType() == TransactionType.PAYMENT)
+                .forEach(x -> ReflectionTestUtils.setField(x, "description", "문구를 바꾼 결제")));
+        assertOrderRefundDetail(refund, order, lid);
+    }
+
+    private void assertOrderRefundDetail(DepositHistory refund, OrderRequest order, Item lid) {
         Response d = detailService.forStore(refund.getId(), store.getId());
 
         assertThat(d.getSource()).isEqualTo(Source.ORDER);
@@ -241,13 +267,39 @@ class DepositHistoryDetailServiceTest {
     }
 
     @Test
-    @DisplayName("새 환불은 발주 번호를 함께 남긴다")
-    void refund_keepsOrderId() {
-        depositService.chargeDeposit(owner.getId(), admin.getId(), DepositDto.ChargeRequest.builder().amount(10L).description("지급").build());
+    @DisplayName("새 환불은 원래 건(종류·번호)과 발주 번호를 함께 남긴다")
+    void refund_keepsSourceAndOrderId() {
+        depositService.chargeDeposit(owner.getId(), admin.getId(), null, DepositDto.ChargeRequest.builder().amount(10L).description("지급").build(), DepositSource.manual());
         depositService.refundDeposit(employee.getId(), admin.getId(),
-                DepositDto.RefundRequest.builder().amount(10L).description("환불").build(), 77L);
+                DepositDto.RefundRequest.builder().amount(10L).description("환불").build(), DepositSource.orderReject(77L));
 
-        assertThat(only(TransactionType.REFUND).getRelatedOrderId()).isEqualTo(77L);
+        DepositHistory refund = only(TransactionType.REFUND);
+        assertThat(refund.getSourceType()).isEqualTo(DepositSourceType.ORDER_REJECT);
+        assertThat(refund.getSourceId()).isEqualTo(77L);
+        assertThat(refund.getRelatedOrderId()).isEqualTo(77L);
+        assertThat(only(TransactionType.CHARGE).getSourceType()).isEqualTo(DepositSourceType.MANUAL);
+    }
+
+    @Test
+    @DisplayName("원래 건을 모르면 '직접 지급'이라고 추측하지 않고 모른다고 안내한다")
+    void unknownSource_doesNotGuessManual() {
+        // 원래 건이 지워진 충전 (번호는 있지만 그 신청이 없다)
+        depositService.chargeDeposit(owner.getId(), admin.getId(), null,
+                DepositDto.ChargeRequest.builder().amount(10L).description("예치금 충전 요청 승인 (요청번호: 1)").build(),
+                DepositSource.chargeRequest(987_654_321L));
+        Response d = detailService.forStore(only(TransactionType.CHARGE).getId(), store.getId());
+
+        assertThat(d.getSource()).isEqualTo(Source.UNKNOWN);
+        assertThat(d.getSummary()).contains("원래 건 정보가 남아 있지 않은").doesNotContain("직접");
+        assertThat(d.getSections()).isEmpty();
+        assertThat(d.getDescription()).as("설명은 그대로 보여 준다").isEqualTo("예치금 충전 요청 승인 (요청번호: 1)");
+
+        // 칸이 비어 있는 기록(채우기 전)도 같다
+        f.tx.executeWithoutResult(t -> historyRepository.findAllById(List.of(d.getId())).forEach(x -> {
+            ReflectionTestUtils.setField(x, "sourceType", null);
+            ReflectionTestUtils.setField(x, "sourceId", null);
+        }));
+        assertThat(detailService.forAdmin(d.getId()).getSource()).isEqualTo(Source.UNKNOWN);
     }
 
     private Long staffDepositRequest() {

@@ -221,7 +221,7 @@ class CardChargeServiceTest {
     void confirm_reflectFails_cancelsPayment() {
         CardChargeDto.Prepared p = cardChargeService.prepare(owner.getId(), AMOUNT, null);
         doThrow(new IllegalStateException("DB 오류"))
-                .when(depositService).chargeStore(any(), anyLong(), anyLong(), anyLong(), anyLong(), any());
+                .when(depositService).chargeStore(any(), anyLong(), anyLong(), anyLong(), anyLong(), any(), any());
 
         assertThatThrownBy(() -> cardChargeService.confirm(owner.getId(), PAYMENT_KEY, p.getOrderId(), AMOUNT))
                 .isInstanceOf(InoutException.class)
@@ -321,7 +321,7 @@ class CardChargeServiceTest {
     void confirm_reflectAndCancelFail_marksCancelFailed() {
         CardChargeDto.Prepared p = cardChargeService.prepare(owner.getId(), AMOUNT, null);
         doThrow(new IllegalStateException("DB 오류"))
-                .when(depositService).chargeStore(any(), anyLong(), anyLong(), anyLong(), anyLong(), any());
+                .when(depositService).chargeStore(any(), anyLong(), anyLong(), anyLong(), anyLong(), any(), any());
         doThrow(new PaymentGatewayException("NETWORK_ERROR", "연결 실패", false))
                 .when(gateway).cancel(anyString(), anyString(), isNull(), anyString());
 

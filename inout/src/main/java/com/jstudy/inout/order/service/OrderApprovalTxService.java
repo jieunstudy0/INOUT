@@ -1,5 +1,6 @@
 package com.jstudy.inout.order.service;
 
+import com.jstudy.inout.payment.entity.DepositSource;
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -139,7 +140,7 @@ public class OrderApprovalTxService {
                             .amount(order.getTotalPrice())
                             .description("재고 부족으로 인한 시스템 자동 취소 및 환불 (발주 #" + order.getId() + ")")
                             .build(),
-                    order.getId()
+                    DepositSource.orderStockShort(order.getId())
             );
 
             order.updateStatus(OrderStatus.REJECTED);
@@ -177,7 +178,7 @@ public class OrderApprovalTxService {
                         .amount(order.getTotalPrice())
                         .description("관리자 전체 반려로 인한 예치금 환불 (주문번호: #" + orderId + ")")
                         .build(),
-                orderId
+                DepositSource.orderReject(orderId)
         );
 
         order.updateStatus(OrderStatus.REJECTED);

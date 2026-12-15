@@ -1,5 +1,6 @@
 package com.jstudy.inout.request;
 
+import com.jstudy.inout.payment.entity.DepositSource;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -303,10 +304,10 @@ class DepositChargeFlowTest {
         makeOwner();
         approve(employeeDepositRequest());                                             // 직원 요청 → 점주 신청
         approve(null);                                                                 // 점주가 직접 신청
-        depositService.chargeDeposit(owner.getId(), admin.getId(), DepositDto.ChargeRequest.builder().amount(10L).description("지급").build());
-        depositService.deductDeposit(employee.getId(), owner.getId(), 10L, "직원 발주");   // 점주가 승인한 직원 발주
-        depositService.deductDeposit(owner.getId(), owner.getId(), 10L, "점주 발주");
-        depositService.refundDeposit(employee.getId(), admin.getId(), DepositDto.RefundRequest.builder().amount(10L).description("환불").build());
+        depositService.chargeDeposit(owner.getId(), admin.getId(), null, DepositDto.ChargeRequest.builder().amount(10L).description("지급").build(), DepositSource.manual());
+        depositService.deductDeposit(employee.getId(), owner.getId(), 10L, "직원 발주", DepositSource.manual());   // 점주가 승인한 직원 발주
+        depositService.deductDeposit(owner.getId(), owner.getId(), 10L, "점주 발주", DepositSource.manual());
+        depositService.refundDeposit(employee.getId(), admin.getId(), DepositDto.RefundRequest.builder().amount(10L).description("환불").build(), DepositSource.manual());
 
         assertThat(requesters()).containsExactly("직원(dc-emp)", "점주(dc-owner)", "본사 관리자(dc-admin)",
                 "직원(dc-emp)", "점주(dc-owner)", "본사 관리자(dc-admin)");
@@ -323,8 +324,8 @@ class DepositChargeFlowTest {
         try {
             approve(employeeDepositRequest());
             approve(null);
-            depositService.chargeDeposit(owner.getId(), admin.getId(), DepositDto.ChargeRequest.builder().amount(10L).description("지급").build());
-            depositService.deductDeposit(employee.getId(), owner.getId(), 10L, "점주 승인 결제", order.getId());
+            depositService.chargeDeposit(owner.getId(), admin.getId(), null, DepositDto.ChargeRequest.builder().amount(10L).description("지급").build(), DepositSource.manual());
+            depositService.deductDeposit(employee.getId(), owner.getId(), 10L, "점주 승인 결제", DepositSource.orderPayment(order.getId()));
             f.tx.executeWithoutResult(t -> histories().forEach(h -> ReflectionTestUtils.setField(h, "requestedBy", null)));
             assertThat(requesters()).containsExactly("본사 관리자(dc-admin)", "본사 관리자(dc-admin)", "본사 관리자(dc-admin)", "점주(dc-owner)");
 
