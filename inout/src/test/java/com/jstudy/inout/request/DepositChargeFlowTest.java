@@ -316,7 +316,7 @@ class DepositChargeFlowTest {
     }
 
     @Test
-    @DisplayName("요청자를 저장하기 전의 거래는 시작할 때 발주·충전 신청을 보고 채우고, 본사가 한 거래는 그대로 둔다")
+    @DisplayName("요청자를 저장하기 전의 거래는 시작할 때 발주·충전 신청(원래 건 칸)을 보고 채우고, 설명 글이 달라도 같으며, 본사가 한 거래는 그대로 둔다")
     void backfill_fillsOldHistories() {
         makeOwner();
         OrderRequest order = f.tx.execute(t -> orderRepository.save(OrderRequest.builder()
@@ -326,7 +326,12 @@ class DepositChargeFlowTest {
             approve(null);
             depositService.chargeDeposit(owner.getId(), admin.getId(), null, DepositDto.ChargeRequest.builder().amount(10L).description("지급").build(), DepositSource.manual());
             depositService.deductDeposit(employee.getId(), owner.getId(), 10L, "점주 승인 결제", DepositSource.orderPayment(order.getId()));
-            f.tx.executeWithoutResult(t -> histories().forEach(h -> ReflectionTestUtils.setField(h, "requestedBy", null)));
+            // 설명 글도 바꿔 둔다: 요청자는 설명이 아니라 원래 건 칸으로 찾아야 한다
+            // (설명에서 번호를 찾던 쿼리는 MySQL 정렬 방식이 섞이면 실패했다. H2는 그 오류를 재현하지 못해 이렇게 확인한다)
+            f.tx.executeWithoutResult(t -> histories().forEach(h -> {
+                ReflectionTestUtils.setField(h, "requestedBy", null);
+                ReflectionTestUtils.setField(h, "description", "문구를 바꾼 거래");
+            }));
             assertThat(requesters()).containsExactly("본사 관리자(dc-admin)", "본사 관리자(dc-admin)", "본사 관리자(dc-admin)", "점주(dc-owner)");
 
             backfillRunner.run(null);
