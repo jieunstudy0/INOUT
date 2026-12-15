@@ -194,6 +194,50 @@ docker compose logs backend | grep "원래 건"
 - 다시 시작해도 비어 있는 거래만 채우므로 두 번째부터는 할 일이 없다.
 - `mysql`·`backend`는 `docker-compose.yml`의 서비스 이름, `$MYSQL_DATABASE`는 `.env`의 DB 이름이다 (기본 `inout`). `.env`를 불러온 셸에서 실행하거나 DB 이름을 직접 적는다.
 
+### 3.8 배포 서버에 시연용 데모 데이터 넣기
+
+면접관이 바로 눌러 볼 수 있게 로컬과 같은 데모 데이터(매장 5곳·상품 64종·최근 3주 발주·배송·실사·예치금)를 넣는다.
+**DB를 비우고 새로 만들므로 있던 데이터는 지워진다.** 먼저 백업한다.
+
+```bash
+mkdir -p ~/backups
+docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysqldump -u root --single-transaction --routines "$MYSQL_DATABASE"' > ~/backups/inout-$(date +%Y%m%d).sql
+tail -1 ~/backups/inout-$(date +%Y%m%d).sql   # -- Dump completed on ... 이면 정상
+```
+
+**1) `.env` 바꾸기**
+
+| 이름 | 값 | 이유 |
+|---|---|---|
+| `SPRING_PROFILES_ACTIVE` | `prod,demo` | 운영 설정은 그대로 두고 데모 데이터 생성기만 켠다 |
+| `DEMO_PASSWORD` | 공개 저장소에 없는 비밀번호 | README의 로컬 비밀번호(`inout1234!`) 그대로거나 비어 있으면 앱이 켜지지 않는다 (`DemoPassword`) |
+| `GEMINI_API_KEY` | 줄을 지운다 | 비밀번호를 아는 사람이 AI 기능을 불러 API 요금이 나가지 않게 한다. AI 기능 3개만 꺼진다 |
+| `SPRING_MAIL_PASSWORD` | 아무 값(예: `disabled`) | 데모 계정 메일은 `@test.com`(남의 도메인)이라 실제로 보내지 않는다. 운영 설정에서 필수라 줄을 지우면 앱이 켜지지 않는다 |
+
+**2) DB를 비우고 표와 데모 데이터를 한 번에 만들기**
+
+```bash
+docker compose stop backend
+docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -u root -e "DROP DATABASE \`$MYSQL_DATABASE\`; CREATE DATABASE \`$MYSQL_DATABASE\`;"'
+docker compose run -d --name inout-backend-ddl -e DDL_AUTO=update backend
+docker logs -f inout-backend-ddl   # "데모 데이터를 새로 만듭니다" → "Started InoutApplication" 이 보이면 Ctrl+C
+```
+
+- 비어 있는 DB라 표를 만든 뒤 `DummyDataInitializer`가 데모 데이터를 만든다. 몇 분 걸릴 수 있다.
+- DB를 다시 만들어도 앱 계정(`MYSQL_USER`)의 권한은 DB 이름에 걸려 있어 그대로 남는다.
+
+**3) 원래 설정으로 켜기**
+
+```bash
+docker stop inout-backend-ddl && docker rm inout-backend-ddl
+docker compose up -d
+docker compose logs backend 2>&1 | grep -E "Started Inout|APPLICATION FAILED|Schema-validation" | tail -3
+```
+
+- 데모 계정은 로컬과 같고(`admin1@test.com`, `owner1@test.com`, `emp1@test.com` …) 비밀번호만 `DEMO_PASSWORD`다. 이 비밀번호는 저장소가 아니라 포트폴리오 문서에만 적는다.
+- `demo`를 켜면 서버가 켜져 있는 날 **매일 새벽 4시에 데모 데이터를 처음 상태로 되돌린다** (`DummyDataScheduler`). 누가 데이터를 바꿔도 다음 날 원래대로 돌아온다. 바로 되돌리려면 본사 관리자로 `POST /api/dummy/reset`.
+- 비밀번호를 아는 사람은 본사 관리자로 들어올 수 있다. 시연할 때만 서버를 켜고, 끝나면 중지한다.
+
 ---
 
 ## 4. 로그 확인

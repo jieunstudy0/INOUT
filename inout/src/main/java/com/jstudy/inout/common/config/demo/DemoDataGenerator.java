@@ -95,7 +95,7 @@ import org.springframework.stereotype.Component;
  * - 수령 확인·재고 사용·실사·수정 요청·연차·문의는 실제 서비스를 불러 만든다 (재고·이력·알림이 실제와 똑같이 맞는다).
  * - 서비스는 "지금" 시각으로 기록하므로, 마지막에 생성 시각을 지난 날짜로 옮긴다 (backdate).
  *
- * 로그인 계정(admin1·owner1~5·emp1~20, 비밀번호 inout1234!)은 예전과 같다.
+ * 로그인 계정(admin1·owner1~5·emp1~20)은 예전과 같다. 비밀번호는 {@link DemoPassword}(로컬은 inout1234!, 배포 서버는 DEMO_PASSWORD).
  * 같은 결과가 나오도록 난수 씨앗을 고정한다.
  */
 @Slf4j
@@ -104,13 +104,12 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class DemoDataGenerator {
 
-    private static final String PASSWORD = "inout1234!";
-
     private final RoleRepository roleRepository;
     private final StoreRepository storeRepository;
     private final UserRepository userRepository;
     private final UserRoleRepository userRoleRepository;
     private final PasswordEncoder passwordEncoder;
+    private final DemoPassword demoPassword;
     private final ItemCategoryRepository categoryRepository;
     private final ItemRepository itemRepository;
     private final DemoSupplySetup supplySetup;
@@ -203,7 +202,7 @@ public class DemoDataGenerator {
         renamedSheetCodes.clear();
         lastHistoryIdByStore.clear();
 
-        String pw = passwordEncoder.encode(PASSWORD);
+        String pw = passwordEncoder.encode(demoPassword.value());
         Role adminRole = roleRepository.save(Role.builder().roleName("ROLE_ADMIN").build());
         Role ownerRole = roleRepository.save(Role.builder().roleName("ROLE_OWNER").build());
         Role empRole = roleRepository.save(Role.builder().roleName("ROLE_EMPLOYEE").build());

@@ -30,7 +30,7 @@ public class DummyDataController {
                     - ROLE_ADMIN: admin1@test.com, admin2@test.com (store=null)
                     - ROLE_OWNER: owner1~5@test.com (합정·연남·성수·판교·해운대점)
                     - ROLE_EMPLOYEE: emp1~20@test.com (매장마다 4명, emp20은 휴직·emp19는 잠금)
-                    - 비밀번호: inout1234!
+                    - 비밀번호: DEMO_PASSWORD (로컬 기본값 inout1234!)
                     """)
     @PostMapping("/reset")
     public ResponseEntity<?> resetDummyData() {
@@ -61,7 +61,7 @@ public class DummyDataController {
                     - ROLE_ADMIN: admin1@test.com, admin2@test.com (store=null)
                     - ROLE_OWNER: owner1~5@test.com (합정·연남·성수·판교·해운대점)
                     - ROLE_EMPLOYEE: emp1~20@test.com (매장마다 4명)
-                    - 비밀번호: inout1234!
+                    - 비밀번호: DEMO_PASSWORD (로컬 기본값 inout1234!)
                     """)
     @PostMapping("/reset-users")
     public ResponseEntity<?> resetUsersOnly() {
