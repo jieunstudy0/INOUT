@@ -155,7 +155,7 @@ cd inout && ./gradlew bootRun                          # 서버 http://localhost
 cd inout/frontend && npm install && npm run dev        # 화면 http://localhost:5173 (다른 터미널)
 ```
 
-**데모 계정**
+**데모 계정** (로컬에서 실행할 때. 배포 서버는 비밀번호가 달라 포트폴리오 문서에 따로 적었습니다)
 
 | 역할 | 계정 | 비밀번호 |
 |------|------|----------|
