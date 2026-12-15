@@ -238,6 +238,50 @@ docker compose logs backend 2>&1 | grep -E "Started Inout|APPLICATION FAILED|Sch
 - `demo`를 켜면 서버가 켜져 있는 날 **매일 새벽 4시에 데모 데이터를 처음 상태로 되돌린다** (`DummyDataScheduler`). 누가 데이터를 바꿔도 다음 날 원래대로 돌아온다. 바로 되돌리려면 본사 관리자로 `POST /api/dummy/reset`.
 - 비밀번호를 아는 사람은 본사 관리자로 들어올 수 있다. 시연할 때만 서버를 켜고, 끝나면 중지한다.
 
+### 3.9 중지했던 서버를 다시 켤 때
+
+서버는 시연할 때만 켜고 끝나면 **[인스턴스 중지]**한다. **[인스턴스 종료](Terminate)는 서버와 데이터를 모두 지우니 누르지 않는다.**
+
+**그대로 남는 것** — 따로 할 일 없음
+
+| 항목 | 이유 |
+|---|---|
+| DB 데이터 (데모 데이터, 결제 기록) | Docker 볼륨(`mysql-data`)에 저장된다 |
+| `.env` (데모 비밀번호, 토스 키 등) | 서버 디스크의 파일이다 |
+| 컨테이너 4개 | Docker가 부팅 때 켜지고(`systemctl enable docker`), 컨테이너는 `restart: unless-stopped`라 저절로 다시 뜬다 |
+| 스왑 2GB | `/etc/fstab`에 적혀 있다 |
+
+**바뀌는 것: 퍼블릭 IP** — 탄력적 IP를 붙이지 않아 켤 때마다 바뀐다.
+
+1. AWS 콘솔 → EC2 → 인스턴스 → [인스턴스 시작]. 상태 검사가 통과하면 **새 퍼블릭 IPv4 주소**를 확인한다.
+2. 내 PC에서 새 IP로 접속한다. 접속이 안 되면(`Connection timed out`) 보안 그룹의 22번 소스를 [내 IP]로 다시 고른다.
+   ```powershell
+   ssh -i "키파일.pem 경로" ec2-user@<새 퍼블릭 IP>
+   ```
+3. `.env`의 주소 세 줄(`APP_SERVER_URL`, `APP_FRONTEND_URL`, `CORS_ALLOWED_ORIGINS`)을 새 IP로 바꾸고 백엔드를 다시 만든다. 옛 IP는 `.env`에서 찾으므로 직접 적지 않는다.
+   ```bash
+   cd ~/inout-repo/inout
+   OLD_IP=$(grep '^APP_SERVER_URL=' .env | sed -E 's#.*//([0-9.]+).*#\1#')
+   NEW_IP=$(curl -s https://checkip.amazonaws.com)
+   echo "옛 IP: $OLD_IP → 새 IP: $NEW_IP"
+   if [[ "$NEW_IP" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] && [ "$OLD_IP" != "$NEW_IP" ]; then sed -i "s#http://$OLD_IP#http://$NEW_IP#g" .env; docker compose up -d --force-recreate backend; echo "바꾸고 백엔드를 다시 켰습니다"; else echo "바꿀 것이 없습니다"; fi
+   ```
+   주소를 그대로 두면 카드 결제 뒤 돌아오는 주소와 CORS가 옛 IP로 가서 결제·로그인 이동이 실패한다.
+4. 1분쯤 뒤 확인한다. 앱이 켜지는 데 50초쯤 걸린다.
+   ```bash
+   docker compose ps                                                        # 4개 모두 Up (healthy)
+   curl -s -o /dev/null -w "상태 확인: %{http_code}\n" http://localhost/actuator/health/liveness   # 200
+   docker compose logs backend 2>&1 | grep -E "Started Inout|APPLICATION FAILED|카드 결제" | tail -3
+   ```
+   `토스페이먼츠로 결제합니다 (테스트 키)`가 보여야 카드 충전이 된다.
+5. 브라우저에서 `http://<새 퍼블릭 IP>/`로 들어간다. 예전 화면이 보이면 `Ctrl+F5`.
+
+**알아 둘 점**
+- 데모 데이터는 만든 날 기준 "최근 3주"다. 오래 꺼 뒀다 켜면 날짜가 지난 날짜로 보인다. 날짜를 새로 맞추려면 본사 관리자로 `POST /api/dummy/reset`을 부르거나, 켜 둔 채 다음 새벽 4시를 기다린다.
+- 같은 주소의 탭끼리는 로그인을 함께 쓴다. 본사·점주·직원을 동시에 보려면 일반 창·시크릿 창·다른 브라우저로 나눈다.
+- 구글·카카오·네이버 로그인을 쓰려면 각 콘솔의 콜백 주소도 새 IP로 바꿔야 한다. 주소를 고정하려면 탄력적 IP를 붙인다(꺼 둔 동안에도 요금이 나온다).
+- 코드를 새로 올릴 때는 이 순서 뒤에 §3.6(재배포)을 한다. DB에 칸이 더해지는 버전이면 §3.7을 먼저 본다.
+
 ---
 
 ## 4. 로그 확인
