@@ -147,7 +147,7 @@ public class OrderChangeService {
 
     private void refund(OrderRequest order, Long ownerId, long amount, String description) {
         depositService.refundDeposit(order.getRequestUser().getId(), ownerId,
-                DepositDto.RefundRequest.builder().amount(amount).description(description).build());
+                DepositDto.RefundRequest.builder().amount(amount).description(description).build(), order.getId());
     }
 
     private static long amountOf(OrderRequest order) {

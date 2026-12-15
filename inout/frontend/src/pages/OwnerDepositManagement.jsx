@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { useLocation, useOutletContext, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
 import {
   getOwnerDepositHistory,
   getOwnerChargeRequests,
@@ -15,6 +15,7 @@ const PAGE_SIZE = 10;
 
 export default function OwnerDepositManagement() {
   const { refreshSummary } = useOutletContext() || {};
+  const navigate = useNavigate();
   const [balance, setBalance] = useState(0);
   const [histories, setHistories] = useState([]);
   const [charges, setCharges] = useState([]);
@@ -87,6 +88,7 @@ export default function OwnerDepositManagement() {
       <section className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
         <div className="px-5 py-4 border-b border-slate-100">
           <h3 className="text-sm font-bold text-slate-800">거래 내역</h3>
+          <p className="text-xs text-slate-500 mt-0.5">한 줄을 누르면 결제·환불·충전이 어떻게 이루어졌는지 자세히 볼 수 있습니다.</p>
         </div>
         {loading ? (
           <div className="p-10 flex justify-center"><Spinner /></div>
@@ -106,10 +108,10 @@ export default function OwnerDepositManagement() {
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {histories.map((h) => (
-                  <tr key={h.id} className="hover:bg-indigo-50/30">
+                  <tr key={h.id} onClick={() => navigate(`/owner/deposit/history/${h.id}`)} className="cursor-pointer hover:bg-indigo-50/30">
                     <td className="px-4 py-3"><TransactionTypeBadge type={h.type} /></td>
                     <td className="px-4 py-3 text-slate-600 break-keep">
-                      {h.description || '-'}
+                      <Link to={`/owner/deposit/history/${h.id}`} onClick={(e) => e.stopPropagation()} className="hover:text-indigo-700 hover:underline">{h.description || '상세 보기'}</Link>
                       <span className="sm:hidden block mt-1 text-xs text-slate-500">
                         {h.requester}<br />{h.createdAt ? new Date(h.createdAt).toLocaleString('ko-KR') : '-'}
                       </span>

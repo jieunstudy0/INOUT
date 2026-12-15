@@ -35,6 +35,7 @@ import ProfileEmpPage from './pages/ProfileEmpPage';
 import StockUseEmpPage from './pages/StockUseEmpPage';
 import StockUseEmpDetailPage from './pages/StockUseEmpDetailPage';
 import DepositEmpPage from './pages/DepositEmpPage';
+import EmpDepositHistoryDetailPage from './pages/emp/EmpDepositHistoryDetailPage';
 import DepositRequestsEmpPage from './pages/DepositRequestsEmpPage';
 import PaymentEmpPage from './pages/PaymentEmpPage';
 import InquiryDetailEmpPage from './pages/InquiryDetailEmpPage';
@@ -45,6 +46,7 @@ import InquiryDetailOwnerPage from './pages/InquiryDetailOwnerPage';
 import DepositChargesAdmPage from './pages/admin/deposit/DepositChargesAdmPage';
 import DepositChargeDetailAdmPage from './pages/admin/deposit/DepositChargeDetailAdmPage';
 import DepositHistoryAdmPage from './pages/admin/deposit/DepositHistoryAdmPage';
+import DepositHistoryDetailAdmPage from './pages/admin/deposit/DepositHistoryDetailAdmPage';
 import DepositManualAdmPage from './pages/admin/deposit/DepositManualAdmPage';
 import CardCancelsAdmPage from './pages/admin/deposit/CardCancelsAdmPage';
 import CardCancelDetailAdmPage from './pages/admin/deposit/CardCancelDetailAdmPage';
@@ -72,6 +74,7 @@ import OwnerDepositRequestsPage from './pages/owner/OwnerDepositRequestsPage';
 import OwnerCardPayPage from './pages/owner/OwnerCardPayPage';
 import OwnerCardPayResultPage from './pages/owner/OwnerCardPayResultPage';
 import OwnerDepositManagement from './pages/OwnerDepositManagement';
+import OwnerDepositHistoryDetailPage from './pages/owner/OwnerDepositHistoryDetailPage';
 import OwnerOrderList from './pages/OwnerOrderList';
 import OwnerLeaveApproval from './pages/OwnerLeaveApproval';
 import OrderAdmDetailPage from './pages/OrderAdmDetailPage';
@@ -143,6 +146,7 @@ export default function App() {
           <Route path="/admin/deposit/charges" element={<DepositChargesAdmPage />} />
           <Route path="/admin/deposit/charges/:chargeId" element={<DepositChargeDetailAdmPage />} />
           <Route path="/admin/deposit/history" element={<DepositHistoryAdmPage />} />
+          <Route path="/admin/deposit/history/:historyId" element={<DepositHistoryDetailAdmPage />} />
           <Route path="/admin/deposit/manual" element={<DepositManualAdmPage />} />
           <Route path="/admin/deposit/card-cancels" element={<CardCancelsAdmPage />} />
           <Route path="/admin/deposit/card-cancels/:cancelId" element={<CardCancelDetailAdmPage />} />
@@ -187,6 +191,7 @@ export default function App() {
           <Route path="/emp/leaves/:id" element={<VacationEmpDetailPage />} />
           <Route path="/emp/profile" element={<ProfileEmpPage />} />
           <Route path="/emp/deposit" element={<DepositEmpPage />} />
+          <Route path="/emp/deposit/history/:historyId" element={<EmpDepositHistoryDetailPage />} />
           <Route path="/emp/deposit/requests" element={<DepositRequestsEmpPage />} />
           <Route path="/emp/payment/:orderId" element={<PaymentEmpPage />} />
         </Route>
@@ -205,6 +210,7 @@ export default function App() {
           <Route path="users" element={<OwnerUserManagement />} />
           <Route path="users/:userId" element={<UserDetailOwnerPage />} />
           <Route path="deposit" element={<OwnerDepositManagement />} />
+          <Route path="deposit/history/:historyId" element={<OwnerDepositHistoryDetailPage />} />
           <Route path="deposit/requests" element={<OwnerDepositRequestsPage />} />
           <Route path="deposit/card-pay" element={<OwnerCardPayPage />} />
           <Route path="deposit/card-pay/success" element={<OwnerCardPayResultPage outcome="success" />} />

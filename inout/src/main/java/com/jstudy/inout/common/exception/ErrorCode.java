@@ -88,6 +88,7 @@ public enum ErrorCode {
 
     // 예치금·결제
     ACCOUNT_NOT_FOUND(404, "예치금 계좌를 찾을 수 없습니다."),
+    DEPOSIT_HISTORY_NOT_FOUND(404, "예치금 거래 내역을 찾을 수 없습니다."),
     DAILY_DEPOSIT_LIMIT_EXCEEDED(400, "1일 예치금 사용 한도를 초과했습니다."),
     INSUFFICIENT_BALANCE(400, "예치금 잔액이 부족합니다. 충전 후 다시 시도해 주세요."),
     INVALID_AMOUNT(400, "금액은 0보다 커야 합니다."),

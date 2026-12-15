@@ -90,6 +90,7 @@ class DeliveryIssueFlowTest {
 
     @Autowired private ChangeRequestService requestService;
     @Autowired private DeliveryIssueService issueService;
+    @Autowired private com.jstudy.inout.payment.service.DepositHistoryDetailService historyDetailService;
     @Autowired private StoreReceiptService receiptService;
     @Autowired private DeliveryViewService deliveryViewService;
     @Autowired private ChangeRequestRepository requestRepository;
@@ -348,6 +349,31 @@ class DeliveryIssueFlowTest {
         refund(id, qty(0, 2));
         assertCode(() -> refund(id, qty(0, 2)), ErrorCode.ALREADY_PROCESSED);
         assertThat(balance()).isEqualTo(2_000L);
+    }
+
+    @Test
+    @DisplayName("신고 환불의 예치금 거래 상세: 신고와 발주를 찾고, 본사가 부족을 확인한 품목만 짚는다")
+    void refund_historyDetail() {
+        receive(8, 4);
+        Long id = report(DeliveryIssueType.SHORTAGE, qty(0, 2));
+        confirm(id, ok(0, 2, IssueStoreStock.NOT_COUNTED, true), ok(1, 0, null, false));
+        refund(id, qty(0, 2));
+
+        var refund = depositHistoryRepository.findAll().stream()
+                .filter(h -> h.getType() == com.jstudy.inout.payment.entity.TransactionType.REFUND
+                        && h.getDescription().contains("신고 #" + id + ")")).findFirst().orElseThrow();
+        assertThat(refund.getRelatedOrderId()).as("새 환불은 발주 번호를 남긴다").isEqualTo(order.getId());
+
+        var d = historyDetailService.forAdmin(refund.getId());
+        assertThat(d.getSource()).isEqualTo(com.jstudy.inout.payment.dto.DepositHistoryDetailDto.Source.DELIVERY_ISSUE);
+        assertThat(d.getSummary()).contains("수량 부족");
+        assertThat(d.getOrder().getId()).isEqualTo(order.getId());
+        assertThat(d.getOrder().getLines()).filteredOn(l -> l.isFocus()).extracting(l -> l.getItemName())
+                .as("확인 결과 문제없는 품목은 짚지 않는다").containsExactly(a.getName());
+        var issue = d.getSections().stream().filter(s -> s.getTitle().equals("배송 신고")).findFirst().orElseThrow();
+        assertThat(issue.getRows().get(0).getLink()).isEqualTo("/admin/requests/" + id);
+        assertThat(issue.getRows()).extracting(row -> row.getValue())
+                .contains("신고 2개 · 본사 확인 2개", "신고 때 고르지 않음 · 본사 확인: 문제없음");
     }
 
     @Test

@@ -56,3 +56,8 @@ export function approveCardCancel(cancelId) {
 export function rejectCardCancel(cancelId, reason) {
   return unwrap(client.post(`/admin/card-cancels/${cancelId}/reject`, { reason }));
 }
+
+/** 예치금 거래 한 건의 상세: 금액·잔액과 그 돈이 생긴 충전 신청·카드 결제·카드 취소·발주·배송 신고 */
+export function getAdminDepositHistoryDetail(historyId) {
+  return unwrap(client.get(`/admin/deposits/${historyId}`, { errorContext: '예치금 거래를 불러오지 못했습니다.' }));
+}

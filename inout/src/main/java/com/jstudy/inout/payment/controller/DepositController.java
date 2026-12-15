@@ -24,6 +24,7 @@ public class DepositController {
 
     private final DepositService depositService;
     private final DepositEmpService depositEmpService; 
+    private final com.jstudy.inout.payment.service.DepositHistoryDetailService historyDetailService;
 
     @Operation(summary = "나의 예치금 및 거래 내역 조회 (직원용)",
                description = "매장 단위 예치금 지갑 잔액·이력을 조회합니다. 충전은 점주 신청 후 본사 승인으로만 반영됩니다.")
@@ -36,6 +37,16 @@ public class DepositController {
         DepositEmpDto.HistoryResponse response = 
                 depositEmpService.getMyDepositHistory(userDetails.getUser().getId(), pageable);
         return ResponseResult.success("예치금 내역 조회가 완료되었습니다.", response);
+    }
+
+    @Operation(summary = "매장 예치금 거래 한 건의 상세 (직원용)", description = "[매장 예치금] 목록에 보이는 계좌의 거래만 볼 수 있다")
+    @GetMapping("/emp/deposit/{historyId}")
+    @PreAuthorize("hasRole('EMPLOYEE')")
+    public ResponseEntity<?> getMyDepositDetail(
+            @AuthenticationPrincipal CustomUserDetails userDetails,
+            @PathVariable("historyId") Long historyId) {
+        return ResponseResult.success("예치금 거래 상세 조회가 완료되었습니다.",
+                historyDetailService.forEmployee(historyId, userDetails.getUser().getId()));
     }
 
     @Operation(summary = "예치금 환불 (관리자용)")

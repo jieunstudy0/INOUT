@@ -260,7 +260,7 @@ public class DeliveryIssueService {
         depositService.refundDeposit(payee.getId(), adminId, DepositDto.RefundRequest.builder()
                 .amount(amount)
                 .description(r.getIssueType().getLabel() + " 환불 (발주 #" + r.getRefId() + ", 신고 #" + r.getId() + ")")
-                .build());
+                .build(), r.getRefId());
         String won = String.format("%,d원", amount);
         r.addLog(t.admin(), "예치금 " + won + "을 환불했습니다: " + describe(lines));
         boolean done = r.completeIfSettled(t.admin());
