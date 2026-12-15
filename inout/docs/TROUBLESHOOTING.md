@@ -1063,6 +1063,30 @@ public void addUser(UserInput userInput) { ... }                // 예외 없이
 
 ---
 
+## 5.25 운영 MySQL에서 예치금 '요청자 채우기'가 시작할 때마다 건너뛰어지던 문제
+
+### 📌 문제 현상 (Issue)
+- 로컬 Docker에서 운영 설정(`prod`)으로 앱을 켜니 `[예치금] 요청자 채우기 스킵: … Illegal mix of collations (utf8mb4_unicode_ci,IMPLICIT), (utf8mb4_0900_ai_ci,IMPLICIT) … for operation 'like'`가 남았다.
+- 앱은 정상으로 떴지만 `DepositRequesterBackfillRunner`의 쿼리 전체가 실패해, 요청자를 저장하기 전에 생긴 예치금 거래에 요청한 직원·점주가 채워지지 않았다. 기록이 0건이어도 실패했다.
+- 개발 MySQL(표가 `utf8_general_ci`)과 테스트용 H2에서는 나지 않아 운영 설정에서 처음 드러났다.
+
+### 🔍 원인 분석 (Cause)
+- 충전 거래의 신청 번호를 설명 글에서 찾았다: `h.description LIKE CONCAT('예치금 충전 요청 승인 (요청번호: ', CAST(c.id AS string), ')%')`.
+- Docker MySQL은 표를 `utf8mb4_unicode_ci`(`docker-compose.yml`의 `--collation-server`)로 만들고, JDBC 연결은 MySQL 8 기본값 `utf8mb4_0900_ai_ci`를 쓴다. `CAST(…)`의 결과는 연결의 정렬 방식을 갖고 강도가 표의 칸과 같아(IMPLICIT), MySQL이 어느 쪽으로 비교할지 정하지 못해 오류를 낸다.
+- 이름 검색 같은 `LIKE CONCAT('%', :keyword, '%')`는 글자 상수·파라미터만 이어 붙여 강도가 낮아(COERCIBLE) 표의 정렬 방식을 따르므로 괜찮다. MySQL에서 `SET NAMES utf8mb4 COLLATE utf8mb4_0900_ai_ci` 뒤 두 쿼리를 직접 돌려 확인했다.
+
+### 🛠️ 해결 방법 (Solution)
+- 설명 글 대신 5.24에서 만든 원래 건 칸으로 찾는다: `h.sourceType = CHARGE_REQUEST AND c.id = h.sourceId`. 글자 비교가 없어 정렬 방식과 상관없다.
+- 원래 건 칸은 `DepositHistorySourceRunner`(`@Order(59)`)가 먼저 채우므로 요청자 채우기는 그 뒤(`@Order(60)`)로 옮겼다.
+- 회귀 테스트: `DepositChargeFlowTest.backfill_fillsOldHistories`가 설명 글을 모두 다른 문구로 바꾼 뒤 채우기를 돌려, 충전 요청자가 직원·점주로 채워지는지 본다. 예전 쿼리로 되돌리면 실패하는 것을 확인했다. H2는 정렬 방식 오류를 재현하지 못해 "설명 글에 기대지 않는다"로 확인한다.
+- 다시 빌드한 Docker 백엔드에서 경고가 사라진 것을 확인했다.
+
+### 💡 성과 및 깨달음 (Insight)
+- 테스트용 DB와 개발 DB는 운영 DB와 정렬 방식까지 같지는 않다. 시작할 때 도는 작업은 실패해도 앱이 뜨게 해 두었기 때문에, 경고 로그를 보지 않으면 놓친다. 배포 전에 운영 설정으로 한 번 켜 보고 경고를 읽는다.
+- 5.24와 같은 교훈: 설명 글을 읽어 판단하면 문구뿐 아니라 DB 설정에도 흔들린다.
+
+---
+
 # 부록 A. 사고 방지 체크리스트 (개인 원칙)
 
 1. **재고·잔액 등 자원 차감 전에는 락 획득 후 반드시 `refresh`로 영속성 컨텍스트를 최신화한다.**
@@ -1096,6 +1120,7 @@ public void addUser(UserInput userInput) { ... }                // 예외 없이
 29. **글을 지울 때 딸린 파일도 지운다. 되돌릴 수 없으므로 커밋된 뒤에 지운다.** (5.22)
 30. **시각을 나중에 옮기는 데이터에서 누계 칸(잔액·재고)은 날짜를 정한 뒤 날짜 순으로 다시 계산한다.** (5.23)
 31. **사람이 읽는 설명 글을 읽어서 판단하지 않는다. 원래 건은 칸으로 남기고, 찾지 못하면 그럴듯한 기본값 대신 모른다고 보여 준다.** (5.24)
+32. **배포 전에 운영 설정(`prod`, 운영과 같은 MySQL)으로 한 번 켜 보고 시작 로그의 경고를 읽는다.** 테스트용 H2와 개발 DB는 정렬 방식 같은 운영 DB 설정을 재현하지 못한다. (5.25)
 
 ```
 

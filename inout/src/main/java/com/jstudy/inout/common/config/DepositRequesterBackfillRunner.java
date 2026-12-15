@@ -13,12 +13,17 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * 요청자를 저장하기 전에 생긴 예치금 거래에 요청자를 채운다.
  *
- * 결제는 그 발주를 올린 사람, 충전은 승인한 신청 번호(설명에 적혀 있다)를 보고 처음 요청한 직원·점주를 찾는다.
+ * 결제는 그 발주를 올린 사람, 충전은 원래 건 칸(source_type = CHARGE_REQUEST, source_id = 신청 번호)을 보고
+ * 처음 요청한 직원·점주를 찾는다. 원래 건 칸은 {@link DepositHistorySourceRunner}가 먼저 채우므로 그 뒤에 돈다.
  * 비어 있는 거래만 고치므로 여러 번 실행해도 결과가 같다. 본사가 한 환불·지급은 요청자가 없는 것이 맞아 건드리지 않는다.
+ *
+ * 설명 글에서 신청 번호를 찾지 않는다. 예전에는 {@code description LIKE CONCAT('…', CAST(c.id AS string), ')%')}로 찾았는데,
+ * MySQL에서 표의 글자 정렬 방식(utf8mb4_unicode_ci)과 연결의 정렬 방식(utf8mb4_0900_ai_ci)이 다르면
+ * "Illegal mix of collations"로 쿼리 전체가 실패해 아무 거래도 채우지 못했다 (운영 Docker MySQL).
  */
 @Slf4j
 @Component
-@Order(57)
+@Order(60)
 @RequiredArgsConstructor
 public class DepositRequesterBackfillRunner implements ApplicationRunner {
 
@@ -27,16 +32,11 @@ public class DepositRequesterBackfillRunner implements ApplicationRunner {
             + "WHERE h.requestedBy IS NULL AND h.type = com.jstudy.inout.payment.entity.TransactionType.PAYMENT "
             + "AND h.relatedOrderId IS NOT NULL";
 
-    /** 설명이 '예치금 충전 요청 승인 (요청번호: 5)…'(실제 승인) 또는 '예치금 충전 승인 (요청 #5)'(데모 데이터)인 신청 */
-    private static final String SAME_CHARGE =
-            "(h.description LIKE CONCAT('예치금 충전 요청 승인 (요청번호: ', CAST(c.id AS string), ')%') "
-            + "OR h.description = CONCAT('예치금 충전 승인 (요청 #', CAST(c.id AS string), ')'))";
-
     private static final String CHARGES =
             "UPDATE DepositHistory h SET h.requestedBy = (SELECT COALESCE(r.requester.id, c.requestUser.id) "
-            + "FROM ChargeRequest c LEFT JOIN ChangeRequest r ON r.id = c.changeRequestId WHERE " + SAME_CHARGE + ") "
+            + "FROM ChargeRequest c LEFT JOIN ChangeRequest r ON r.id = c.changeRequestId WHERE c.id = h.sourceId) "
             + "WHERE h.requestedBy IS NULL AND h.type = com.jstudy.inout.payment.entity.TransactionType.CHARGE "
-            + "AND h.description LIKE '예치금 충전 %승인 (요청%'";
+            + "AND h.sourceType = com.jstudy.inout.payment.entity.DepositSourceType.CHARGE_REQUEST";
 
     private final EntityManager entityManager;
     private final PlatformTransactionManager transactionManager;

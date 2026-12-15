@@ -166,6 +166,13 @@ docker image prune -f              # 이전 dangling 이미지 정리 (디스크
 
 운영은 `ddl-auto=validate`라 새 칸이 DB에 없으면 앱이 뜨지 않는다. **칸을 먼저 만들고**(빈 칸이라 예전 앱도 그대로 돈다) 새 코드를 배포한다.
 
+> **오래 배포하지 않은 서버라면** (예: 2026-08-28 배포 뒤 처음 다시 올릴 때) 빠진 것이 칸 하나가 아니다.
+> 2026-12-15 로컬 Docker로 8월 DB에 지금 코드를 올려 보니 표가 21개뿐(지금 코드는 40개)이라 `validate`에서 멈췄다.
+> 이때는 아래 ALTER 대신 §3.4처럼 `DDL_AUTO=update`로 **한 번** 켜서 빠진 표·칸을 모두 만들고, `validate`로 되돌려 다시 켠다.
+> 그 전에 `.env`에 8월 뒤 생긴 값을 채운다 (`.env.example`과 비교):
+> - `PERSONAL_DATA_KEY` — 없으면 앱이 시작하다 멈춘다 (`Could not resolve placeholder 'PERSONAL_DATA_KEY'`). `openssl rand -base64 32`로 만들고 잃어버리지 않게 보관한다.
+> - `TOSS_CLIENT_KEY`, `TOSS_SECRET_KEY` — 없으면 앱은 뜨지만 카드 충전이 막힌다 (`결제 키가 없어 카드 충전을 막습니다`). 시험 서버는 토스 테스트 키를 넣는다.
+
 **예치금 거래의 원래 건 칸** (`deposit_history.source_type`, `source_id`)
 
 ```bash
