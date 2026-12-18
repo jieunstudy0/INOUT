@@ -1,6 +1,7 @@
 package com.jstudy.inout.common.auth.controller;
 
 
+import com.jstudy.inout.common.util.LogMasking;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -78,12 +79,12 @@ public class UserController {
 
 	@PostMapping("/public/password/reset")
 	public ResponseEntity<?> resetPassword(@RequestBody @Valid UserPasswordResetInput userPasswordResetInput) {
-	    log.info("📩 비밀번호 초기화 요청 이메일: {}", userPasswordResetInput.getEmail());
+	    log.info("비밀번호 초기화 요청: {}", LogMasking.email(userPasswordResetInput.getEmail()));
 
 	    // 실패(회원 없음·템플릿 없음·메일 오류)는 예외로 던져 GlobalExceptionHandler가 상태 코드·resultCode를 그대로 응답한다.
 	    authService.resetPassword(userPasswordResetInput);
 
-	    log.info("✅ 비밀번호 초기화 이메일 전송 완료: {}", userPasswordResetInput.getEmail());
+	    log.info("비밀번호 초기화 메일 전송 완료: {}", LogMasking.email(userPasswordResetInput.getEmail()));
 	    return ResponseResult.successWithMessage("비밀번호 초기화 이메일이 전송되었습니다.");
 	}
 	
@@ -152,11 +153,13 @@ public class UserController {
 	            .orElseThrow(() -> new UserNotFoundException("사용자 정보를 찾을 수 없습니다."));
 
 	    if (!passwordEncoder.matches(userInputPassword.getPassword(), user.getPassword())) {
+	        log.info("[회원] 비밀번호 변경 거절: {}", ErrorCode.CURRENT_PASSWORD_MISMATCH.name());
 	        return ResponseResult.fail(ErrorCode.CURRENT_PASSWORD_MISMATCH);
 	    }
 
 	    user.changePassword(passwordEncoder.encode(userInputPassword.getNewPassword()));
 	    userRepository.save(user);
+	    log.info("[회원] 비밀번호 변경: userId={}", user.getId());
 
 	    return ResponseResult.successWithMessage("비밀번호가 성공적으로 변경되었습니다.");
 	}
@@ -198,11 +201,13 @@ public class UserController {
                 .orElseThrow(() -> new UserNotFoundException("사용자 정보를 찾을 수 없습니다."));
 
         if (!passwordEncoder.matches(request.getPassword(), user.getPassword())) {
+            log.info("[회원] 비밀번호 변경 거절: {}", ErrorCode.CURRENT_PASSWORD_MISMATCH.name());
             return ResponseResult.fail(ErrorCode.CURRENT_PASSWORD_MISMATCH);
         }
 
         user.changePassword(passwordEncoder.encode(request.getNewPassword()));
         userRepository.save(user);
+        log.info("[회원] 비밀번호 변경: userId={}", user.getId());
 
         return ResponseResult.successWithMessage("비밀번호가 성공적으로 변경되었습니다.");
     }

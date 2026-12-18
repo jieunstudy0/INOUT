@@ -88,7 +88,7 @@ export default function UserAdmPage() {
           <option value="RESIGNED">퇴사</option>
         </select>
         <input value={filters.keyword} onChange={(e) => setFilters({ ...filters, keyword: e.target.value })}
-          placeholder="이름, 이메일, 연락처 검색" className={`${selectCls} flex-1 min-w-[200px]`} />
+          placeholder="이름, 이메일, 연락처, 회원 번호(#17) 검색" className={`${selectCls} flex-1 min-w-[200px]`} />
         <button type="submit" className="px-6 py-2.5 text-sm rounded-full bg-indigo-600 text-white hover:bg-indigo-700">검색</button>
       </form>
 
@@ -101,7 +101,7 @@ export default function UserAdmPage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
             {users.map((u) => (
               <EmployeeCard key={u.id} user={u} onClick={() => navigate(`/admin/users/${u.id}`)}
-                extra={`가입 ${new Date(u.createdAt).toLocaleDateString('ko-KR')}`} />
+                extra={`회원 #${u.id} · 가입 ${new Date(u.createdAt).toLocaleDateString('ko-KR')}`} />
             ))}
           </div>
           <Pagination page={page} totalPages={totalPages} onPageChange={setPage} />

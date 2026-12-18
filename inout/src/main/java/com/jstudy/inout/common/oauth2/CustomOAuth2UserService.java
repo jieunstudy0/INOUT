@@ -50,7 +50,7 @@ public class CustomOAuth2UserService extends DefaultOAuth2UserService {
 
         User userWithRoles = userRepository.findByEmail(user.getEmail()).orElse(user);
 
-        log.info("OAuth2 사용자 처리 완료: email={}, provider={}", user.getEmail(), registrationId);
+        log.info("OAuth2 사용자 처리 완료: userId={}, provider={}", user.getId(), registrationId);
         return new CustomOAuth2UserDetails(userWithRoles, attrs.getAttributes(), attrs.getAttributeKey());
     }
 
@@ -79,7 +79,7 @@ public class CustomOAuth2UserService extends DefaultOAuth2UserService {
                 .role(guestRole)
                 .build());
 
-        log.info("신규 소셜 사용자 임시 등록(ROLE_GUEST): email={}, provider={}", newUser.getEmail(), newUser.getProvider());
+        log.info("신규 소셜 사용자 임시 등록(ROLE_GUEST): userId={}, provider={}", newUser.getId(), newUser.getProvider());
         return newUser;
     }
 }

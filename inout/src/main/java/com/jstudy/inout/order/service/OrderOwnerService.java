@@ -33,12 +33,14 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
@@ -147,6 +149,7 @@ public class OrderOwnerService {
         order.updateStatus(OrderStatus.ORDERED);
         order.updateProcessDate(LocalDateTime.now());
         order.assignProcessUser(owner);
+        log.info("[발주] 점주 승인·결제: orderId={}, {}원", order.getId(), newTotal);
         return order.getId();
     }
 
@@ -169,6 +172,7 @@ public class OrderOwnerService {
         order.updateRejectReason(reason);
         order.updateProcessDate(LocalDateTime.now());
         order.assignProcessUser(owner);
+        log.info("[발주] 점주 기안 반려: orderId={}", order.getId());
         for (OrderDetail detail : order.getOrderDetails()) {
             detail.updateStatus(OrderDetailStatus.REJECTED);
         }
@@ -246,6 +250,7 @@ public class OrderOwnerService {
                 total,
                 "점주 직접 발주 결제 — 발주 #" + order.getId(),
                 DepositSource.orderPayment(order.getId()));
+        log.info("[발주] 점주 직접 발주·결제: orderId={}, {}원", order.getId(), total);
 
         return order.getId();
     }

@@ -18,6 +18,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,6 +29,7 @@ import org.springframework.transaction.annotation.Transactional;
  * - 결제한 발주(본사 승인 대기): 줄어든 만큼 예치금에 돌려주고, 늘어난 만큼 더 결제한다.
  * - 본사가 품목을 하나라도 승인·반려했으면 고칠 수 없다 (본사 재고와 환불이 이미 움직였다).
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
@@ -74,6 +76,7 @@ public class OrderChangeService {
         order.getOrderDetails().removeIf(d -> next.get(d.getOrderDetailId()) == 0);
         order.getOrderDetails().forEach(d -> d.updateQuantity(next.get(d.getOrderDetailId())));
         order.updateTotalPrice(after);
+        log.info("[발주] 점주 수량 수정: orderId={}, {}원 → {}원, 결제한 발주={}, 바꾼 품목 {}개", orderId, before, after, paid, changed);
         return new OrderChange(orderId, paid, paid ? after - before : 0, changed);
     }
 
@@ -92,6 +95,7 @@ public class OrderChangeService {
         order.updateProcessDate(LocalDateTime.now());
         order.assignProcessUser(loadUser(ownerId));
         order.getOrderDetails().forEach(d -> d.decide(OrderDetailStatus.REJECTED, null));
+        log.info("[발주] 점주 취소: orderId={}, 환불 {}원", orderId, refund);
         return new OrderChange(orderId, paid, -refund, order.getOrderDetails().size());
     }
 

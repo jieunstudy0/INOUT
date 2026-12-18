@@ -25,6 +25,13 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(InoutException.class)
     public ResponseEntity<?> handleInoutException(InoutException exception) {
+        // 업무 규칙에 따른 정상 거절이라 오류 코드 이름만 남긴다. 문구에는 금액·이름이 들어갈 수 있어 남기지 않는다.
+        // 다른 매장 데이터에 접근하려던 시도는 눈에 띄게 WARN으로 남긴다.
+        if (exception.getCode() == ErrorCode.CROSS_STORE_FORBIDDEN) {
+            log.warn("업무 거절: {}", exception.getCode().name());
+        } else {
+            log.info("업무 거절: {}", exception.getCode().name());
+        }
         return ResponseResult.fail(exception.getCode(), exception.getMessage());
     }
 
@@ -35,6 +42,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(AuthenticationException.class)
     public ResponseEntity<?> handleAuthException(AuthenticationException e) {
+        log.info("인증 거절: {}", ErrorCode.AUTH_401.name());
         return ResponseResult.fail(ErrorCode.AUTH_401);
     }
 
@@ -44,6 +52,7 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(AccessDeniedException.class)
     public ResponseEntity<?> handleAccessDeniedException(AccessDeniedException e) {
+        log.warn("권한 거절: {}", ErrorCode.AUTH_403.name());
         return ResponseResult.fail(ErrorCode.AUTH_403);
     }
 

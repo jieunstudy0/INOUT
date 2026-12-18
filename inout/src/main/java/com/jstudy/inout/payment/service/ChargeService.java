@@ -17,11 +17,13 @@ import com.jstudy.inout.notification.service.Notifier;
 import com.jstudy.inout.payment.repository.DepositAccountRepository;
 import com.jstudy.inout.payment.entity.DepositAccount;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class ChargeService {
@@ -67,6 +69,7 @@ public class ChargeService {
                 .reason(trimmed)
                 .changeRequestId(changeRequestId)
                 .build());
+        log.info("[충전 요청] 신청: id={}, {}원", saved.getId(), amount);
 
         // 본사 관리자 모두에게 알림 — 누르면 그 신청의 상세(승인·반려 화면)로 간다. 저장은 커밋 뒤 따로 (Notifier)
         String storeName = user.getStore() != null ? user.getStore().getName() : user.getName();
@@ -115,6 +118,7 @@ public class ChargeService {
 
         // 2) 반영
         request.approve(admin, amount, adjusted ? reason : null);
+        log.info("[충전 요청] 승인: id={}, 신청={}원, 승인={}원, 조정={}", request.getId(), request.getAmount(), amount, adjusted);
 
         String description = "예치금 충전 요청 승인 (요청번호: " + request.getId() + ")"
                 + (adjusted ? " — 신청 " + String.format("%,d", request.getAmount()) + "원 → 승인 " + String.format("%,d", amount) + "원" : "");
@@ -165,6 +169,7 @@ public class ChargeService {
             throw new InoutException(ErrorCode.REJECT_REASON_REQUIRED);
         }
         request.reject(admin, trimmed);
+        log.info("[충전 요청] 반려: id={}, 신청={}원", request.getId(), request.getAmount());
 
         if (request.getChangeRequestId() != null) {
             changeRequestService.closeDepositCharge(request.getChangeRequestId(), adminId, false,

@@ -1,6 +1,7 @@
 package com.jstudy.inout.common.auth.controller;
 
 
+import com.jstudy.inout.common.util.LogMasking;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
@@ -65,14 +66,10 @@ public class AuthLoginController {
     })
     @PostMapping("/api/user/login")
     public ResponseEntity<?> login(@RequestBody @Valid UserLogin userLogin) {
-        log.info("1.로그인 API 진입: {}", userLogin.getEmail());
-
         try {
             Authentication authentication = authenticationManager.authenticate(
                     new UsernamePasswordAuthenticationToken(userLogin.getEmail(), userLogin.getPassword())
             );
-
-            log.info("2.인증 성공!");
 
             authService.loginSuccess(userLogin.getEmail());
 
@@ -80,6 +77,7 @@ public class AuthLoginController {
 
             CustomUserDetails userDetails = (CustomUserDetails) authentication.getPrincipal();
             User user = userDetails.getUser();
+            log.info("[로그인] 성공: userId={}", user.getId());
 
             RefreshToken refreshToken = refreshTokenRepository.findByUser(user)
                     .map(rt -> {
@@ -123,11 +121,11 @@ public class AuthLoginController {
             if (e.getCause() instanceof LockedException) {
                 throw new InoutException(ErrorCode.ACCOUNT_LOCKED);
             }
-            log.warn("로그인 처리 중 오류: {}", userLogin.getEmail());
+            log.warn("로그인 처리 중 오류: {}", LogMasking.email(userLogin.getEmail()));
             throw new InoutException(ErrorCode.UNAUTHORIZED, "이메일 또는 비밀번호가 잘못되었거나, 5회 이상 실패하여 계정이 잠겼습니다.");
 
         } catch (Exception e) {
-            log.warn("로그인 실패: {}", userLogin.getEmail());
+            log.warn("로그인 실패: {}", LogMasking.email(userLogin.getEmail()));
 
             authService.loginFailed(userLogin.getEmail());
 

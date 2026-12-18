@@ -480,6 +480,8 @@ public class OrderAdmService {
     }
 
     private void publishOrderStateChanged(OrderRequest order) {
+        // 본사가 발주 상태를 바꾸는 길은 모두 여기를 지난다 (승인·반려·재고 부족 자동 반려·품목별 처리)
+        log.info("[발주] 본사 처리: orderId={}, 상태={}, {}원", order.getId(), order.getStatus(), order.getTotalPrice());
         eventPublisher.publishEvent(new OrderStateChangedEvent(order.getId()));
     }
 
