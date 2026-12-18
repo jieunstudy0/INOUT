@@ -113,8 +113,8 @@ public class OAuth2AuthenticationSuccessHandler extends SimpleUrlAuthenticationS
                 .queryParam("role", role)
                 .build().toUriString();
 
-        log.info("OAuth2 로그인 성공 — email={}, provider={}, role={}, onboarding={}",
-                user.getEmail(), user.getProvider(), role, isGuest);
+        log.info("OAuth2 로그인 성공 — userId={}, provider={}, role={}, onboarding={}",
+                user.getId(), user.getProvider(), role, isGuest);
 
         clearAuthenticationAttributes(request);
         getRedirectStrategy().sendRedirect(request, response, targetUrl);

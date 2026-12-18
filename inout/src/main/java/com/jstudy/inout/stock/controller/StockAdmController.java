@@ -108,7 +108,6 @@ public class StockAdmController {
             @Parameter(description = "삭제 상품 포함 여부 (기본값: false)") @RequestParam(value = "deleted", defaultValue = "false") boolean deleted,
             @PageableDefault(size = 10, sort = "itemId", direction = Sort.Direction.DESC) Pageable pageable
     ) {
-        log.info("관리자 재고 목록 조회: 검색어={}, 페이징={}", name, pageable);
         Page<StockAdminResponse> pageResult = stockAdmService.getAdminStockList(name, deleted, pageable);
         return ResponseResult.success("재고 목록 조회가 완료되었습니다.", pageResult);
     }

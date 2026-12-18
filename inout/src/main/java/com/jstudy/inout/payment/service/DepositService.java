@@ -11,9 +11,11 @@ import com.jstudy.inout.payment.repository.*;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
@@ -130,7 +132,18 @@ public class DepositService {
                 .source(source)
                 .balanceAfter(account.getBalance())
                 .build();
-        return historyRepository.save(history);
+        return saveAndLog(history);
+    }
+
+    /** 예치금이 바뀌는 길은 모두 여기를 지난다. 설명 글(사람이 쓴 사유가 들어갈 수 있음)은 로그에 남기지 않는다 */
+    private DepositHistory saveAndLog(DepositHistory history) {
+        DepositHistory saved = historyRepository.save(history);
+        DepositAccount account = saved.getDepositAccount();
+        log.info("[예치금] {} {}원: storeId={}, 잔액={}, 원래 건={}:{}, 처리={}, historyId={}",
+                saved.getType(), saved.getAmount(),
+                account.getStore() != null ? account.getStore().getId() : null, saved.getBalanceAfter(),
+                saved.getSourceType(), saved.getSourceId(), saved.getProcessedBy(), saved.getId());
+        return saved;
     }
 
     private void validateAmount(Long amount) {
@@ -198,7 +211,7 @@ public class DepositService {
                 .requestedBy(targetUserId)
                 .balanceAfter(account.getBalance())
                 .build();
-        return historyRepository.save(history);
+        return saveAndLog(history);
     }
 
 }

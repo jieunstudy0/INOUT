@@ -3,6 +3,8 @@ package com.jstudy.inout.common.auth.service;
 import java.time.LocalDateTime;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -139,6 +141,7 @@ public class AuthServiceImpl implements AuthService {
         user.changePassword(passwordEncoder.encode(newPassword));
         user.clearPasswordResetInfo();
         userRepository.save(user);
+        log.info("[회원] 비밀번호 재설정(메일 링크): userId={}", user.getId());
     }
 
     @Override
@@ -154,7 +157,14 @@ public class AuthServiceImpl implements AuthService {
     @Transactional
     public void loginFailed(String email) {
         userRepository.findByEmail(email).ifPresent(user -> {
-            if (!user.isLocked()) user.increaseFailedAttempt();
+            if (user.isLocked()) return;
+            user.increaseFailedAttempt();
+            if (user.isLocked()) {
+                // 비밀번호를 계속 넣어 보는 시도를 알아챌 수 있게, 잠긴 순간은 WARN으로 남긴다
+                log.warn("[로그인] 실패 {}회로 계정 잠김: userId={}", user.getLoginFailCount(), user.getId());
+            } else {
+                log.info("[로그인] 실패 {}회: userId={}", user.getLoginFailCount(), user.getId());
+            }
         });
     }
 
@@ -169,6 +179,7 @@ public class AuthServiceImpl implements AuthService {
         User user = userRepository.findById(id)
                 .orElseThrow(() -> new InoutException(ErrorCode.USER_NOT_FOUND));
         user.resetLoginAttributes();
+        log.info("[회원] 잠금 해제(본사): userId={}", id);
     }
 
     @Override
@@ -191,7 +202,10 @@ public class AuthServiceImpl implements AuthService {
             }
         }
 
-        Page<User> userPage = userRepository.findAdminUsersByFilters(storeId, userStatus, keyword, pageable);
+        // "#17"이나 로그에 찍힌 그대로 "u=17"을 넣으면 회원 번호로 찾는다. 숫자만 넣으면 지금처럼 연락처로 찾는다
+        Long userId = parseUserIdKeyword(keyword);
+        String textKeyword = userId != null ? null : keyword;
+        Page<User> userPage = userRepository.findAdminUsersByFilters(userId, storeId, userStatus, textKeyword, pageable);
 
         Page<AdminUserDto.UserListItem> userItems = userPage.map(u -> {
             boolean isAdmin = u.getUserRoles().stream()
@@ -266,6 +280,8 @@ public class AuthServiceImpl implements AuthService {
                 userRoleRepository.delete(targetRole);
             }
         }
+        log.info("[회원] 본사 변경: userId={}, 상태={}, storeId={}, 관리자={}",
+                userId, request.getStatus(), store != null ? store.getId() : null, request.isAdmin());
     }
 
     @Override
@@ -350,6 +366,7 @@ public class AuthServiceImpl implements AuthService {
         Role employeeRole = roleRepository.findByRoleName("ROLE_EMPLOYEE")
                 .orElseThrow(() -> new InoutException(ErrorCode.ROLE_NOT_FOUND, "기본 권한 정보를 찾을 수 없습니다."));
         userRoleRepository.save(UserRole.builder().user(employee).role(employeeRole).build());
+        log.info("[회원] 점주가 직원 등록: userId={}", employee.getId());
         return employee.getId();
     }
 
@@ -362,6 +379,7 @@ public class AuthServiceImpl implements AuthService {
         User owner = requireOwnerWithStore(ownerUserId);
         User employee = requireSameStoreEmployee(owner, employeeUserId);
         employee.updateStatusAndStore(request.getStatus(), owner.getStore());
+        log.info("[회원] 점주 변경: userId={}, 상태={}", employeeUserId, request.getStatus());
     }
 
     @Override
@@ -375,6 +393,7 @@ public class AuthServiceImpl implements AuthService {
         } catch (IllegalArgumentException e) {
             throw new InoutException(ErrorCode.INVALID_DAILY_DEPOSIT_LIMIT, e.getMessage());
         }
+        log.info("[회원] 점주가 하루 사용 한도 변경: userId={}, 한도={}", employeeUserId, employee.getDailyDepositLimit());
     }
 
     @Override
@@ -383,6 +402,7 @@ public class AuthServiceImpl implements AuthService {
         User owner = requireOwnerWithStore(ownerUserId);
         User employee = requireSameStoreEmployee(owner, employeeUserId);
         employee.resetLoginAttributes();
+        log.info("[회원] 잠금 해제(점주): userId={}", employeeUserId);
     }
 
     @Override
@@ -432,5 +452,17 @@ public class AuthServiceImpl implements AuthService {
                 .map(ur -> ur.getRole().getRoleName())
                 .findFirst()
                 .orElse("ROLE_EMPLOYEE");
+    }
+
+    private static final Pattern USER_ID_KEYWORD =
+            Pattern.compile("^(?:#|u=)(\\d{1,18})$", Pattern.CASE_INSENSITIVE);
+
+    /** 검색어가 "#17" 또는 "u=17"이면 17, 아니면 null */
+    static Long parseUserIdKeyword(String keyword) {
+        if (!StringUtils.hasText(keyword)) {
+            return null;
+        }
+        Matcher m = USER_ID_KEYWORD.matcher(keyword.strip());
+        return m.matches() ? Long.valueOf(m.group(1)) : null;
     }
 }

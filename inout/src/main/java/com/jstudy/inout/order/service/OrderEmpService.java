@@ -42,7 +42,9 @@ import com.jstudy.inout.stock.entity.Item;
 import com.jstudy.inout.stock.repository.ItemRepository;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class OrderEmpService {
@@ -129,6 +131,7 @@ public class OrderEmpService {
                 .build();
 
         orderRequestRepository.save(orderRequest);
+        log.info("[발주] 직원 기안: orderId={}, {}원", orderRequest.getId(), orderRequest.getTotalPrice());
 
         for (CartDetail cartItem : selectedItems) {
             OrderDetail detail = OrderDetail.builder()
@@ -226,6 +229,7 @@ public class OrderEmpService {
         }
         order.updateStatus(OrderStatus.CANCELLED);
         order.updateProcessDate(LocalDateTime.now());
+        log.info("[발주] 직원 기안 취소: orderId={}", orderRequestId);
 
         // 기안을 받은 점주에게 취소됐다고 알린다
         User requester = order.getRequestUser();

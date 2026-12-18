@@ -56,7 +56,9 @@ public interface UserRepository extends JpaRepository<User, Long>{
     long countByStore_IdAndIsLockedTrueAndStatusNot(Long storeId, UserStatus status);
     
     
+    /** 본사 회원 목록. userId가 있으면 그 번호 한 명만 찾는다 (로그의 u=17로 누구인지 찾을 때) */
     @Query("SELECT u FROM User u WHERE " +
+            "(:userId IS NULL OR u.id = :userId) AND " +
             "(:storeId IS NULL OR (:storeId = 0 AND u.store IS NULL) OR u.store.id = :storeId) AND " +
             "(:status IS NULL OR u.status = :status) AND " +
             "(:keyword IS NULL OR :keyword = '' " +
@@ -65,6 +67,7 @@ public interface UserRepository extends JpaRepository<User, Long>{
           
             "OR REPLACE(u.phone, '-', '') LIKE CONCAT('%', REPLACE(:keyword, '-', ''), '%'))")
      Page<User> findAdminUsersByFilters(
+             @Param("userId") Long userId,
              @Param("storeId") Long storeId,
              @Param("status") UserStatus status,
              @Param("keyword") String keyword,

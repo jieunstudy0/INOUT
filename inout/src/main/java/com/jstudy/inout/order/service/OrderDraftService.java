@@ -18,6 +18,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,6 +26,7 @@ import org.springframework.transaction.annotation.Transactional;
  * AI 어시스턴트가 점주 대신 적어 두는 발주 초안.
  * 점주 본인이 올린 기안(REQUESTED)으로 저장하고, 예치금은 건드리지 않는다. 결제는 점주가 발주 상세에서 한다.
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class OrderDraftService {
@@ -102,6 +104,7 @@ public class OrderDraftService {
                     .build());
         }
         orderRequestRepository.save(order);
+        log.info("[발주] AI 초안 저장: orderId={}, {}원, 품목 {}개", order.getId(), total, byItem.size());
         return new Draft(order.getId(), total, byItem.values().stream()
                 .map(l -> new SavedLine(items.get(l.itemId()).getName(), l.quantity(), items.get(l.itemId()).getCurrentStock())).toList());
     }
