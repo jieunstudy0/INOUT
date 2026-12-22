@@ -1130,6 +1130,27 @@ public void addUser(UserInput userInput) { ... }                // 예외 없이
 
 ---
 
+## 5.28 배포 서버에서 모든 업로드 사진이 "사진 없음"으로 보이던 문제
+
+### 📌 문제 현상 (Issue)
+- EC2 배포 서버의 모든 화면에서 상품·직원 사진이 "사진 없음"으로 보였다. 로컬에서는 같은 데모 사진이 보였다.
+
+### 🔍 원인 분석 (Cause)
+- DB의 `image_url`(`/uploads/demo-…svg`)과 사진 파일은 정상이었다. 그 주소를 로그인한 채 부르면 **nginx가 직접 404**를 돌려줬다.
+- nginx는 일반 경로 `location /uploads/`보다 정규식 규칙을 먼저 쓴다. 화면 파일 캐시용 `location ~* \.(?:js|css|png|jpg|jpeg|gif|svg|ico|woff2?)$`가 `.svg/.png/.jpg`로 끝나는 업로드 주소를 가로채 화면 파일 폴더에서 찾다가 404를 냈다.
+- 로컬은 nginx 없이 Vite가 백엔드로 넘겨줘서 드러나지 않았다.
+
+### 🛠️ 해결 방법 (Solution)
+- `location ^~ /uploads/`, `location ^~ /api/`로 바꿨다. `^~`는 이 경로로 시작하면 정규식을 보지 않게 한다.
+- 검증: 배포와 같은 `inout-frontend` 이미지에 설정을 넣고 백엔드만 로컬로 바꿔 띄웠다. 고치기 전 404(nginx) → 고친 뒤 로그인 없이 401(백엔드), 로그인하면 SVG·PNG 모두 200.
+- 배포: 화면 이미지(nginx 설정이 들어 있음)를 다시 만들어야 반영된다 (`docker compose build frontend` → `docker compose up -d frontend`).
+
+### 💡 성과 및 깨달음 (Insight)
+- 로컬과 배포의 길이 다르면(Vite 프록시 ↔ nginx) 배포에만 나는 문제가 생긴다. 사진·파일처럼 확장자가 있는 백엔드 주소는 nginx 규칙 순서를 따로 확인해야 한다.
+- "사진 없음"은 DB → 파일 응답 → 응답을 낸 쪽 순서로 나눠 보면 빨리 좁혀진다.
+
+---
+
 # 부록 A. 사고 방지 체크리스트 (개인 원칙)
 
 1. **재고·잔액 등 자원 차감 전에는 락 획득 후 반드시 `refresh`로 영속성 컨텍스트를 최신화한다.**
