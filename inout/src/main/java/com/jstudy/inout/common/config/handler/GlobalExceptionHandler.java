@@ -18,6 +18,11 @@ import com.jstudy.inout.common.dto.ResponseResult;
 import com.jstudy.inout.common.exception.ErrorCode;
 import com.jstudy.inout.common.exception.InoutException;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
 
 @RestControllerAdvice
 @Slf4j
@@ -93,6 +98,32 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     public ResponseEntity<?> handleMaxUploadSizeExceeded(MaxUploadSizeExceededException e) {
         return ResponseResult.fail(ErrorCode.FILE_TOO_LARGE);
+    }
+
+    /**
+     * 화면이 아닌 곳에서 주소를 잘못 부른 경우(꼭 필요한 값이 빠짐, 값 형식이 틀림, 본문 JSON이 깨짐, 파일 칸이 빠짐).
+     * 예전에는 마지막 Exception 처리로 떨어져 500 "서버 오류"로 남아 진짜 서버 문제와 섞였다.
+     * 사용자가 넣은 값은 남기지 않고, 어떤 칸이 문제였는지만 남긴다.
+     */
+    @ExceptionHandler({
+            MissingServletRequestParameterException.class,
+            MethodArgumentTypeMismatchException.class,
+            HttpMessageNotReadableException.class,
+            MissingServletRequestPartException.class
+    })
+    public ResponseEntity<?> handleBadRequestFormat(Exception exception) {
+        String field = "본문";
+        if (exception instanceof MissingServletRequestParameterException e) field = e.getParameterName();
+        else if (exception instanceof MethodArgumentTypeMismatchException e) field = e.getName();
+        else if (exception instanceof MissingServletRequestPartException e) field = e.getRequestPartName();
+        log.info("잘못된 요청: {} ({})", ErrorCode.BAD_REQUEST_FORMAT.name(), field);
+        return ResponseResult.fail(ErrorCode.BAD_REQUEST_FORMAT);
+    }
+
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<?> handleMethodNotSupported(HttpRequestMethodNotSupportedException exception) {
+        log.info("잘못된 요청: {} ({})", ErrorCode.METHOD_NOT_ALLOWED.name(), exception.getMethod());
+        return ResponseResult.fail(ErrorCode.METHOD_NOT_ALLOWED);
     }
 
     @ExceptionHandler(NoResourceFoundException.class)
