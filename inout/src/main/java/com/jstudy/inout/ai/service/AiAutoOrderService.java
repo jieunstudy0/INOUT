@@ -248,14 +248,14 @@ public class AiAutoOrderService {
                 if (attempt < MAX_RETRY_ATTEMPTS) {
                     sleep(RETRY_BASE_BACKOFF_MS * attempt);
                 } else {
-                    throw new InoutException(ErrorCode.AI_API_ERROR);
+                    throw new InoutException(ErrorCode.AI_API_ERROR, e);
                 }
 
             } catch (InoutException e) {
                 throw e;
             } catch (Exception e) {
                 log.error("[AI 자동 발주] Gemini 응답 파싱 실패", e);
-                throw new InoutException(ErrorCode.AI_PARSE_ERROR);
+                throw new InoutException(ErrorCode.AI_PARSE_ERROR, e);
             }
         }
 
@@ -340,7 +340,7 @@ public class AiAutoOrderService {
             return objectMapper.readValue(jsonArray, new TypeReference<List<AiOrderRecommendation>>() {});
         } catch (Exception e) {
             log.error("[AI 자동 발주] JSON 역직렬화 실패. jsonArray={}", jsonArray, e);
-            throw new InoutException(ErrorCode.AI_DESERIALIZE_ERROR);
+            throw new InoutException(ErrorCode.AI_DESERIALIZE_ERROR, e);
         }
     }
 

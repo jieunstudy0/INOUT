@@ -57,7 +57,6 @@ public class HqInboundService {
     @Transactional
     @Caching(evict = {
             @CacheEvict(value = CacheConfig.STOCK_ALERTS, allEntries = true),
-            @CacheEvict(value = CacheConfig.STOCK_LIST, allEntries = true),
             @CacheEvict(value = CacheConfig.DASHBOARD_SUMMARY, allEntries = true)
     })
     public DeliveryDto.DetailResponse receive(Long orderId, Long adminId) {
@@ -71,7 +70,6 @@ public class HqInboundService {
     @Transactional
     @Caching(evict = {
             @CacheEvict(value = CacheConfig.STOCK_ALERTS, allEntries = true),
-            @CacheEvict(value = CacheConfig.STOCK_LIST, allEntries = true),
             @CacheEvict(value = CacheConfig.DASHBOARD_SUMMARY, allEntries = true)
     })
     public DeliveryDto.DetailResponse receive(Long orderId, Long adminId, java.util.Map<Long, Integer> received) {
@@ -87,7 +85,6 @@ public class HqInboundService {
     @Transactional
     @Caching(evict = {
             @CacheEvict(value = CacheConfig.STOCK_ALERTS, allEntries = true),
-            @CacheEvict(value = CacheConfig.STOCK_LIST, allEntries = true),
             @CacheEvict(value = CacheConfig.DASHBOARD_SUMMARY, allEntries = true)
     })
     public DeliveryDto.DetailResponse receive(Long orderId, Long adminId, java.util.Map<Long, Integer> received,
@@ -112,7 +109,6 @@ public class HqInboundService {
     @Transactional
     @Caching(evict = {
             @CacheEvict(value = CacheConfig.STOCK_ALERTS, allEntries = true),
-            @CacheEvict(value = CacheConfig.STOCK_LIST, allEntries = true),
             @CacheEvict(value = CacheConfig.DASHBOARD_SUMMARY, allEntries = true)
     })
     public DeliveryDto.DetailResponse receive(Long orderId, Long adminId, java.util.Map<Long, Integer> received,

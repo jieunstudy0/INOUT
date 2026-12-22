@@ -80,7 +80,7 @@ public class RestGeminiAgentClient implements GeminiAgentClient {
                 int status = e.getStatusCode().value();
                 log.warn("[AI 에이전트] Gemini {} 응답 ({}/{})", status, attempt, MAX_ATTEMPTS);
                 if (status != 503 && status != 429) {
-                    throw new InoutException(ErrorCode.AI_API_ERROR);
+                    throw new InoutException(ErrorCode.AI_API_ERROR, e);
                 }
             } catch (RestClientException e) {
                 log.warn("[AI 에이전트] Gemini 연결 실패 ({}/{}): {}", attempt, MAX_ATTEMPTS, e.getClass().getSimpleName());
@@ -182,7 +182,7 @@ public class RestGeminiAgentClient implements GeminiAgentClient {
             Thread.sleep(millis);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new InoutException(ErrorCode.AI_INTERRUPTED);
+            throw new InoutException(ErrorCode.AI_INTERRUPTED, e);
         }
     }
 

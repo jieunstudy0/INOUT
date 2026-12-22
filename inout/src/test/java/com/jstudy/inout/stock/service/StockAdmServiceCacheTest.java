@@ -52,7 +52,6 @@ class StockAdmServiceCacheTest {
         CacheManager cacheManager() {
             return new ConcurrentMapCacheManager(
                 CacheConfig.STOCK_ALERTS,
-                CacheConfig.STOCK_LIST,
                 CacheConfig.DASHBOARD_SUMMARY
             );
         }
@@ -82,7 +81,6 @@ class StockAdmServiceCacheTest {
     @BeforeEach
     void setUp() {
         cacheManager.getCache(CacheConfig.STOCK_ALERTS).clear();
-        cacheManager.getCache(CacheConfig.STOCK_LIST).clear();
         cacheManager.getCache(CacheConfig.DASHBOARD_SUMMARY).clear();
         reset(itemRepository, itemCategoryRepository, receivingHistoryRepository, userRepository);
         given(itemRepository.findLowStockItems()).willReturn(List.of());
@@ -133,17 +131,14 @@ class StockAdmServiceCacheTest {
     }
 
     @Test
-    @DisplayName("registerStock 호출 시 STOCK_ALERTS와 STOCK_LIST 캐시가 동시에 무효화된다")
-    void registerStock_evictsBothStockAlertsAndStockList() {
+    @DisplayName("registerStock 호출 시 STOCK_ALERTS 캐시(재고 부족·품절)가 모두 무효화된다")
+    void registerStock_evictsStockAlerts() {
         // given
         Cache alertsCache = cacheManager.getCache(CacheConfig.STOCK_ALERTS);
-        Cache listCache   = cacheManager.getCache(CacheConfig.STOCK_LIST);
         alertsCache.put("lowStock",   List.of());
         alertsCache.put("outOfStock", List.of());
-        listCache.put("someListKey",  List.of());
 
         assertThat(alertsCache.get("lowStock")).isNotNull();
-        assertThat(listCache.get("someListKey")).isNotNull();
 
         StockRegister request = StockRegister.builder()
                 .name("신규상품")
@@ -163,7 +158,6 @@ class StockAdmServiceCacheTest {
         // then
         assertThat(alertsCache.get("lowStock")).isNull();
         assertThat(alertsCache.get("outOfStock")).isNull();
-        assertThat(listCache.get("someListKey")).isNull();
     }
 
     @Test

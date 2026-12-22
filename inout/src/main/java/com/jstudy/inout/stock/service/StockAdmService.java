@@ -41,7 +41,6 @@ public class StockAdmService {
     @Transactional
     @Caching(evict = {
             @CacheEvict(value = CacheConfig.STOCK_ALERTS, allEntries = true),
-            @CacheEvict(value = CacheConfig.STOCK_LIST, allEntries = true),
             @CacheEvict(value = CacheConfig.DASHBOARD_SUMMARY, allEntries = true)
     })
     public Long registerStock(StockRegister stockRegister) {
@@ -76,7 +75,6 @@ public class StockAdmService {
     @Transactional
     @Caching(evict = {
             @CacheEvict(value = CacheConfig.STOCK_ALERTS, allEntries = true),
-            @CacheEvict(value = CacheConfig.STOCK_LIST, allEntries = true),
             @CacheEvict(value = CacheConfig.DASHBOARD_SUMMARY, allEntries = true)
     })
     public void updateStock(Long itemId, StockUpdate stockUpdate, Long userId) {
@@ -143,7 +141,6 @@ public class StockAdmService {
     @Transactional
     @Caching(evict = {
             @CacheEvict(value = CacheConfig.STOCK_ALERTS, allEntries = true),
-            @CacheEvict(value = CacheConfig.STOCK_LIST, allEntries = true),
             @CacheEvict(value = CacheConfig.DASHBOARD_SUMMARY, allEntries = true)
     })
     public void deleteStock(Long itemId) {
@@ -174,7 +171,6 @@ public class StockAdmService {
     @Transactional
     @Caching(evict = {
             @CacheEvict(value = CacheConfig.STOCK_ALERTS, allEntries = true),
-            @CacheEvict(value = CacheConfig.STOCK_LIST, allEntries = true),
             @CacheEvict(value = CacheConfig.DASHBOARD_SUMMARY, allEntries = true)
     })
     public Long receiveStock(Long itemId, int quantity, Long userId, String memo) {
@@ -295,7 +291,6 @@ public class StockAdmService {
     @Transactional
     @Caching(evict = {
             @CacheEvict(value = CacheConfig.STOCK_ALERTS, allEntries = true),
-            @CacheEvict(value = CacheConfig.STOCK_LIST, allEntries = true),
             @CacheEvict(value = CacheConfig.DASHBOARD_SUMMARY, allEntries = true)
     })
     public void adjustStock(Long adminId, StockAdmRequest request) {

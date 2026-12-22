@@ -125,7 +125,7 @@ public class CardChargeService {
             boolean cancelled = cancelQuietly(orderId, paymentKey, "예치금 반영 실패");
             tx.fail(orderId, cancelled ? "CHARGE_FAILED" : "CANCEL_FAILED",
                     cancelled ? "예치금에 더하지 못해 결제를 취소했습니다." : "예치금에 더하지 못했고 결제 취소도 실패했습니다. 본사 확인이 필요합니다.");
-            throw new InoutException(ErrorCode.CARD_CHARGE_REFLECT_FAILED);
+            throw new InoutException(ErrorCode.CARD_CHARGE_REFLECT_FAILED, e);
         }
         return result(ownerId, orderId);
     }

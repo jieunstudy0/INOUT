@@ -95,7 +95,6 @@ public class DeliveryIssueService {
     @Transactional(isolation = Isolation.READ_COMMITTED)
     @Caching(evict = {
             @CacheEvict(value = CacheConfig.STOCK_ALERTS, allEntries = true),
-            @CacheEvict(value = CacheConfig.STOCK_LIST, allEntries = true),
             @CacheEvict(value = CacheConfig.DASHBOARD_SUMMARY, allEntries = true)
     })
     public void confirm(Long adminId, ActorRole role, Long requestId, List<ConfirmLine> input, List<WrongItemQuantity> wrongInput) {
@@ -237,7 +236,6 @@ public class DeliveryIssueService {
     @Transactional(isolation = Isolation.READ_COMMITTED)
     @Caching(evict = {
             @CacheEvict(value = CacheConfig.STOCK_ALERTS, allEntries = true),
-            @CacheEvict(value = CacheConfig.STOCK_LIST, allEntries = true),
             @CacheEvict(value = CacheConfig.DASHBOARD_SUMMARY, allEntries = true)
     })
     public void resend(Long adminId, ActorRole role, Long requestId, List<ItemQuantity> input) {
@@ -276,7 +274,6 @@ public class DeliveryIssueService {
     @Transactional(isolation = Isolation.READ_COMMITTED)
     @Caching(evict = {
             @CacheEvict(value = CacheConfig.STOCK_ALERTS, allEntries = true),
-            @CacheEvict(value = CacheConfig.STOCK_LIST, allEntries = true),
             @CacheEvict(value = CacheConfig.DASHBOARD_SUMMARY, allEntries = true)
     })
     public void receiveReturn(Long adminId, ActorRole role, Long requestId, List<ReturnLine> input) {

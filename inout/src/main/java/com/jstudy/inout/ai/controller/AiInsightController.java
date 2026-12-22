@@ -60,17 +60,17 @@ public class AiInsightController {
         } catch (TimeoutException e) {
             future.cancel(true);
             log.warn("AI 인사이트 요청 타임아웃 ({}초 초과)", TIMEOUT_SECONDS);
-            throw new InoutException(ErrorCode.AI_TIMEOUT, "AI 분석 요청이 시간 초과되었습니다 (" + TIMEOUT_SECONDS + "초). 잠시 후 다시 시도해 주세요.");
+            throw new InoutException(ErrorCode.AI_TIMEOUT, "AI 분석 요청이 시간 초과되었습니다 (" + TIMEOUT_SECONDS + "초). 잠시 후 다시 시도해 주세요.", e);
 
         } catch (ExecutionException e) {
             Throwable cause = e.getCause();
             if (cause instanceof InoutException ie) throw ie;
             log.error("AI 인사이트 비동기 실행 오류", cause);
-            throw new InoutException(ErrorCode.AI_EXECUTION_ERROR);
+            throw new InoutException(ErrorCode.AI_EXECUTION_ERROR, e);
 
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new InoutException(ErrorCode.AI_INTERRUPTED);
+            throw new InoutException(ErrorCode.AI_INTERRUPTED, e);
         }
     }
 

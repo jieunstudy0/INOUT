@@ -8,6 +8,7 @@ import com.jstudy.inout.common.auth.repository.RefreshTokenRepository;
 import com.jstudy.inout.common.auth.repository.UserRepository;
 import com.jstudy.inout.common.jwt.JwtTokenProvider;
 import com.jstudy.inout.common.jwt.dto.JwtToken;
+import com.jstudy.inout.common.util.LogMasking;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
@@ -58,7 +59,7 @@ public class OAuth2AuthenticationSuccessHandler extends SimpleUrlAuthenticationS
 
         User user = userRepository.findByEmail(oAuth2Principal.getUser().getEmail())
                 .orElseThrow(() -> new IllegalStateException(
-                        "OAuth2 성공 핸들러: 사용자를 찾을 수 없습니다. email=" + oAuth2Principal.getUser().getEmail()));
+                        "OAuth2 성공 핸들러: 사용자를 찾을 수 없습니다. email=" + LogMasking.email(oAuth2Principal.getUser().getEmail())));
       
         // 비밀번호 로그인과 같은 기준: 승인 대기·휴직·퇴사·잠긴 계정에는 토큰을 주지 않고 로그인 화면에서 이유를 알린다
         String blocked = blockedReason(user);

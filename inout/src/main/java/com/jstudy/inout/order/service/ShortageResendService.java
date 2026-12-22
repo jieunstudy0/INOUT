@@ -63,7 +63,6 @@ public class ShortageResendService {
     @Transactional
     @Caching(evict = {
             @CacheEvict(value = CacheConfig.STOCK_ALERTS, allEntries = true),
-            @CacheEvict(value = CacheConfig.STOCK_LIST, allEntries = true),
             @CacheEvict(value = CacheConfig.DASHBOARD_SUMMARY, allEntries = true)
     })
     public int resend(Long orderId, Long adminId, Map<Long, Integer> quantities) {

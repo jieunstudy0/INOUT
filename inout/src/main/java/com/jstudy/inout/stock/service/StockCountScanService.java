@@ -96,7 +96,7 @@ public class StockCountScanService {
             return photo.getBytes();
         } catch (IOException e) {
             log.error("[재고 실사] 사진 읽기 실패", e);
-            throw new InoutException(ErrorCode.FILE_UPLOAD_ERROR, "사진을 읽지 못했습니다. 다시 올려 주세요.");
+            throw new InoutException(ErrorCode.FILE_UPLOAD_ERROR, "사진을 읽지 못했습니다. 다시 올려 주세요.", e);
         }
     }
 

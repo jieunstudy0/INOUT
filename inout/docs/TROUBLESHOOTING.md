@@ -1087,6 +1087,49 @@ public void addUser(UserInput userInput) { ... }                // 예외 없이
 
 ---
 
+## 5.26 AI·결제·파일 오류(500번대)가 로그에서 정상 거절처럼 보이고, 원인이 사라지던 문제
+
+### 📌 문제 현상 (Issue)
+- 엑셀 만들기·운송장 발급·AI 분석·사진 저장이 실패하면 화면에는 500번대 오류가 나갔지만, 로그에는 `업무 거절: EXCEL_ERROR` 같은 INFO 한 줄만 남았다. 예치금 부족 같은 정상 거절과 구별되지 않았고, 오류 전용 로그 파일(`inout-error.log`)에도 들어가지 않았다.
+- 그중 여러 곳은 왜 실패했는지(원래 예외)도 남지 않았다.
+
+### 🔍 원인 분석 (Cause)
+- 코드가 이름을 붙여 던지는 500번대 오류도 `InoutException`이라, 업무 거절을 남기는 `handleInoutException`으로 갔다. 예상하지 못한 오류만 ERROR로 남기는 `handleGlobalException`을 거치지 않았다.
+- `InoutException`에 원래 예외를 담는 자리가 없어, `catch (IOException e) { throw new InoutException(ErrorCode.EXCEL_ERROR); }`처럼 바꿔 던지면 `e`가 버려졌다. 500번대를 던지는 곳 가운데 바로 앞에서 오류 로그를 남기지 않는 곳이 25곳이었다.
+
+### 🛠️ 해결 방법 (Solution)
+- `handleInoutException`에서 상태로 나눈다: 500은 `서버 오류: 코드`를 ERROR로, 502·503·504는 `외부 서비스·설정 문제: 코드`를 WARN으로, 400번대는 그대로 `업무 거절` INFO. 500과 원인이 있는 경우는 스택 트레이스를 함께 남기고, 설정이 빠진 경우처럼 원인이 없는 502~504는 한 줄만 남긴다.
+- `InoutException(ErrorCode, Throwable)`, `(ErrorCode, String, Throwable)` 생성자를 만들고, 예외를 잡아 바꿔 던지는 26곳에서 원인을 넘긴다.
+- 회귀 테스트: `GlobalExceptionHandlerServerErrorLogTest`. 500번대 분기를 끄면 3개, 생성자에서 원인을 버리면 2개가 실패하는 것을 확인했다.
+
+### 💡 성과 및 깨달음 (Insight)
+- 예외 종류(업무 예외인가)가 아니라 **응답 상태**(누구 쪽 문제인가)로 로그 수준을 정해야 한다. 같은 `InoutException`이라도 400번대는 사용자 쪽, 500번대는 서버 쪽 문제다.
+- 예외를 바꿔 던질 때는 원인을 넘긴다. 넘기지 않으면 로그에 남는 것은 "실패했다"뿐이다.
+
+---
+
+## 5.27 재고 부족·품절 알림 캐시가 한 번도 동작하지 않던 문제
+
+### 📌 문제 현상 (Issue)
+- 본사 화면의 재고 부족·품절 알림을 열 때마다 로그에 캐시 읽기 경고가 남았다. 화면에는 알림이 정상으로 보였다.
+- 3분 동안 Redis에서 주려고 만든 캐시가 매번 Redis 읽기 실패 → DB 조회로 이어져, 캐시가 없는 것보다 한 번 더 일하고 있었다.
+
+### 🔍 원인 분석 (Cause)
+- 캐시 값 `StockAdminResponse`에 빈 생성자가 없었다(`@AllArgsConstructor`만). 캐시용 `ObjectMapper`(RedisConfig)는 직접 만든 것이라 매개변수 이름으로 객체를 만드는 모듈도 없어, JSON을 객체로 되돌리지 못했다 (`Cannot construct instance … no Creators`).
+- `ResilientCacheManager`·`LoggingCacheErrorHandler`가 캐시 오류를 삼키고 DB에서 읽게 해 두어 화면에 드러나지 않았다.
+- 캐시 테스트(`StockAdmServiceCacheTest`)는 메모리 캐시라 JSON을 거치지 않아 통과했다. 같은 방식의 대시보드 응답은 빈 생성자가 있어 문제가 없었다.
+
+### 🛠️ 해결 방법 (Solution)
+- `StockAdminResponse`에 `@NoArgsConstructor`를 붙였다.
+- 회귀 테스트 `CacheValueRoundTripTest`: 실제 캐시와 같은 직렬화 도구로 재고 알림·대시보드·매장 목록 값을 저장했다 다시 읽는다. 빈 생성자를 빼면 재고 알림 테스트가 실패하는 것을 확인했다.
+- 함께 정리: 채우는 곳이 없던 `STOCK_LIST` 캐시의 상수·설정·비우는 표시 16곳을 지웠다.
+
+### 💡 성과 및 깨달음 (Insight)
+- 장애에도 멈추지 않게 실패를 삼키는 장치는 버그도 함께 삼킨다. 삼키는 곳에서는 경고를 남기고, 그 경고를 실제로 읽어야 한다.
+- 캐시는 "두 번째 호출은 DB를 안 간다"와 "값을 저장했다 다시 읽을 수 있다"를 따로 확인한다. 메모리 캐시 테스트는 두 번째를 확인하지 못한다.
+
+---
+
 # 부록 A. 사고 방지 체크리스트 (개인 원칙)
 
 1. **재고·잔액 등 자원 차감 전에는 락 획득 후 반드시 `refresh`로 영속성 컨텍스트를 최신화한다.**

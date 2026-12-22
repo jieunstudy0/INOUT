@@ -27,8 +27,6 @@ public class CacheConfig implements CachingConfigurer {
 
     public static final String STOCK_ALERTS      = "stockAlerts";
 
-    public static final String STOCK_LIST        = "stockList";
-
     public static final String STORE_LIST        = "storeList";
 
     public static final String MAIL_TEMPLATE     = "mailTemplate";
@@ -44,7 +42,6 @@ public class CacheConfig implements CachingConfigurer {
         Map<String, RedisCacheConfiguration> cacheConfigs = new HashMap<>();
         cacheConfigs.put(DASHBOARD_SUMMARY, buildDefaultConfig(Duration.ofMinutes(5)));
         cacheConfigs.put(STOCK_ALERTS,      buildDefaultConfig(Duration.ofMinutes(3)));
-        cacheConfigs.put(STOCK_LIST,        buildDefaultConfig(Duration.ofMinutes(3)));
         cacheConfigs.put(STORE_LIST,        buildDefaultConfig(Duration.ofHours(1)));
         cacheConfigs.put(MAIL_TEMPLATE,     buildDefaultConfig(Duration.ofHours(1)));
 
