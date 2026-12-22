@@ -53,7 +53,6 @@ public class OrderApprovalTxService {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     @Caching(evict = {
             @CacheEvict(value = CacheConfig.STOCK_ALERTS, allEntries = true),
-            @CacheEvict(value = CacheConfig.STOCK_LIST, allEntries = true),
             @CacheEvict(value = CacheConfig.DASHBOARD_SUMMARY, allEntries = true)
     })
     public boolean processSingleOrderApproval(Long orderId, Long adminId, String seenKey) {

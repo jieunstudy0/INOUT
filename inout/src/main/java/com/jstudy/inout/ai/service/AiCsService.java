@@ -280,12 +280,12 @@ public class AiCsService {
 
         } catch (RestClientException e) {
             log.error("[AI CS 자동화] Gemini API 호출 실패", e);
-            throw new InoutException(ErrorCode.AI_API_ERROR);
+            throw new InoutException(ErrorCode.AI_API_ERROR, e);
         } catch (InoutException e) {
             throw e;
         } catch (Exception e) {
             log.error("[AI CS 자동화] Gemini 응답 수신 실패", e);
-            throw new InoutException(ErrorCode.AI_PARSE_ERROR);
+            throw new InoutException(ErrorCode.AI_PARSE_ERROR, e);
         }
     }
 

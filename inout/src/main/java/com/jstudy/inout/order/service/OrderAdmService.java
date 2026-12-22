@@ -204,7 +204,6 @@ public class OrderAdmService {
     @Transactional
     @Caching(evict = {
             @CacheEvict(value = CacheConfig.STOCK_ALERTS, allEntries = true),
-            @CacheEvict(value = CacheConfig.STOCK_LIST, allEntries = true),
             @CacheEvict(value = CacheConfig.DASHBOARD_SUMMARY, allEntries = true)
     })
     public void processOrderItems(Long orderId, OrderProcessRequest request, Long adminId) {
@@ -313,8 +312,10 @@ public class OrderAdmService {
                 // 승인 대기가 아닌 발주 등 — 이 건만 건너뛰고 나머지는 계속 처리한다
                 failures.add(BulkOrderResponse.FailedOrder.builder().orderId(orderId).reason(e.getMessage()).build());
             } catch (Exception e) {
+                // 원인은 로그에만 남기고, 화면에는 정해 둔 문구만 보낸다 (예외 문구에는 SQL·내부 정보가 들어갈 수 있다)
                 log.error("일괄 승인 중 오류 - orderId={}", orderId, e);
-                failures.add(BulkOrderResponse.FailedOrder.builder().orderId(orderId).reason("시스템 오류: " + e.getMessage()).build());
+                failures.add(BulkOrderResponse.FailedOrder.builder().orderId(orderId)
+                        .reason(ErrorCode.INTERNAL_ERROR.getMessage()).build());
             }
         }
 

@@ -63,7 +63,7 @@ public class DemoSupplySetup {
     }
 
     @Transactional
-    @CacheEvict(value = {com.jstudy.inout.common.config.CacheConfig.STOCK_ALERTS, com.jstudy.inout.common.config.CacheConfig.STOCK_LIST,
+    @CacheEvict(value = {com.jstudy.inout.common.config.CacheConfig.STOCK_ALERTS,
             com.jstudy.inout.common.config.CacheConfig.DASHBOARD_SUMMARY}, allEntries = true)
     public Result apply() {
         User admin = userRepository.findAdminUsersSortedById(PageRequest.of(0, 1)).stream().findFirst()

@@ -20,6 +20,19 @@ public class InoutException extends RuntimeException {
         this.code = code;
     }
 
+    /**
+     * 다른 예외를 잡아 바꿀 때 원래 예외를 함께 담는다. 500번대 오류는 이 원인까지 로그에 남는다
+     * (원인을 담지 않으면 AI·파일·결제 오류의 진짜 이유가 로그에서 사라진다).
+     */
+    public InoutException(ErrorCode code, Throwable cause) {
+        this(code, code.getMessage(), cause);
+    }
+
+    public InoutException(ErrorCode code, String message, Throwable cause) {
+        super(message, cause);
+        this.code = code;
+    }
+
     /** HTTP 상태 코드 */
     public int getStatus() {
         return code.getStatus();

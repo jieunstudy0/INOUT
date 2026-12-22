@@ -330,4 +330,23 @@ class OrderAdmServiceTest {
         assertThat(page.getTotalPages()).isEqualTo(2);
         assertThat(orderAdmService.getStoreOrderPage(List.of(OrderStatus.REQUESTED), null, 0, 10)).isEmpty();
     }
+
+    @Test
+    @DisplayName("일괄 승인에서 예상하지 못한 오류가 나면 화면에는 정해 둔 문구만 보내고, 나머지 발주는 계속 처리한다")
+    void bulkApprove_unexpectedError_hidesInternalMessage() {
+        given(orderApprovalTxService.processSingleOrderApproval(1L, 9L, "k1"))
+                .willThrow(new IllegalStateException("Duplicate entry 'x' for key 'uk_delivery_order' (SQL: insert into delivery ...)"));
+        given(orderApprovalTxService.processSingleOrderApproval(2L, 9L, "k2")).willReturn(true);
+
+        com.jstudy.inout.order.dto.BulkOrderResponse result = orderAdmService.bulkApproveOrders(
+                new com.jstudy.inout.order.dto.BulkOrderRequest(List.of(
+                        new com.jstudy.inout.order.dto.BulkOrderRequest.Pick(1L, "k1"),
+                        new com.jstudy.inout.order.dto.BulkOrderRequest.Pick(2L, "k2"))), 9L);
+
+        assertThat(result.getSuccessCount()).isEqualTo(1);
+        assertThat(result.getFailureCount()).isEqualTo(1);
+        String reason = result.getFailures().get(0).getReason();
+        assertThat(reason).isEqualTo(com.jstudy.inout.common.exception.ErrorCode.INTERNAL_ERROR.getMessage());
+        assertThat(reason).doesNotContain("SQL").doesNotContain("Duplicate");
+    }
 }

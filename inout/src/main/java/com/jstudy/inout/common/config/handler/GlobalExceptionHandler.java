@@ -25,6 +25,20 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(InoutException.class)
     public ResponseEntity<?> handleInoutException(InoutException exception) {
+        // 500번대는 업무 거절이 아니라 서버 쪽 문제다 (AI·결제 서비스, 파일, 빠진 설정).
+        // 500은 ERROR로, 외부 서비스·설정 문제(502·503·504)는 WARN으로 남기고, 원인을 찾을 수 있게 스택 트레이스를 함께 남긴다.
+        // 설정이 빠진 경우처럼 원인 예외가 없는 502~504는 한 줄만 남긴다 (누를 때마다 긴 기록이 쌓이지 않게).
+        int status = exception.getStatus();
+        if (status >= 500) {
+            if (status == 500) {
+                log.error("서버 오류: {}", exception.getCode().name(), exception);
+            } else if (exception.getCause() != null) {
+                log.warn("외부 서비스·설정 문제: {}", exception.getCode().name(), exception);
+            } else {
+                log.warn("외부 서비스·설정 문제: {}", exception.getCode().name());
+            }
+            return ResponseResult.fail(exception.getCode(), exception.getMessage());
+        }
         // 업무 규칙에 따른 정상 거절이라 오류 코드 이름만 남긴다. 문구에는 금액·이름이 들어갈 수 있어 남기지 않는다.
         // 다른 매장 데이터에 접근하려던 시도는 눈에 띄게 WARN으로 남긴다.
         if (exception.getCode() == ErrorCode.CROSS_STORE_FORBIDDEN) {

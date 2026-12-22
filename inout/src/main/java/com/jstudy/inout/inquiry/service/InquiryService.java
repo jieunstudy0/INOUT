@@ -78,7 +78,7 @@ public class InquiryService {
                 
             } catch (IOException e) {
                 log.error("파일 저장 실패: {}", e.getMessage(), e);
-                throw new InoutException(ErrorCode.FILE_UPLOAD_ERROR);
+                throw new InoutException(ErrorCode.FILE_UPLOAD_ERROR, e);
             }
         }
 
@@ -233,10 +233,10 @@ public class InquiryService {
             return new InquiryFileResource(resource, originalFileName, contentType);
         } catch (MalformedURLException e) {
             log.error("첨부파일 URL 생성 실패: {}", e.getMessage(), e);
-            throw new InoutException(ErrorCode.FILE_DOWNLOAD_ERROR);
+            throw new InoutException(ErrorCode.FILE_DOWNLOAD_ERROR, e);
         } catch (IOException e) {
             log.error("첨부파일 Content-Type 조회 실패: {}", e.getMessage(), e);
-            throw new InoutException(ErrorCode.FILE_DOWNLOAD_ERROR);
+            throw new InoutException(ErrorCode.FILE_DOWNLOAD_ERROR, e);
         }
     }
 

@@ -105,7 +105,7 @@ public class DeliveryService {
             Thread.sleep(1000L);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new InoutException(ErrorCode.WAYBILL_INTERRUPTED);
+            throw new InoutException(ErrorCode.WAYBILL_INTERRUPTED, e);
         }
 
         Delivery delivery = deliveryRepository.findByIdForUpdate(deliveryId)

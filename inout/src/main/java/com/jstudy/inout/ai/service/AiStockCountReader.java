@@ -150,16 +150,16 @@ public class AiStockCountReader {
             } catch (ResourceAccessException e) {
                 log.error("[재고 실사 AI] Gemini 연결 실패·시간 초과", e);
                 throw new InoutException(ErrorCode.AI_TIMEOUT,
-                        "AI 응답이 늦어 사진을 읽지 못했습니다. 다시 올리거나 실재고를 직접 입력해 주세요.");
+                        "AI 응답이 늦어 사진을 읽지 못했습니다. 다시 올리거나 실재고를 직접 입력해 주세요.", e);
             } catch (RestClientException e) {
                 log.error("[재고 실사 AI] Gemini 호출 실패", e);
-                throw new InoutException(ErrorCode.AI_API_ERROR);
+                throw new InoutException(ErrorCode.AI_API_ERROR, e);
             } catch (InoutException e) {
                 throw e;
             } catch (Exception e) {
                 // 외부 API 응답 처리 경계: 응답 형식이 달라도 500 대신 정해진 AI 오류로 돌려준다.
                 log.error("[재고 실사 AI] 응답 처리 실패", e);
-                throw new InoutException(ErrorCode.AI_PARSE_ERROR);
+                throw new InoutException(ErrorCode.AI_PARSE_ERROR, e);
             }
         }
     }
@@ -177,7 +177,7 @@ public class AiStockCountReader {
             root = objectMapper.readTree(stripCodeFence(text));
         } catch (Exception e) {
             log.error("[재고 실사 AI] JSON 파싱 실패");
-            throw new InoutException(ErrorCode.AI_PARSE_ERROR);
+            throw new InoutException(ErrorCode.AI_PARSE_ERROR, e);
         }
 
         JsonNode codeNode = root.path("sheetCode");
@@ -228,7 +228,7 @@ public class AiStockCountReader {
             Thread.sleep(millis);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new InoutException(ErrorCode.AI_INTERRUPTED);
+            throw new InoutException(ErrorCode.AI_INTERRUPTED, e);
         }
     }
 }

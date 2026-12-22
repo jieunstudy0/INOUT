@@ -43,7 +43,7 @@ public class ImageService {
 
         } catch (IOException e) {
             log.error("파일 저장 실패", e);
-            throw new InoutException(ErrorCode.FILE_UPLOAD_ERROR, "이미지 저장 중 오류가 발생했습니다.");
+            throw new InoutException(ErrorCode.FILE_UPLOAD_ERROR, "이미지 저장 중 오류가 발생했습니다.", e);
         }
     }
 }

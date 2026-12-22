@@ -34,20 +34,8 @@ public class InquiryListResponse {
                 .aiCategory(inquiry.getAiCategory())
                 .hasAiDraft(inquiry.getAiDraftAnswer() != null && !inquiry.getAiDraftAnswer().isBlank())
                 .targetType(inquiry.getTargetType() != null ? inquiry.getTargetType().name() : "ADMIN")
-                .writerRole(resolveWriterRole(inquiry))
+                .writerRole(InquiryWriterRole.of(inquiry))
                 .createdAt(inquiry.getCreatedAt())
                 .build();
-    }
-
-    private static String resolveWriterRole(Inquiry inquiry) {
-        try {
-            if (inquiry.getAuthor() != null && inquiry.getAuthor().getUserRoles() != null) {
-                boolean isOwner = inquiry.getAuthor().getUserRoles().stream()
-                        .anyMatch(ur -> ur.getRole() != null
-                                && "ROLE_OWNER".equals(ur.getRole().getRoleName()));
-                return isOwner ? "OWNER" : "EMPLOYEE";
-            }
-        } catch (Exception ignored) {}
-        return "UNKNOWN";
     }
 }

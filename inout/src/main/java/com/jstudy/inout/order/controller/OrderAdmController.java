@@ -235,7 +235,7 @@ public class OrderAdmController {
         try {
             orderAdmService.exportOrdersToExcel(response);
         } catch (IOException e) {
-            throw new InoutException(ErrorCode.EXCEL_ERROR);
+            throw new InoutException(ErrorCode.EXCEL_ERROR, e);
         }
     }
 }

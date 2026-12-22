@@ -68,7 +68,7 @@ public class AiInsightService {
             throw e;
         } catch (Exception e) {
             log.error("AI 인사이트 생성 중 오류", e);
-            throw new InoutException(ErrorCode.AI_SERVICE_ERROR);
+            throw new InoutException(ErrorCode.AI_SERVICE_ERROR, e);
         }
     }
 
@@ -168,10 +168,10 @@ public class AiInsightService {
 
         } catch (RestClientException e) {
             log.error("Gemini API 호출 실패", e);
-            throw new InoutException(ErrorCode.AI_API_ERROR);
+            throw new InoutException(ErrorCode.AI_API_ERROR, e);
         } catch (Exception e) {
             log.error("Gemini 응답 파싱 실패", e);
-            throw new InoutException(ErrorCode.AI_PARSE_ERROR);
+            throw new InoutException(ErrorCode.AI_PARSE_ERROR, e);
         }
     }
 }
