@@ -232,7 +232,7 @@ AgentService.chat(principal, request):
 | `getPendingReceipts` | 없음 | `StoreReceiptService.getPendingReceipts` | `/emp/receipts` |
 | `getStockCountSheets` | `status` | `StockCountService.getRecentSheets`, `getSheet` | `/emp/stock-counts` |
 | `getMyLeaves` | `status` (도구에서 거름) | `AnnualLeaveService.getMyLeaveList`, `getRemainingLeaveDays`, `getMyLeaveDetail` | `/emp/leaves/{id}` |
-| `getMyDeposit` | 없음 | 매장 예치금 `DepositEmpService.getMyDepositHistory` (`/api/emp/deposit`) + 내 충전 요청은 변경 요청 중 예치금 충전 카테고리만 (`ChangeRequestService.getStoreRequests`). `/api/emp/charges`는 `denyAll()`이라 쓰지 않음 | `/emp/deposit`, `/emp/requests` |
+| `getMyDeposit` | 없음 | 매장 예치금 `DepositEmpService.getMyDepositHistory` (`/api/emp/deposit`) + 내 충전 요청은 변경 요청 중 예치금 충전 카테고리만 (`ChangeRequestService.getStoreRequests`). | `/emp/deposit`, `/emp/requests` |
 | `getMyInquiries` | `target`(admin 또는 owner) | `InquiryService.getEmpInquiriesByTarget`, `getInquiryDetail` | `/emp/inquiries/{id}` |
 
 ### 점주 (`ROLE_OWNER`) · READ

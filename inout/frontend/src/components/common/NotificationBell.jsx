@@ -1,36 +1,62 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { getUnreadNotificationCount } from '../../api/notificationApi';
 
 const POLL_MS = 60_000;
+
+/*
+ * 안 읽은 개수는 화면에 종이 몇 개 있든 한 곳에서만 서버에 묻는다.
+ * 위쪽 메뉴(TopNav)는 넓은 화면용과 휴대폰용 종을 둘 다 만들어 두고 하나를 숨기므로,
+ * 종마다 따로 물으면 같은 요청이 두 번씩 나갔다(화면을 옮길 때마다, 1분마다).
+ */
+let shared = 0;
+const listeners = new Set();
+let timer = null;
+let inFlight = null;
+
+function refreshShared() {
+  if (inFlight) return inFlight;
+  inFlight = getUnreadNotificationCount()
+    .then((n) => {
+      shared = Number(n) || 0;
+      listeners.forEach((fn) => fn(shared));
+    })
+    .catch(() => {})
+    .finally(() => { inFlight = null; });
+  return inFlight;
+}
+
+function subscribe(fn) {
+  listeners.add(fn);
+  if (listeners.size === 1) {
+    timer = setInterval(refreshShared, POLL_MS);
+    window.addEventListener('focus', refreshShared);
+    window.addEventListener('inout:notifications-changed', refreshShared);
+  }
+  return () => {
+    listeners.delete(fn);
+    if (listeners.size === 0) {
+      clearInterval(timer);
+      timer = null;
+      window.removeEventListener('focus', refreshShared);
+      window.removeEventListener('inout:notifications-changed', refreshShared);
+    }
+  };
+}
 
 /**
  * 헤더 알림 종. 안 읽은 개수를 1분마다, 그리고 화면을 옮길 때마다 다시 읽는다.
  * basePath: '/admin' | '/emp' | '/owner' — 누르면 {basePath}/notifications 로 이동한다.
  */
 export default function NotificationBell({ basePath }) {
-  const [count, setCount] = useState(0);
+  const [count, setCount] = useState(shared);
   const navigate = useNavigate();
   const location = useLocation();
 
-  const refresh = useCallback(() => {
-    getUnreadNotificationCount()
-      .then((n) => setCount(Number(n) || 0))
-      .catch(() => {});
-  }, []);
+  useEffect(() => subscribe(setCount), []);
 
-  useEffect(() => {
-    refresh();
-    const timer = setInterval(refresh, POLL_MS);
-    const onFocus = () => refresh();
-    window.addEventListener('focus', onFocus);
-    window.addEventListener('inout:notifications-changed', onFocus);
-    return () => {
-      clearInterval(timer);
-      window.removeEventListener('focus', onFocus);
-      window.removeEventListener('inout:notifications-changed', onFocus);
-    };
-  }, [refresh, location.pathname]);
+  // 화면을 옮길 때마다 다시 읽는다. 종이 둘이어도 같은 순간의 요청은 하나로 합쳐진다(inFlight).
+  useEffect(() => { refreshShared(); }, [location.pathname]);
 
   return (
     <button type="button" onClick={() => navigate(`${basePath}/notifications`)}

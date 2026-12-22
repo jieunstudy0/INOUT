@@ -13,6 +13,7 @@ public enum ErrorCode {
 
     // 공통
     ALREADY_PROCESSED(409, "이미 처리된 요청입니다."),
+    BAD_REQUEST_FORMAT(400, "요청 형식이 올바르지 않습니다. 화면을 새로고침한 뒤 다시 시도해 주세요."),
     CONCURRENCY_ERROR(409, "이미 다른 요청에 의해 처리되었습니다. 새로고침 후 다시 시도해주세요."),
     CROSS_STORE_FORBIDDEN(403, "소속 매장의 정보만 처리할 수 있습니다."),
     FORBIDDEN(403, "해당 작업을 수행할 권한이 없습니다."),
@@ -20,6 +21,7 @@ public enum ErrorCode {
     INVALID_SCALE(400, "허용되지 않는 생성 배율입니다."),
     MAIL_TEMPLATE_NOT_FOUND(500, "메일 템플릿이 존재하지 않습니다."),
     MASS_DATA_SCHEMA_ERROR(500, "더미 데이터 생성에 필요한 테이블 정보를 조회하지 못했습니다."),
+    METHOD_NOT_ALLOWED(405, "지원하지 않는 요청 방식입니다."),
     NOT_OWNER(403, "본인의 정보만 처리할 수 있습니다."),
     VALIDATION_ERROR(400, "입력 데이터에 유효성 오류가 있습니다."),
 
