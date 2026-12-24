@@ -13,7 +13,6 @@ import com.jstudy.inout.common.auth.repository.StoreRepository;
 import com.jstudy.inout.common.auth.repository.UserRepository;
 import com.jstudy.inout.common.auth.repository.UserRoleRepository;
 import com.jstudy.inout.common.exception.InoutException;
-import com.jstudy.inout.common.mail.MailTemplateCacheService;
 import com.jstudy.inout.common.mail.config.MailComponent;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
@@ -36,7 +35,6 @@ class AuthServiceOwnerScopeTest {
     @Mock private RoleRepository roleRepository;
     @Mock private UserRoleRepository userRoleRepository;
     @Mock private MailComponent mailComponent;
-    @Mock private MailTemplateCacheService mailTemplateCacheService;
     @Mock private PasswordEncoder passwordEncoder;
     @Mock private StoreRepository storeRepository;
     @Mock private RefreshTokenRepository refreshTokenRepository;
@@ -44,7 +42,6 @@ class AuthServiceOwnerScopeTest {
     @BeforeEach
     void setUp() {
         ReflectionTestUtils.setField(authService, "serverUrl", "http://localhost:8080");
-        ReflectionTestUtils.setField(authService, "fromEmail", "noreply@inout.com");
     }
 
     @Test

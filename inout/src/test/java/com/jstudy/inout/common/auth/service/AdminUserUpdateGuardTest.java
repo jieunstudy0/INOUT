@@ -21,7 +21,6 @@ import com.jstudy.inout.common.auth.repository.StoreRepository;
 import com.jstudy.inout.common.auth.repository.UserRepository;
 import com.jstudy.inout.common.auth.repository.UserRoleRepository;
 import com.jstudy.inout.common.exception.InoutException;
-import com.jstudy.inout.common.mail.MailTemplateCacheService;
 import com.jstudy.inout.common.mail.config.MailComponent;
 import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
@@ -51,7 +50,6 @@ class AdminUserUpdateGuardTest {
     @Mock private RoleRepository roleRepository;
     @Mock private UserRoleRepository userRoleRepository;
     @Mock private MailComponent mailComponent;
-    @Mock private MailTemplateCacheService mailTemplateCacheService;
     @Mock private PasswordEncoder passwordEncoder;
     @Mock private StoreRepository storeRepository;
     @Mock private RefreshTokenRepository refreshTokenRepository;
