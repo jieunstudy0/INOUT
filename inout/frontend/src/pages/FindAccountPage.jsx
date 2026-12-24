@@ -136,9 +136,9 @@ export default function FindAccountPage() {
             ) : (
               <div className="text-center py-4">
                 <div className="w-16 h-16 bg-indigo-100 text-indigo-600 rounded-full flex items-center justify-center mx-auto mb-5 text-2xl shadow-inner">✉️</div>
-                <h3 className="text-lg font-bold text-slate-800 mb-2">메일 전송 완료</h3>
+                <h3 className="text-lg font-bold text-slate-800 mb-2">메일을 보내고 있습니다</h3>
                 <p className="text-xs text-slate-500 mb-8 leading-relaxed bg-slate-50 p-4 rounded-xl border border-slate-200">
-                  <strong className="text-indigo-600 font-semibold">{formData.email}</strong>(으)로<br/>비밀번호 재설정 링크를 발송했습니다.<br/>(유효시간 30분)
+                  <strong className="text-indigo-600 font-semibold">{formData.email}</strong>(으)로<br/>비밀번호 재설정 링크를 보냅니다. (유효시간 30분)<br/>몇 분이 지나도 오지 않으면 다시 요청해 주세요.
                 </p>
                 <Link to="/login" className="w-full bg-slate-800 text-white py-3.5 rounded-xl font-bold hover:bg-slate-900 active:scale-[0.98] transition-all shadow-md flex items-center justify-center">
                   로그인 화면으로

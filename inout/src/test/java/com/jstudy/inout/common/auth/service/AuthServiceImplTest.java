@@ -16,9 +16,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -28,15 +30,13 @@ import com.jstudy.inout.common.auth.dto.UserUpdate;
 import com.jstudy.inout.common.auth.entity.Role;
 import com.jstudy.inout.common.auth.entity.Store;
 import com.jstudy.inout.common.auth.entity.User;
+import com.jstudy.inout.common.auth.event.SignupMailEvent;
 import com.jstudy.inout.common.auth.repository.RoleRepository;
 import com.jstudy.inout.common.auth.repository.StoreRepository;
 import com.jstudy.inout.common.auth.repository.UserRepository;
 import com.jstudy.inout.common.auth.repository.UserRoleRepository;
 import com.jstudy.inout.common.exception.ErrorCode;
 import com.jstudy.inout.common.exception.InoutException;
-import com.jstudy.inout.common.mail.config.MailComponent;
-import com.jstudy.inout.common.mail.dto.MailTemplate;
-import com.jstudy.inout.common.mail.repository.MailTemplateRepository;
 
 @ExtendWith(MockitoExtension.class)
 class AuthServiceImplTest {
@@ -47,8 +47,7 @@ class AuthServiceImplTest {
     @Mock private UserRepository userRepository;
     @Mock private RoleRepository roleRepository;
     @Mock private UserRoleRepository userRoleRepository;
-    @Mock private MailComponent mailComponent;
-    @Mock private MailTemplateRepository mailTemplateRepository;
+    @Mock private ApplicationEventPublisher eventPublisher;
     @Mock private PasswordEncoder passwordEncoder;
     @Mock private StoreRepository storeRepository;
     @Mock private EmailVerificationService emailVerificationService;
@@ -111,7 +110,7 @@ class AuthServiceImplTest {
     }
 
     @Test
-    @DisplayName("비밀번호 초기화 요청 성공 - 존재하는 회원이면 초기화 메일이 발송된다")
+    @DisplayName("비밀번호 초기화 요청 성공 - 재설정 정보를 저장하고, 그 키가 든 링크 메일을 커밋 뒤에 보내도록 맡긴다")
     void resetPassword_Success() {
         // given
         UserPasswordResetInput request = new UserPasswordResetInput();
@@ -120,19 +119,9 @@ class AuthServiceImplTest {
         request.setPhone("010-1234-5678");
 
         User user = User.builder().email("test@test.com").name("테스터").build();
-        MailTemplate template = MailTemplate.builder()
-                .sendEmail("admin@test.com")
-                .sendUserName("관리자")
-                .title("비밀번호 초기화")
-                .contents("링크: {SERVER_URL}/reset/{RESET_PASSWORD_KEY}")
-                .build();
 
         given(userRepository.findByEmailAndNameAndPhone(request.getEmail(), request.getName(), request.getPhone()))
                 .willReturn(Optional.of(user));
-        given(mailTemplateRepository.findByTemplateId("USER_RESET_PASSWORD"))
-                .willReturn(Optional.of(template));
-        given(mailComponent.send(anyString(), anyString(), anyString(), anyString(), anyString(), anyString()))
-                .willReturn(true);
 
         // when
         authService.resetPassword(request);
@@ -140,6 +129,11 @@ class AuthServiceImplTest {
         // then
         assertThat(user.isPasswordResetYn()).isTrue();
         assertThat(user.getPasswordResetKey()).isNotNull();
+        ArgumentCaptor<SignupMailEvent> mail = ArgumentCaptor.forClass(SignupMailEvent.class);
+        verify(eventPublisher).publishEvent(mail.capture());
+        assertThat(mail.getValue().toEmail()).isEqualTo("test@test.com");
+        assertThat(mail.getValue().contents()).contains("http://localhost:8080/reset-password?key=" + user.getPasswordResetKey());
+        assertThat(mail.getValue().title()).as("제목은 로그에 남는다").doesNotContain(user.getPasswordResetKey());
     }
     
     @Test

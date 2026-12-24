@@ -9,6 +9,8 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
+import org.springframework.web.util.HtmlUtils;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 
@@ -22,6 +24,7 @@ import com.jstudy.inout.common.auth.entity.Store;
 import com.jstudy.inout.common.auth.entity.User;
 import com.jstudy.inout.common.auth.entity.UserRole;
 import com.jstudy.inout.common.auth.entity.UserStatus;
+import com.jstudy.inout.common.auth.event.SignupMailEvent;
 import com.jstudy.inout.common.auth.repository.RoleRepository;
 import com.jstudy.inout.common.auth.repository.StoreRepository;
 import com.jstudy.inout.common.auth.repository.UserRepository;
@@ -30,9 +33,6 @@ import com.jstudy.inout.common.auth.util.UserDisplayNames;
 import com.jstudy.inout.common.exception.ErrorCode;
 import com.jstudy.inout.common.exception.InoutException;
 import com.jstudy.inout.common.exception.UserNotFoundException;
-import com.jstudy.inout.common.mail.config.MailComponent;
-import com.jstudy.inout.common.mail.dto.MailTemplate;
-import com.jstudy.inout.common.mail.repository.MailTemplateRepository;
 import com.jstudy.inout.common.auth.dto.UserProfileResponse;
 import com.jstudy.inout.common.auth.dto.UserProfileUpdateRequest;
 import lombok.RequiredArgsConstructor;
@@ -47,18 +47,14 @@ public class AuthServiceImpl implements AuthService {
     private final UserRepository userRepository;
     private final RoleRepository roleRepository;
     private final UserRoleRepository userRoleRepository;
-    private final MailComponent mailComponent;
-    private final MailTemplateRepository mailTemplateRepository;
     private final PasswordEncoder passwordEncoder;
     private final StoreRepository storeRepository;
     private final EmailVerificationService emailVerificationService;
     private final SignupRequestService signupRequestService;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Value("${app.server-url:http://localhost:8080}")
     private String serverUrl;
-
-    @Value("${app.mail.from-email:noreply@inout.com}")
-    private String fromEmail;
 
     @Transactional
     @Override
@@ -113,18 +109,10 @@ public class AuthServiceImpl implements AuthService {
         user.setPasswordResetInfo(passwordResetKey);
         userRepository.save(user);
 
-        MailTemplate mailTemplate = mailTemplateRepository.findByTemplateId("USER_RESET_PASSWORD")
-            .orElseThrow(() -> new InoutException(ErrorCode.MAIL_TEMPLATE_NOT_FOUND));
-
-        String fromEmail = mailTemplate.getSendEmail();
-        String fromUserName = mailTemplate.getSendUserName();
-        String title = mailTemplate.getTitle().replaceAll("\\{USER_NAME\\}", user.getName());
-        String contents = mailTemplate.getContents()
-            .replaceAll("\\{USER_NAME\\}", user.getName())
-            .replaceAll("\\{SERVER_URL\\}", serverUrl)
-            .replaceAll("\\{RESET_PASSWORD_KEY\\}", passwordResetKey);
-
-        mailComponent.send(fromEmail, fromUserName, user.getEmail(), user.getName(), title, contents);
+        String link = serverUrl + "/reset-password?key=" + passwordResetKey;
+        eventPublisher.publishEvent(new SignupMailEvent(user.getEmail(), user.getName(), "[INOUT] 비밀번호 재설정", // 제목은 발송 실패 로그에 남으므로 링크를 넣지 않는다
+                HtmlUtils.htmlEscape(user.getName()) + "님, 아래 링크에서 비밀번호를 다시 정해 주세요.<br><br><a href=\"" + link + "\">비밀번호 재설정하기</a><br><br>"
+                        + User.PASSWORD_RESET_VALID_MINUTES + "분 안에 열어야 합니다. 본인이 요청하지 않았다면 이 메일을 무시해 주세요."));
     }
 
     @Transactional

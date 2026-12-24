@@ -19,7 +19,6 @@ public enum ErrorCode {
     FORBIDDEN(403, "해당 작업을 수행할 권한이 없습니다."),
     INTERNAL_ERROR(500, "서버 내부에서 예상치 못한 오류가 발생했습니다. 잠시 후 다시 시도해 주세요."),
     INVALID_SCALE(400, "허용되지 않는 생성 배율입니다."),
-    MAIL_TEMPLATE_NOT_FOUND(500, "메일 템플릿이 존재하지 않습니다."),
     MASS_DATA_SCHEMA_ERROR(500, "더미 데이터 생성에 필요한 테이블 정보를 조회하지 못했습니다."),
     METHOD_NOT_ALLOWED(405, "지원하지 않는 요청 방식입니다."),
     NOT_OWNER(403, "본인의 정보만 처리할 수 있습니다."),

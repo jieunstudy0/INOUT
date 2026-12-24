@@ -2,6 +2,11 @@ package com.jstudy.inout.common.auth.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.timeout;
+import static org.mockito.Mockito.verify;
 
 import com.jstudy.inout.common.auth.dto.SignupApprovalDto;
 import com.jstudy.inout.common.auth.dto.UserInput;
@@ -106,6 +111,28 @@ class SignupApprovalFlowTest {
         assertThat(row.requestedRole()).isEqualTo("OWNER");
         assertThat(row.requestedStoreId()).isEqualTo(store.getId());
         assertThat(row.requestedStoreName()).isEqualTo(store.getName());
+    }
+
+    @Test
+    @DisplayName("비밀번호 찾기: 메일 서버가 실패해도 오류로 끝나지 않고, 저장된 링크로 비밀번호를 바꿀 수 있다")
+    void resetPassword_mailFails_stillSaved() {
+        String email = signup("reset");
+        User before = load(email);
+        org.mockito.BDDMockito.given(mailComponent.send(any(), any(), eq(email), any(), eq("[INOUT] 비밀번호 재설정"), any()))
+                .willThrow(new RuntimeException("메일 발송에 실패했습니다."));
+        com.jstudy.inout.common.auth.dto.UserPasswordResetInput input = new com.jstudy.inout.common.auth.dto.UserPasswordResetInput();
+        input.setEmail(email);
+        input.setName(before.getName());
+        input.setPhone(before.getPhone());
+
+        authService.resetPassword(input);
+
+        String key = load(email).getPasswordResetKey();
+        assertThat(key).isNotNull();
+        verify(mailComponent, timeout(5000)).send(any(), any(), eq(email), any(), eq("[INOUT] 비밀번호 재설정"),
+                contains("/reset-password?key=" + key));
+        authService.completePasswordReset(key, "newPassword123!");
+        assertThat(passwordEncoder.matches("newPassword123!", load(email).getPassword())).isTrue();
     }
 
     @Test
