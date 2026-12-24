@@ -41,7 +41,7 @@ INOUT에는 Gemini 기반 AI 기능이 이미 세 개 있다. 모두 **코드가
 | 운영 인사이트 리포트 | `AiInsightService` | 본사 버튼 `GET /api/admin/ai/insight` | 그대로 둠 |
 | 본사 자동 발주 초안 | `AiAutoOrderService` | 본사 버튼 또는 매일 0시 스케줄러 | 그대로 둠, 본사 초안 도구에서 호출 |
 | CS 분류·답변 초안 | `AiCsService` | 본사 버튼 또는 10분마다 스케줄러 | 그대로 둠, 본사 초안 도구에서 호출 |
-| 직원 AI 발주 추천 | `StockEmpService.getAiStockSuggestions` | `GET /api/emp/stocks/ai-suggestions` | 그대로 둠, 직원 조회 도구에서 호출 |
+| 직원 AI 발주 추천 | `StockEmpService.getAiStockSuggestions` | `GET /api/emp/stocks/ai-suggestions` | 우리 매장 재고 기준으로 계산, 직원 조회 도구에서 호출 |
 
 ### 재사용할 기존 구조
 

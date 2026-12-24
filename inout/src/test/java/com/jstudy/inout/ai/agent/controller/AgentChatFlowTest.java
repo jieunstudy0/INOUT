@@ -140,6 +140,7 @@ class AgentChatFlowTest {
         em.persist(item);
         StoreStock stock = StoreStock.create(store, item);
         stock.increase(2);
+        stock.changeSettings(5, null);
         em.persist(stock);
         OrderRequest order = OrderRequest.builder().requestUser(employee).status(OrderStatus.APPROVED).totalPrice(3_000L)
                 .requestDate(LocalDateTime.now()).receiverName("받는이").receiverPhone(PHONE).destinationAddress(ADDRESS)

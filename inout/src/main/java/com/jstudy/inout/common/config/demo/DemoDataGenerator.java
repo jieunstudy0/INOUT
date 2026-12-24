@@ -149,7 +149,8 @@ public class DemoDataGenerator {
     public Map<String, String> renamedSheetCodes() {
         return Map.copyOf(renamedSheetCodes);
     }
-    private final LocalDateTime now = LocalDateTime.now();
+    /** 데모 데이터의 "지금". 매일 새로 만들므로 만들 때마다 정한다 (필드에서 한 번만 정하면 서버를 켠 날짜에 머문다) */
+    private LocalDateTime now;
 
     /** 생성 시각을 옮길 행 */
     private record HqUsage(Long itemId, Long historyId, int quantity, LocalDateTime at) {
@@ -193,6 +194,11 @@ public class DemoDataGenerator {
     // ── 전체 순서 ─────────────────────────────────────────────
 
     public void generate() {
+        generate(LocalDateTime.now());
+    }
+
+    void generate(LocalDateTime at) {
+        now = at;
         random = new Random(20261124L);
         backdates.clear();
         deferredUpdates.clear();
@@ -219,11 +225,10 @@ public class DemoDataGenerator {
         }
         settleHqStock(items);
         em.flush();
-        for (Branch branch : branches) {
-            receiveAndUse(branch, items);
+        for (int b = 0; b < branches.size(); b++) {
+            storeStockHistory(branches.get(b), b);
         }
         for (int b = 0; b < branches.size(); b++) {
-            stockCounts(branches.get(b), b);
             changeRequests(branches.get(b), b, admin);
             leaves(branches.get(b), b);
             charges(branches.get(b), b, admin);
@@ -233,6 +238,7 @@ public class DemoDataGenerator {
 
         em.flush();
         applyBackdates();
+        settleDepositBalances();
         em.clear();
         log.info("[데모 데이터] 매장 {}곳 · 상품 {}종 · 발주 {}건을 만들었습니다.",
                 branches.size(), items.size(), orderRequestRepository.count());
@@ -345,13 +351,15 @@ public class DemoDataGenerator {
         for (Plan plan : plans) {
             User requester = branch.emp(n++);
             // 오늘 발주는 시각을 더해도 지금보다 미래가 되지 않게 (기안 ≤ 3시간 전, 결제 ≤ 2시간 전, 승인 ≤ 1시간 전)
-            LocalDateTime requested = notAfter(daysAgo(plan.daysAgo(), 9 + random.nextInt(8)), now.minusHours(3));
+            // 밤 12시에 만들면 3시간 전은 어제라, 오늘 발주는 오늘 0시보다 앞서지 않게 한다 (대시보드의 "오늘 들어온 발주")
+            LocalDateTime dayStart = now.toLocalDate().minusDays(plan.daysAgo()).atStartOfDay();
+            LocalDateTime requested = notBefore(notAfter(daysAgo(plan.daysAgo(), 9 + random.nextInt(8)), now.minusHours(3)), dayStart);
             Map<Item, Integer> lines = pickLines(items, plan.daysAgo() >= 10 ? 4 : 3);
             long total = lines.entrySet().stream().mapToLong(e -> e.getKey().getUnitPrice() * e.getValue()).sum();
 
             boolean paid = plan.status() != OrderStatus.REQUESTED && plan.status() != OrderStatus.CANCELLED;
-            LocalDateTime paidAt = notAfter(requested.plusHours(1 + random.nextInt(3)), now.minusHours(2));
-            LocalDateTime decidedAt = notAfter(paidAt.plusHours(2 + random.nextInt(4)), now.minusHours(1));
+            LocalDateTime paidAt = notBefore(notAfter(requested.plusHours(1 + random.nextInt(3)), now.minusHours(2)), requested);
+            LocalDateTime decidedAt = notBefore(notAfter(paidAt.plusHours(2 + random.nextInt(4)), now.minusHours(1)), paidAt);
 
             OrderRequest order = orderRequestRepository.save(OrderRequest.builder()
                     .requestUser(requester)
@@ -489,18 +497,42 @@ public class DemoDataGenerator {
 
     // ── 수령 확인·매장 재고 사용 ──────────────────────────────
 
+    /** 매장 재고를 바꾸는 일 하나와 그 시각 */
+    private record StockStep(LocalDateTime at, Runnable run) {
+    }
+
     /**
+     * 매장 재고의 수령·사용·조정·실사를 날짜 순서대로 만든다.
+     * 종류별로 만들고 날짜만 옮기면 '처리 후' 수량과 이력의 순서가 날짜와 어긋난다.
      * 완료된 배송은 4일 이전 것까지 수령 확인한다 (최근 2건과 배송 중 1건은 수령 대기로 남긴다).
-     * 수령 뒤에는 위치·안전재고를 정하고, 지난 며칠 동안 직원이 쓴 기록을 남긴다.
      */
-    private void receiveAndUse(Branch branch, Map<String, Item> items) {
+    private void storeStockHistory(Branch branch, int b) {
+        List<StockStep> steps = new ArrayList<>();
+        addReceipts(steps, branch);
+        // 매장 사용: 어제까지 하루 네 번, 오늘은 두 품목 (실사표 대상인 '최근 사용'이 늘 생기게 한다)
+        for (int day = 8; day >= 1; day--) {
+            for (int i = 0; i < 4; i++) {
+                User emp = branch.emp(day + i);
+                steps.add(new StockStep(daysAgo(day, 11 + random.nextInt(8)), () -> useOne(branch, emp)));
+            }
+        }
+        steps.add(new StockStep(now.minusHours(2), () -> useForToday(branch)));
+        steps.add(new StockStep(daysAgo(3, 18), () -> discardOne(branch)));
+        addStockCounts(steps, branch, b);
+
+        steps.stream().sorted(java.util.Comparator.comparing(StockStep::at)).forEach(step -> {
+            step.run().run();
+            backdateNewHistories(branch, step.at());
+        });
+    }
+
+    private void addReceipts(List<StockStep> steps, Branch branch) {
         List<OrderRequest> orders = orderRequestRepository.findAll().stream()
                 .filter(o -> o.getRequestUser().getStore() != null
                         && o.getRequestUser().getStore().getId().equals(branch.store().getId()))
                 .filter(o -> o.getStatus() == OrderStatus.APPROVED)
                 .sorted((a, c) -> a.getRequestDate().compareTo(c.getRequestDate()))
                 .toList();
-
         int k = 0;
         for (OrderRequest order : orders) {
             Delivery delivery = deliveryRepository.findByOrderRequest_Id(order.getId()).orElseThrow();
@@ -517,49 +549,53 @@ public class DemoDataGenerator {
                 lines.add(new ReceiveLine(d.getOrderDetailId(), qty));
             }
             User receiver = branch.emp(k++);
-            storeReceiptService.receive(receiver.getId(), order.getId(), new ReceiveRequest(lines));
             LocalDateTime receivedAt = delivery.getDeliveredAt().plusMinutes(40);
-            backdateNewHistories(branch, receivedAt);
-            defer("UPDATE `delivery` SET `received_at` = ? WHERE `delivery_id` = ?", receivedAt, delivery.getId());
+            steps.add(new StockStep(receivedAt, () -> {
+                storeReceiptService.receive(receiver.getId(), order.getId(), new ReceiveRequest(lines));
+                defer("UPDATE `delivery` SET `received_at` = ? WHERE `delivery_id` = ?", receivedAt, delivery.getId());
+                settingsForNewStocks(branch);
+            }));
         }
+    }
 
-        // 보관 위치·안전재고
-        List<StockResponse> stocks = storeStockService.getStoreStocks(branch.owner().getId());
-        for (StockResponse s : stocks) {
+    /** 처음 받은 상품의 보관 위치·안전재고를 점주가 정한다 */
+    private void settingsForNewStocks(Branch branch) {
+        for (StockResponse s : storeStockService.getStoreStocks(branch.owner().getId())) {
+            if (s.getMinStockLevel() > 0) {
+                continue;
+            }
             DemoCatalog.Product pr = product(s.getItemName());
             // 비싼 박스 상품(컵·생지 등)은 한 번에 2~4박스만 받으므로 안전재고 1, 자주 쓰는 낱개 상품은 4
             int min = pr == null ? 2 : pr.price() > 30_000 ? 1 : (STAPLES.contains(pr.key()) ? 4 : 2);
             storeStockService.updateSettings(branch.owner().getId(), s.getStoreStockId(),
                     new SettingsRequest(min, pr == null ? null : pr.location()));
         }
+    }
 
-        // 지난 6일 동안의 사용 기록 (오늘 것도 몇 건 → '최근 사용'으로 실사표에 오른다)
-        stocks = storeStockService.getStoreStocks(branch.owner().getId());
-        for (int day = 6; day >= 0; day--) {
-            int index = 0;
-            for (StockResponse s : stocks) {
-                StockResponse current = storeStockService.getStoreStock(branch.owner().getId(), s.getStoreStockId());
-                // 오늘은 앞의 두 품목을 꼭 쓴다 → 실사표 대상('최근 사용')이 늘 생겨 실사표 만들기가 실패하지 않는다
-                boolean mustUse = day == 0 && index++ < 2;
-                // 안전재고 가까이 내려간 품목은 더 쓰지 않는다 → 대부분은 넉넉하고 몇 품목만 부족하게 보인다
-                int floor = current.getMinStockLevel() == null ? 1 : current.getMinStockLevel() + 1;
-                if (current.getQuantity() <= 1 || (!mustUse && (current.getQuantity() <= floor || random.nextInt(10) < 7))) {
-                    continue;
-                }
-                int qty = Math.min(current.getQuantity() - 1, 1 + random.nextInt(2));
-                User emp = branch.emp(day + s.getStoreStockId().intValue());
-                storeStockService.use(emp.getId(), new UseRequest(s.getItemId(), qty, day == 0 ? "오픈 준비" : "영업 중 사용"));
-                backdateNewHistories(branch, day == 0 ? now.minusHours(2) : daysAgo(day, 11 + random.nextInt(8)));
-            }
+    /** 한 번에 1~2개를 쓰되 안전재고까지 내려가지는 않게 한다 → 대부분은 넉넉하고 몇 품목만 부족하게 보인다 */
+    private void useOne(Branch branch, User emp) {
+        List<StockResponse> usable = storeStockService.getStoreStocks(branch.owner().getId()).stream()
+                .filter(s -> s.getQuantity() > s.getMinStockLevel() + 2).toList();
+        if (usable.isEmpty()) {
+            return;
         }
+        StockResponse s = usable.get(random.nextInt(usable.size()));
+        storeStockService.use(emp.getId(), new UseRequest(s.getItemId(), 1 + random.nextInt(2), "영업 중 사용"));
+    }
 
-        // 점주 조정 1건 (파손 폐기)
-        stocks = storeStockService.getStoreStocks(branch.owner().getId());
-        stocks.stream().filter(s -> s.getQuantity() >= 3).findFirst().ifPresent(s -> {
-            storeStockService.adjust(branch.owner().getId(),
-                    new AdjustRequest(s.getItemId(), s.getQuantity() - 1, "운반 중 파손 1개 폐기"));
-            backdateNewHistories(branch, daysAgo(3, 18));
-        });
+    private void useForToday(Branch branch) {
+        storeStockService.getStoreStocks(branch.owner().getId()).stream()
+                .filter(s -> s.getQuantity() > 1).limit(2)
+                .forEach(s -> storeStockService.use(branch.emp(s.getStoreStockId().intValue()).getId(),
+                        new UseRequest(s.getItemId(), 1, "오픈 준비")));
+    }
+
+    /** 점주 조정 1건 (파손 폐기) */
+    private void discardOne(Branch branch) {
+        storeStockService.getStoreStocks(branch.owner().getId()).stream()
+                .filter(s -> s.getQuantity() >= 3).findFirst()
+                .ifPresent(s -> storeStockService.adjust(branch.owner().getId(),
+                        new AdjustRequest(s.getItemId(), s.getQuantity() - 1, "운반 중 파손 1개 폐기")));
     }
 
     // ── 재고 실사 ─────────────────────────────────────────────
@@ -567,33 +603,34 @@ public class DemoDataGenerator {
     /**
      * 1주 전 실사(승인 완료), 3일 전 실사(매장 2곳은 반려), 어제 제출된 실사(승인 대기), 오늘 아침 실사표(작성 중).
      */
-    private void stockCounts(Branch branch, int b) {
-        Long weekAgo = countSheet(branch, daysAgo(7, 9));
-        if (weekAgo != null) {
-            submitCount(branch, weekAgo, 1, daysAgo(7, 21));
-            stockCountService.approve(weekAgo, branch.owner().getId());
-            backdate("stock_count_sheet", "sheet_id", weekAgo, daysAgo(7, 9));
-            backdateNewHistories(branch, daysAgo(7, 22));
-        }
-        Long threeDays = countSheet(branch, daysAgo(3, 9));
-        if (threeDays != null) {
-            submitCount(branch, threeDays, 2, daysAgo(3, 21));
+    private void addStockCounts(List<StockStep> steps, Branch branch, int b) {
+        addCount(steps, branch, daysAgo(7, 9), 1, daysAgo(7, 21), daysAgo(7, 22),
+                id -> stockCountService.approve(id, branch.owner().getId()));
+        addCount(steps, branch, daysAgo(3, 9), 2, daysAgo(3, 21), daysAgo(3, 22), id -> {
             if (b % 2 == 1) {
-                stockCountService.reject(threeDays, branch.owner().getId(), "원두 수량이 어제 수령분과 맞지 않습니다. 창고 안쪽까지 다시 세어 주세요.");
+                stockCountService.reject(id, branch.owner().getId(), "원두 수량이 어제 수령분과 맞지 않습니다. 창고 안쪽까지 다시 세어 주세요.");
             } else {
-                stockCountService.approve(threeDays, branch.owner().getId());
-                backdateNewHistories(branch, daysAgo(3, 22));
+                stockCountService.approve(id, branch.owner().getId());
             }
+        });
+        addCount(steps, branch, daysAgo(1, 9), 3, daysAgo(1, 21), null, null);   // 점주 승인 대기
+        LocalDateTime today = now.minusHours(Math.min(3, now.getHour()));
+        steps.add(new StockStep(today, () -> countSheet(branch, today)));   // 오늘 아침 실사표 (작성 중)
+    }
+
+    /** 실사표 만들기 → 직원 제출 → 점주 처리. 점주 처리가 없으면 승인 대기로 남는다 */
+    private void addCount(List<StockStep> steps, Branch branch, LocalDateTime createdAt, int seed, LocalDateTime submittedAt,
+                          LocalDateTime decidedAt, java.util.function.Consumer<Long> decide) {
+        Long[] sheetId = new Long[1];
+        steps.add(new StockStep(createdAt, () -> sheetId[0] = countSheet(branch, createdAt)));
+        steps.add(new StockStep(submittedAt, () -> submitCount(branch, sheetId[0], seed, submittedAt)));
+        if (decide != null) {
+            steps.add(new StockStep(decidedAt, () -> decide.accept(sheetId[0])));
         }
-        Long yesterday = countSheet(branch, daysAgo(1, 9));
-        if (yesterday != null) {
-            submitCount(branch, yesterday, 3, daysAgo(1, 21));   // 점주 승인 대기
-        }
-        countSheet(branch, now.minusHours(Math.min(3, now.getHour())));   // 오늘 아침 실사표 (작성 중)
     }
 
     /**
-     * 실사표를 만든다. 오늘 사용 기록을 꼭 남겨 두어 대상이 비지 않는다.
+     * 실사표를 만든다. 그 전에 사용 기록을 남겨 두어 대상이 비지 않는다.
      * (같은 트랜잭션 안에서 서비스 예외를 잡으면 전체가 롤백되므로, 실패하지 않게 조건을 맞춘다)
      */
     private Long countSheet(Branch branch, LocalDateTime at) {
@@ -919,6 +956,24 @@ public class DemoDataGenerator {
         backdates.add(new Backdate(table, "history_id", column, historyId, at));
     }
 
+    /**
+     * 예치금 거래의 '거래 후 잔액'을 날짜 순서대로 다시 매긴다.
+     * 거래를 만든 순서와 옮긴 날짜의 순서가 달라(충전은 발주를 다 만든 뒤 만든다), 만들 때의 잔액을 두면 이력이 어긋나 보인다.
+     */
+    private void settleDepositBalances() {
+        Map<Long, Long> balances = new HashMap<>();
+        for (Map<String, Object> row : jdbc.queryForList(
+                "SELECT `id`, `deposit_account_id`, `type`, `amount` FROM `deposit_history` ORDER BY `created_at`, `id`")) {
+            long amount = ((Number) row.get("amount")).longValue();
+            boolean out = switch (TransactionType.valueOf((String) row.get("type"))) {
+                case PAYMENT, CARD_CANCEL -> true;
+                case CHARGE, REFUND, CARD_CANCEL_REVERT -> false;
+            };
+            long balance = balances.merge(((Number) row.get("deposit_account_id")).longValue(), out ? -amount : amount, Long::sum);
+            jdbc.update("UPDATE `deposit_history` SET `balance_after` = ? WHERE `id` = ?", balance, row.get("id"));
+        }
+    }
+
     /** 서비스가 "지금"으로 남긴 생성 시각을 계획한 시각으로 옮긴다 */
     private void applyBackdates() {
         for (Backdate d : backdates) {
@@ -940,14 +995,18 @@ public class DemoDataGenerator {
         log.info("[데모 데이터] 생성 시각 {}건·처리 시각 {}건을 지난 날짜로 옮겼습니다.", backdates.size(), deferredUpdates.size());
     }
 
-    /**
-     * JDBC로 직접 쓸 시각. DB 연결이 serverTimezone=UTC라 LocalDateTime을 그대로 넘기면 시간대 변환 없이 저장되고,
-     * JPA가 읽을 때는 한국 시각으로 바꿔 9시간 뒤로 보인다. Timestamp로 넘겨 JPA가 쓸 때와 똑같이 변환되게 한다.
-     */
     private static LocalDateTime notAfter(LocalDateTime t, LocalDateTime limit) {
         return t.isAfter(limit) ? limit : t;
     }
 
+    private static LocalDateTime notBefore(LocalDateTime t, LocalDateTime limit) {
+        return t.isBefore(limit) ? limit : t;
+    }
+
+    /**
+     * JDBC로 직접 쓸 시각. DB 연결이 serverTimezone=UTC라 LocalDateTime을 그대로 넘기면 시간대 변환 없이 저장되고,
+     * JPA가 읽을 때는 한국 시각으로 바꿔 9시간 뒤로 보인다. Timestamp로 넘겨 JPA가 쓸 때와 똑같이 변환되게 한다.
+     */
     static java.sql.Timestamp sqlTime(LocalDateTime t) {
         return t == null ? null : java.sql.Timestamp.valueOf(t);
     }

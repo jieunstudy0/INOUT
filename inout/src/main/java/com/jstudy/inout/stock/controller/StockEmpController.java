@@ -49,14 +49,15 @@ public class StockEmpController {
     }
 
     @Operation(summary = "AI 스마트 발주 추천",
-               description = "최근 7일 판매 속도와 안전재고를 분석하여 발주가 시급한 상품과 추천 수량을 반환합니다.")
+               description = "우리 매장 재고와 최근 7일 사용량, 아직 받지 않은 발주로 곧 떨어질 상품과 추천 수량을 계산합니다. 본사에 남은 수량을 넘지 않습니다.")
     @ApiResponse(responseCode = "200", description = "추천 목록 반환")
     @GetMapping("/ai-suggestions")
     @PreAuthorize("hasAnyRole('EMPLOYEE', 'ADMIN')")
     public ResponseEntity<?> getAiStockSuggestions(
+            @AuthenticationPrincipal CustomUserDetails principal,
             @RequestParam(name = "limit", defaultValue = "8") int limit) {
         return ResponseResult.success("AI 스마트 발주 추천을 불러왔습니다.",
-                stockEmpService.getAiStockSuggestions(limit));
+                stockEmpService.getAiStockSuggestions(principal.getUser().getId(), limit));
     }
 
     @Operation(summary = "직원용 상품 상세 조회",

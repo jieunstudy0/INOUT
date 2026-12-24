@@ -14,9 +14,9 @@ public class DummyDataScheduler {
 
     private final DummyDataService dummyDataService;
 
-    @Scheduled(cron = "0 0 4 * * *")
-    public void resetDummyDataEveryMorning() {
-        log.info("⏰ 매일 새벽 4시 정기 작업: 데모 데이터 리셋을 시작합니다.");
+    @Scheduled(cron = "0 0 0 * * *", zone = "Asia/Seoul")
+    public void resetDummyDataEveryMidnight() {
+        log.info("⏰ 매일 밤 12시 정기 작업: 데모 데이터 리셋을 시작합니다.");
         try {
             dummyDataService.clearAllData();      
             dummyDataService.generateDummyData(); 
