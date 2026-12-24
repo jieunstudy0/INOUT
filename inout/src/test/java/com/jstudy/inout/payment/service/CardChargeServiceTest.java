@@ -39,6 +39,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -358,6 +359,148 @@ class CardChargeServiceTest {
         CardChargeDto.Prepared p = cardChargeService.prepare(owner.getId(), AMOUNT, null);
         expireScheduler.expireBefore(LocalDateTime.now().minusHours(CardChargeExpireScheduler.EXPIRE_HOURS));
         assertThat(status(p.getOrderId())).isEqualTo(CardChargeStatus.READY);
+    }
+
+    // ── '승인 중'에 멈춘 주문 자동 마무리 ──────────────────────────
+
+    @Autowired private CardChargeReconcileScheduler reconcileScheduler;
+
+    @Test
+    @DisplayName("승인 중에 멈춘 주문이 결제사에서 승인돼 있으면 예치금에 한 번만 더하고, 승인을 새로 보내지 않는다")
+    void reconcile_approved_chargesOnce() {
+        String orderId = stuckOrder(PAYMENT_KEY);
+        record(PAYMENT_KEY, orderId, "DONE", AMOUNT, AMOUNT);
+
+        assertThat(reconcileAll()).isEqualTo(1);
+        assertThat(reconcileAll()).as("이미 끝난 주문은 다시 보지 않는다").isZero();
+
+        assertThat(status(orderId)).isEqualTo(CardChargeStatus.DONE);
+        assertThat(balance()).isEqualTo(INITIAL_BALANCE + AMOUNT);
+        assertThat(histories()).hasSize(1);
+        verify(gateway, times(1)).confirm(anyString(), anyString(), anyLong());   // 점주가 처음 보낸 것뿐
+    }
+
+    @Test
+    @DisplayName("자동 마무리와 점주의 다시 확인이 겹쳐도 한 번만 충전된다")
+    void reconcile_withOwnerRetry_chargesOnce() throws Exception {
+        String orderId = stuckOrder(PAYMENT_KEY);
+        PaymentLookup done = new PaymentLookup(orderId, "DONE", AMOUNT, AMOUNT, approval(AMOUNT), List.of());
+        CyclicBarrier bothLookedUp = new CyclicBarrier(2);   // 둘 다 "승인됨"을 읽은 뒤에 충전으로 넘어가게 한다
+        when(gateway.lookup(PAYMENT_KEY)).thenAnswer(inv -> {
+            bothLookedUp.await(20, TimeUnit.SECONDS);
+            return Optional.of(done);
+        });
+
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        Future<Integer> auto = pool.submit(this::reconcileAll);
+        Future<CardChargeDto.Result> retry =
+                pool.submit(() -> cardChargeService.confirm(owner.getId(), PAYMENT_KEY, orderId, AMOUNT));
+        pool.shutdown();
+
+        assertThat(auto.get(30, TimeUnit.SECONDS)).isEqualTo(1);
+        assertThat(retry.get(30, TimeUnit.SECONDS).getStatus()).isEqualTo(CardChargeStatus.DONE);
+        assertThat(balance()).isEqualTo(INITIAL_BALANCE + AMOUNT);
+        assertThat(histories()).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("결제사 기록이 만료나 전액 취소면 실패로 닫고 예치금은 그대로다")
+    void reconcile_expiredOrCanceled_fails() {
+        String expired = stuckOrder("pay_expired");
+        String canceled = stuckOrder("pay_canceled");
+        record("pay_expired", expired, "EXPIRED", AMOUNT, AMOUNT);
+        record("pay_canceled", canceled, "CANCELED", AMOUNT, 0);
+
+        assertThat(reconcileAll()).isEqualTo(2);
+
+        assertThat(status(expired)).isEqualTo(CardChargeStatus.FAILED);
+        assertThat(status(canceled)).isEqualTo(CardChargeStatus.FAILED);
+        assertThat(balance()).isEqualTo(INITIAL_BALANCE);
+    }
+
+    @Test
+    @DisplayName("금액이나 주문번호가 다르거나 아직 진행 중이면 충전도 실패 처리도 하지 않는다")
+    void reconcile_unclear_keepsConfirming() {
+        String amountDiffers = stuckOrder("pay_amount");
+        String otherOrder = stuckOrder("pay_other");
+        String inProgress = stuckOrder("pay_progress");
+        record("pay_amount", amountDiffers, "DONE", AMOUNT + 1, AMOUNT + 1);
+        record("pay_other", "DEP-OTHER", "DONE", AMOUNT, AMOUNT);
+        record("pay_progress", inProgress, "IN_PROGRESS", AMOUNT, AMOUNT);
+
+        assertThat(reconcileAll()).isZero();
+
+        assertThat(List.of(status(amountDiffers), status(otherOrder), status(inProgress)))
+                .containsOnly(CardChargeStatus.CONFIRMING);
+        assertThat(balance()).isEqualTo(INITIAL_BALANCE);
+    }
+
+    @Test
+    @DisplayName("한 건의 조회나 충전이 실패해도 나머지는 마무리하고, 실패한 건은 다음 차례에 끝낸다")
+    void reconcile_oneFails_othersContinue() {
+        String lookupFails = stuckOrder("pay_down");
+        String chargeFails = stuckOrder("pay_db");
+        String fine = stuckOrder("pay_ok");
+        when(gateway.lookup("pay_down")).thenThrow(new PaymentGatewayException("NETWORK_ERROR", "연결 실패", false));
+        record("pay_db", chargeFails, "DONE", AMOUNT, AMOUNT);
+        record("pay_ok", fine, "DONE", AMOUNT, AMOUNT);
+        doThrow(new IllegalStateException("DB 오류")).doCallRealMethod()
+                .when(depositService).chargeStore(any(), anyLong(), anyLong(), anyLong(), anyLong(), any(), any());
+
+        assertThat(reconcileAll()).isEqualTo(1);
+        assertThat(status(lookupFails)).isEqualTo(CardChargeStatus.CONFIRMING);
+        assertThat(status(chargeFails)).as("완료 표시도 함께 되돌아간다").isEqualTo(CardChargeStatus.CONFIRMING);
+        assertThat(status(fine)).isEqualTo(CardChargeStatus.DONE);
+        assertThat(balance()).isEqualTo(INITIAL_BALANCE + AMOUNT);
+
+        assertThat(reconcileAll()).as("다음 차례에 충전이 실패했던 건을 끝낸다").isEqualTo(1);
+        assertThat(status(chargeFails)).isEqualTo(CardChargeStatus.DONE);
+        assertThat(balance()).isEqualTo(INITIAL_BALANCE + AMOUNT * 2);
+    }
+
+    @Test
+    @DisplayName("방금 승인을 시작한 주문은 아직 처리 중일 수 있어 조회하지 않는다")
+    void reconcile_recent_untouched() {
+        String orderId = stuckOrder(PAYMENT_KEY);
+
+        reconcileScheduler.reconcileStuck();
+
+        assertThat(status(orderId)).isEqualTo(CardChargeStatus.CONFIRMING);
+        verify(gateway, never()).lookup(PAYMENT_KEY);
+    }
+
+    @Test
+    @DisplayName("결제사가 연달아 응답하지 않으면 이번 차례는 멈춘다")
+    void reconcile_gatewayDown_stops() {
+        for (int i = 0; i < CardChargeReconcileScheduler.MAX_FAILURES_IN_A_ROW + 1; i++) {
+            stuckOrder("pay_down_" + i);
+        }
+        when(gateway.lookup(anyString())).thenThrow(new PaymentGatewayException("NETWORK_ERROR", "연결 실패", false));
+
+        assertThat(reconcileAll()).isZero();
+
+        verify(gateway, times(CardChargeReconcileScheduler.MAX_FAILURES_IN_A_ROW)).lookup(anyString());
+    }
+
+    /** 결제사 응답을 받지 못해 '승인 중'에 멈춘 주문을 만든다 */
+    private String stuckOrder(String paymentKey) {
+        String orderId = cardChargeService.prepare(owner.getId(), AMOUNT, null).getOrderId();
+        when(gateway.confirm(eq(paymentKey), anyString(), anyLong()))
+                .thenThrow(new PaymentGatewayException("NETWORK_ERROR", "연결 실패", false));
+        assertThatThrownBy(() -> cardChargeService.confirm(owner.getId(), paymentKey, orderId, AMOUNT))
+                .extracting("resultCode").isEqualTo("PAYMENT_GATEWAY_ERROR");
+        return orderId;
+    }
+
+    /** 결제사에 남은 결제 기록 */
+    private void record(String paymentKey, String orderId, String status, long total, long balance) {
+        when(gateway.lookup(paymentKey)).thenReturn(Optional.of(
+                new PaymentLookup(orderId, status, total, balance, approval(total), List.of())));
+    }
+
+    /** 방금 멈춘 주문도 "오래된 것"으로 본다 */
+    private int reconcileAll() {
+        return reconcileScheduler.reconcileBefore(LocalDateTime.now().plusMinutes(1));
     }
 
     private static PaymentApproval approval(long amount) {

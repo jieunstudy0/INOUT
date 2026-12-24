@@ -17,8 +17,9 @@
 | 결제창 주소의 금액을 바꿔 보냄 | 미리 저장한 금액과 다르면 결제사에 승인을 요청하지 않음 |
 | 새로고침·동시 요청으로 두 번 충전 | 주문을 잠그고 상태를 확인, 결제사에는 멱등성 키를 보냄 |
 | 결제사 응답을 받지 못함 | 실패로 단정하지 않고 '승인 중'·'취소 중'으로 두고, 다시 시도할 때 결제사 기록을 먼저 조회 |
+| 응답을 받지 못한 채 점주가 창을 닫음 | 10분마다 '승인 중'에 멈춘 충전을 결제사 기록으로 마무리. 승인을 새로 보내지 않고 조회만 하며, 금액이 다르면 처리하지 않고 오류 로그를 남김 |
 | 토스의 409(처리 중)를 거절로 오해해 카드와 예치금으로 두 번 환불 | 거절 응답이어도 결제사에 남은 금액을 확인한 뒤에만 예치금을 되돌림 |
 | 운영에서 키가 빠져 공짜로 충전 | 가짜 결제는 개발·테스트에서만 쓰고, 운영에서 키가 없으면 카드 충전을 막음 |
 
-**코드**: [`CardChargeService`](../src/main/java/com/jstudy/inout/payment/service/CardChargeService.java) · [`CardCancelService`](../src/main/java/com/jstudy/inout/payment/service/CardCancelService.java) · [`CardChargeServiceTest`](../src/test/java/com/jstudy/inout/payment/service/CardChargeServiceTest.java) · [`CardCancelServiceTest`](../src/test/java/com/jstudy/inout/payment/service/CardCancelServiceTest.java)
+**코드**: [`CardChargeService`](../src/main/java/com/jstudy/inout/payment/service/CardChargeService.java) · [`CardChargeReconcileScheduler`](../src/main/java/com/jstudy/inout/payment/service/CardChargeReconcileScheduler.java) · [`CardCancelService`](../src/main/java/com/jstudy/inout/payment/service/CardCancelService.java) · [`CardChargeServiceTest`](../src/test/java/com/jstudy/inout/payment/service/CardChargeServiceTest.java) · [`CardCancelServiceTest`](../src/test/java/com/jstudy/inout/payment/service/CardCancelServiceTest.java)
 

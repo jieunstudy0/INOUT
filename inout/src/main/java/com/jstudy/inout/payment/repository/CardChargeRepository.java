@@ -36,6 +36,11 @@ public interface CardChargeRepository extends JpaRepository<CardCharge, Long> {
             + "where c.status = com.jstudy.inout.payment.entity.CardChargeStatus.READY and c.createdAt < :before")
     int expireReady(@Param("before") java.time.LocalDateTime before, @Param("message") String message);
 
+    /** 이 시각 전부터 '승인 중'에 멈춰 있는 주문. 오래된 것부터 (CardChargeReconcileScheduler) */
+    @Query("select c from CardCharge c where c.status = com.jstudy.inout.payment.entity.CardChargeStatus.CONFIRMING "
+            + "and c.updatedAt < :before order by c.id")
+    List<CardCharge> findStuckConfirming(@Param("before") java.time.LocalDateTime before);
+
     boolean existsByChangeRequestIdAndStatusInAndIdNot(Long changeRequestId, java.util.Collection<CardChargeStatus> statuses, Long id);
 
     /** 매장의 충전이 끝난 카드 결제 (최근 것부터) — 점주 화면의 [카드 충전 내역] */
