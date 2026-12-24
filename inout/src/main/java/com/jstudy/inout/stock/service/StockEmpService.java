@@ -2,10 +2,10 @@ package com.jstudy.inout.stock.service;
 
 import java.time.LocalDateTime;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.List;
 import java.util.ArrayList;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.Collectors;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -16,6 +16,8 @@ import com.jstudy.inout.common.auth.entity.User;
 import com.jstudy.inout.common.auth.repository.UserRepository;
 import com.jstudy.inout.common.exception.ErrorCode;
 import com.jstudy.inout.common.exception.InoutException;
+import com.jstudy.inout.delivery.entity.Delivery;
+import com.jstudy.inout.order.repository.OrderRequestRepository;
 import com.jstudy.inout.stock.dto.emp.AiStockSuggestionResponse;
 import com.jstudy.inout.stock.dto.emp.ItemResponse;
 import com.jstudy.inout.stock.dto.emp.StockHistoryResponse;
@@ -23,9 +25,12 @@ import com.jstudy.inout.stock.dto.emp.StockUserDetailResponse;
 import com.jstudy.inout.stock.entity.Item;
 import com.jstudy.inout.stock.entity.StockReceivingHistory;
 import com.jstudy.inout.stock.entity.StockUsageHistory;
+import com.jstudy.inout.stock.entity.StoreStock;
 import com.jstudy.inout.stock.repository.ItemRepository;
 import com.jstudy.inout.stock.repository.StockReceivingHistoryRepository;
 import com.jstudy.inout.stock.repository.StockUsageHistoryRepository;
+import com.jstudy.inout.stock.repository.StoreStockHistoryRepository;
+import com.jstudy.inout.stock.repository.StoreStockRepository;
 import lombok.RequiredArgsConstructor;
 
 @Service
@@ -33,10 +38,17 @@ import lombok.RequiredArgsConstructor;
 @Transactional
 public class StockEmpService {
 
+    /** 추천에서 사용 속도를 보는 기간과, 며칠 안에 떨어지면 추천할지 */
+    private static final int USE_DAYS = 7;
+    private static final int RUN_OUT_DAYS = 3;
+
     private final ItemRepository itemRepository;
     private final StockUsageHistoryRepository usageHistoryRepository;
     private final UserRepository userRepository;
     private final StockReceivingHistoryRepository receivingHistoryRepository;
+    private final StoreStockRepository storeStockRepository;
+    private final StoreStockHistoryRepository storeStockHistoryRepository;
+    private final OrderRequestRepository orderRequestRepository;
 
     @Transactional(readOnly = true)
     public Page<ItemResponse> getEmployeeStockList(String name, Pageable pageable) {
@@ -98,60 +110,73 @@ public class StockEmpService {
     }
 
     /**
-     * 최근 7일 판매 속도와 안전재고를 기반으로 스마트 발주 추천 목록을 반환합니다.
-     * Gemini 호출 없이 휴리스틱으로 산출하여 장바구니 화면에서 즉시 사용할 수 있습니다.
+     * 우리 매장에 곧 떨어질 상품과 추천 수량. Gemini를 부르지 않고 코드가 계산한다.
+     * 매장 재고와 아직 받지 않은 발주를 더한 수량이 안전재고 이하이거나, 최근 7일 사용 속도로 3일 안에 떨어지면 추천한다.
+     * 안전재고에 7일치 사용량을 더한 만큼까지만 채우고, 본사에 남은 수량을 넘지 않는다 (넘으면 발주가 거절된다).
      */
     @Transactional(readOnly = true)
-    public List<AiStockSuggestionResponse> getAiStockSuggestions(int limit) {
-        LocalDateTime sevenDaysAgo = LocalDateTime.now().minusDays(7);
-        Map<Long, Long> salesMap = new HashMap<>();
-        for (Object[] row : usageHistoryRepository.sumRecentSalesByItem(sevenDaysAgo)) {
-            salesMap.put(((Number) row[0]).longValue(), ((Number) row[1]).longValue());
-        }
+    public List<AiStockSuggestionResponse> getAiStockSuggestions(Long userId, int limit) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new InoutException(ErrorCode.USER_NOT_FOUND));
+        Long storeId = StoreStockService.storeIdOf(user);
+        LocalDateTime now = LocalDateTime.now();
+        Map<Long, Integer> usedByItem = toQuantityMap(
+                storeStockHistoryRepository.sumUsedByItem(storeId, now.minusDays(USE_DAYS)));
+        Map<Long, Integer> incomingByItem = toQuantityMap(
+                orderRequestRepository.sumOpenOrderQuantityByItem(storeId, now.minusDays(Delivery.RECEIPT_WINDOW_DAYS)));
 
-        return itemRepository.findAllByDeletedFalse().stream()
-                .map(item -> {
-                    long recentSales = salesMap.getOrDefault(item.getItemId(), 0L);
-                    int stock = item.getCurrentStock() != null ? item.getCurrentStock() : 0;
-                    int min = item.getMinStockLevel() != null ? item.getMinStockLevel() : 0;
-                    double dailyVelocity = recentSales / 7.0;
-                    int daysLeft = dailyVelocity > 0 ? (int) Math.floor(stock / dailyVelocity) : (stock > min ? 99 : 0);
-
-                    boolean needsReorder = stock <= min || (dailyVelocity > 0 && daysLeft <= 3);
-                    if (!needsReorder) {
-                        return null;
-                    }
-
-                    int recommendQty = Math.max(min * 2 - stock, Math.max(min, (int) Math.ceil(dailyVelocity * 7)));
-                    if (recommendQty <= 0) {
-                        recommendQty = Math.max(min, 1);
-                    }
-
-                    String reason;
-                    if (stock <= 0) {
-                        reason = "품절 상태입니다. 즉시 보충이 필요합니다.";
-                    } else if (stock <= min) {
-                        reason = String.format("안전재고(%d) 미달 · 현재 %d", min, stock);
-                    } else {
-                        reason = String.format("최근 7일 판매 %d개 · 약 %d일 내 소진 예상", recentSales, daysLeft);
-                    }
-
-                    return AiStockSuggestionResponse.builder()
-                            .itemId(item.getItemId())
-                            .itemName(item.getName())
-                            .currentStock(stock)
-                            .minStockLevel(min)
-                            .recommendQty(recommendQty)
-                            .reason(reason)
-                            .unitPrice(item.getUnitPrice())
-                            .recentSalesQty(recentSales)
-                            .build();
-                })
-                .filter(s -> s != null)
-                .sorted(Comparator
-                        .comparingInt((AiStockSuggestionResponse s) -> s.getCurrentStock())
-                        .thenComparing(Comparator.comparingLong(AiStockSuggestionResponse::getRecentSalesQty).reversed()))
+        return storeStockRepository.findAllByStoreWithItem(storeId).stream()
+                .map(stock -> suggest(stock, usedByItem.getOrDefault(stock.getItem().getItemId(), 0),
+                        incomingByItem.getOrDefault(stock.getItem().getItemId(), 0)))
+                .filter(Objects::nonNull)
+                .sorted(Comparator.comparing(AiStockSuggestionResponse::getCurrentStock)
+                        .thenComparing(AiStockSuggestionResponse::getRecentUsedQty, Comparator.reverseOrder()))
                 .limit(Math.max(1, limit))
-                .collect(Collectors.toList());
+                .toList();
+    }
+
+    /** 추천할 것이 없으면 null */
+    private static AiStockSuggestionResponse suggest(StoreStock stock, int used, int incoming) {
+        Item item = stock.getItem();
+        int min = stock.getMinStockLevel();
+        int expected = stock.getQuantity() + incoming;
+        boolean runsOutSoon = used > 0 && expected * USE_DAYS <= used * RUN_OUT_DAYS;
+        if (expected > min && !runsOutSoon) {
+            return null;
+        }
+        int target = min + Math.max(1, used);   // 사용 기록이 없으면 안전재고를 1개 넘길 만큼만
+        int hqStock = item.getCurrentStock() == null ? 0 : item.getCurrentStock();
+        int recommended = Math.min(target - expected, hqStock);
+        if (recommended <= 0) {
+            return null;
+        }
+        return AiStockSuggestionResponse.builder()
+                .itemId(item.getItemId())
+                .itemName(item.getName())
+                .currentStock(stock.getQuantity())
+                .minStockLevel(min)
+                .incomingQty(incoming)
+                .recommendQty(recommended)
+                .reason(reasonOf(stock.getQuantity(), min, used, target - expected > hqStock ? hqStock : null))
+                .unitPrice(item.getUnitPrice())
+                .recentUsedQty(used)
+                .build();
+    }
+
+    /** @param hqLimit 본사 재고가 모자라 줄인 경우 본사에 남은 수량, 아니면 null */
+    private static String reasonOf(int quantity, int min, int used, Integer hqLimit) {
+        String reason;
+        if (quantity <= 0) {
+            reason = "우리 매장에 다 떨어졌습니다.";
+        } else if (quantity <= min) {
+            reason = "안전재고 이하로 내려갔습니다.";
+        } else {
+            reason = "최근 " + USE_DAYS + "일 동안 " + used + "개를 써서 곧 떨어집니다.";
+        }
+        return hqLimit == null ? reason : reason + " 본사에 남은 " + hqLimit + "개까지만 추천합니다.";
+    }
+
+    private static Map<Long, Integer> toQuantityMap(List<Object[]> rows) {
+        return rows.stream().collect(Collectors.toMap(r -> (Long) r[0], r -> ((Number) r[1]).intValue()));
     }
 }

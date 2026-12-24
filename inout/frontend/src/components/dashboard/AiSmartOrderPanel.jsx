@@ -6,7 +6,7 @@ import Spinner from '../common/Spinner';
 
 /**
  * 직원 장바구니용 스마트 발주 추천 패널
- * (최근 7일 판매 속도 + 안전재고 휴리스틱 — LLM 미사용)
+ * (우리 매장 재고 + 최근 7일 사용량 + 이미 발주한 수량으로 서버가 계산한다 — LLM 미사용)
  */
 export default function AiSmartOrderPanel({ onAdded }) {
   const [items, setItems] = useState([]);
@@ -82,7 +82,7 @@ export default function AiSmartOrderPanel({ onAdded }) {
             스마트 추천
           </h3>
           <p className="text-xs text-slate-500 mt-0.5">
-            최근 7일 소진 속도와 안전재고를 분석한 추천 수량입니다.
+            우리 매장 재고와 최근 7일 사용량으로 계산했습니다. 이미 발주한 수량은 뺐습니다.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -120,7 +120,8 @@ export default function AiSmartOrderPanel({ onAdded }) {
                   </span>
                 </div>
                 <p className="text-xs text-slate-500 mt-1">
-                  현재 {item.currentStock?.toLocaleString('ko-KR')} · 안전 {item.minStockLevel?.toLocaleString('ko-KR')}
+                  매장 재고 {item.currentStock?.toLocaleString('ko-KR')} · 안전재고 {item.minStockLevel?.toLocaleString('ko-KR')}
+                  {item.incomingQty > 0 && ` · 받을 예정 ${item.incomingQty.toLocaleString('ko-KR')}`}
                   {item.unitPrice != null && ` · ${Number(item.unitPrice).toLocaleString('ko-KR')}원`}
                 </p>
                 {item.reason && (

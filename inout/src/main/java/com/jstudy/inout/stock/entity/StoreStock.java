@@ -53,7 +53,7 @@ public class StoreStock extends BaseTimeEntity {
     @Column(nullable = false)
     private Integer quantity;
 
-    /** 매장 안전재고. 이 값 이하이면 실사표·저재고 목록에 오른다. 처음에는 상품의 기본 안전재고를 복사한다. */
+    /** 매장 안전재고. 이 값 이하이면 실사표·저재고 목록에 오른다. 처음에는 0이고 점주가 정한다. 상품의 안전재고는 본사 창고 기준이라 복사하지 않는다. */
     @Column(name = "min_stock_level", nullable = false)
     private Integer minStockLevel;
 
@@ -66,7 +66,7 @@ public class StoreStock extends BaseTimeEntity {
         stock.store = store;
         stock.item = item;
         stock.quantity = 0;
-        stock.minStockLevel = item.getMinStockLevel() != null ? item.getMinStockLevel() : 0;
+        stock.minStockLevel = 0;
         return stock;
     }
 

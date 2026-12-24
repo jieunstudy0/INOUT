@@ -3,12 +3,23 @@ package com.jstudy.inout.common.config.demo;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.jstudy.inout.common.mail.config.MailComponent;
+import com.jstudy.inout.common.config.DummyDataService;
+import com.jstudy.inout.order.entity.OrderRequest;
 import com.jstudy.inout.order.repository.OrderRequestRepository;
+import com.jstudy.inout.payment.entity.DepositHistory;
+import com.jstudy.inout.payment.entity.TransactionType;
+import com.jstudy.inout.payment.repository.DepositHistoryRepository;
 import com.jstudy.inout.stock.entity.Item;
+import com.jstudy.inout.stock.entity.StoreStockHistory;
 import com.jstudy.inout.stock.entity.Vendor;
 import com.jstudy.inout.stock.repository.ItemCategoryRepository;
 import com.jstudy.inout.stock.repository.ItemRepository;
+import com.jstudy.inout.stock.repository.StockCountSheetRepository;
+import com.jstudy.inout.stock.repository.StoreStockHistoryRepository;
 import com.jstudy.inout.stock.repository.VendorRepository;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -37,6 +48,11 @@ class DemoSupplySetupTest {
     @Autowired private ItemCategoryRepository categoryRepository;
     @Autowired private VendorRepository vendorRepository;
     @Autowired private OrderRequestRepository orderRepository;
+    @Autowired private DepositHistoryRepository depositHistoryRepository;
+    @Autowired private StoreStockHistoryRepository storeStockHistoryRepository;
+    @Autowired private StockCountSheetRepository sheetRepository;
+    @Autowired private DummyDataService dummyDataService;
+    @Autowired private DemoDataGenerator generator;
     @Autowired private PlatformTransactionManager transactionManager;
 
     @Test
@@ -85,6 +101,60 @@ class DemoSupplySetupTest {
             assertThat(own.getCurrentStock()).isEqualTo(3);
         });
         assertThat(setup.apply()).as("다시 실행해도 더하지 않음").isEqualTo(new DemoSupplySetup.Result(0, 0, 64, false));
+    }
+
+    @Test
+    @DisplayName("데모 예치금 거래는 날짜 순서대로 잔액이 이어지고, 마지막 잔액이 계좌 잔액과 같다")
+    void demoDepositBalances() {
+        new TransactionTemplate(transactionManager).executeWithoutResult(s -> {
+            Map<Long, List<DepositHistory>> byAccount = depositHistoryRepository.findAll().stream()
+                    .sorted(Comparator.comparing(DepositHistory::getCreatedAt).thenComparing(DepositHistory::getId))
+                    .collect(Collectors.groupingBy(h -> h.getDepositAccount().getId()));
+            assertThat(byAccount).hasSize(5);
+            byAccount.values().forEach(histories -> {
+                long balance = 0;
+                for (DepositHistory h : histories) {
+                    balance += h.getType() == TransactionType.PAYMENT ? -h.getAmount() : h.getAmount();
+                    assertThat(h.getBalanceAfter()).as("%s %s", h.getCreatedAt(), h.getDescription()).isEqualTo(balance);
+                }
+                assertThat(balance).isEqualTo(histories.get(0).getDepositAccount().getBalance());
+            });
+        });
+    }
+
+    @Test
+    @DisplayName("데모 매장 재고 이력은 남긴 순서와 날짜 순서가 같고, 처리 후 수량이 지금 재고까지 이어진다")
+    void demoStoreStockHistory() {
+        new TransactionTemplate(transactionManager).executeWithoutResult(s -> {
+            Map<Long, List<StoreStockHistory>> byStock = storeStockHistoryRepository.findAll().stream()
+                    .sorted(Comparator.comparing(StoreStockHistory::getId))
+                    .collect(Collectors.groupingBy(h -> h.getStoreStock().getId()));
+            assertThat(byStock).hasSizeGreaterThan(20);
+            byStock.values().forEach(histories -> {
+                assertThat(histories).extracting(StoreStockHistory::getCreatedAt).isSorted();
+                int quantity = 0;
+                for (StoreStockHistory h : histories) {
+                    quantity += h.getChangeQty();
+                    assertThat(h.getResultQty()).isEqualTo(quantity).isNotNegative();
+                }
+                assertThat(quantity).isEqualTo(histories.get(0).getStoreStock().getQuantity());
+            });
+            assertThat(sheetRepository.count()).as("매장 5곳 × 실사표 4장").isEqualTo(20);
+        });
+    }
+
+    @Test
+    @DisplayName("밤 12시에 다시 만들면 서버를 켠 날이 아니라 그날 기준으로 만들어지고, 매장마다 오늘 발주가 있다")
+    void regenerateAtMidnight() {
+        LocalDateTime midnight = LocalDate.now().plusDays(3).atStartOfDay().plusSeconds(1);
+        dummyDataService.clearAllData();
+        new TransactionTemplate(transactionManager).executeWithoutResult(s -> generator.generate(midnight));
+
+        assertThat(orderRepository.findAll()).extracting(OrderRequest::getRequestDate)
+                .allMatch(d -> !d.isAfter(midnight))
+                .filteredOn(d -> d.toLocalDate().equals(midnight.toLocalDate())).hasSize(10);   // 매장 5곳 × 결제한 발주·직원 기안
+        demoDepositBalances();
+        demoStoreStockHistory();
     }
 
     private Item find(String name) {

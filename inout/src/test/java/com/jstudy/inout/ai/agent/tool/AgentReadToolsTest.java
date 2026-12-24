@@ -126,6 +126,7 @@ class AgentReadToolsTest {
         em.persist(item);
         StoreStock stock = StoreStock.create(store, item);
         stock.increase(2);
+        stock.changeSettings(5, null);
         em.persist(stock);
 
         OrderRequest order = order(staff, item, OrderStatus.APPROVED);
@@ -277,9 +278,7 @@ class AgentReadToolsTest {
                 assertThat(done.step().ok()).as(ctx.role() + " " + tool.name() + " " + sent).isTrue();
                 assertThat(done.links()).as(tool.name()).isNotEmpty();
                 assertPersonalDataFree(tool.name(), sent);
-                if (!tool.name().equals("getAiStockSuggestions")) {
-                    assertThat(sent).as(tool.name()).doesNotContain(other.key);
-                }
+                assertThat(sent).as(tool.name()).doesNotContain(other.key);
                 // 빈 결과라서 통과한 것이 아닌지 본다. 요약은 숫자뿐이고, 점주에게 온 알림은 만들어 두지 않았다
                 if (!List.of("getEmpDashboard", "getOwnerDashboard", "getMyNotifications", "getAiStockSuggestions").contains(tool.name())) {
                     assertThat(sent).as(ctx.role() + " " + tool.name()).contains(mine.key);

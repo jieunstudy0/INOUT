@@ -1,24 +1,44 @@
 import { useEffect, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { subscribeDialog } from '../../utils/dialog';
 import ModalFrame, { ModalSummary, ModalNotes, ModalButtons } from './ModalFrame';
 
 /**
  * utils/dialog의 confirmDialog·promptDialog·alertDialog 창을 그린다. App에 한 번만 둔다.
  * 여러 요청이 겹치면 차례대로 하나씩 보여 준다.
+ * 창을 연 채 다른 화면으로 옮기면(뒤로 가기 등) 취소로 닫는다. 남겨 두면 다른 화면에서 앞 화면의 처리를 실행할 수 있다.
  */
 export default function DialogHost() {
   const [items, setItems] = useState([]);
   const current = items[0];
+  const { pathname } = useLocation();
+  const waiting = useRef([]);   // 아직 답하지 않은 창. 화면을 옮길 때 모두 취소로 끝낸다
 
-  useEffect(() => subscribeDialog((item) => setItems((list) => [...list, item])), []);
+  useEffect(() => subscribeDialog((item) => {
+    waiting.current.push(item);
+    setItems((list) => [...list, item]);
+  }), []);
+
+  useEffect(() => () => {
+    waiting.current.forEach((item) => item.resolve(cancelValue(item)));
+    waiting.current = [];
+    setItems([]);
+  }, [pathname]);
 
   const close = (value) => {
     current.resolve(value);
+    waiting.current = waiting.current.filter((item) => item !== current);
     setItems((list) => list.slice(1));
   };
 
   if (!current) return null;
   return <DialogBox key={items.length + current.message} item={current} onClose={close} />;
+}
+
+/** 취소했을 때 돌려주는 값 (utils/dialog의 약속과 같다) */
+function cancelValue(item) {
+  if (item.kind === 'prompt') return null;
+  return item.kind === 'alert' ? undefined : false;
 }
 
 function DialogBox({ item, onClose }) {
@@ -30,7 +50,7 @@ function DialogBox({ item, onClose }) {
   const trimmed = value.trim();
   const blocked = isPrompt && item.required !== false && !trimmed;
 
-  const cancel = () => onClose(isPrompt ? null : isAlert ? undefined : false);
+  const cancel = () => onClose(cancelValue(item));
   const ok = () => {
     if (blocked) return;
     onClose(isPrompt ? trimmed : isAlert ? undefined : true);

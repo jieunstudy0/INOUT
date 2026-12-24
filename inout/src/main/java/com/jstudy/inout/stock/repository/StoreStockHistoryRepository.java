@@ -24,6 +24,12 @@ public interface StoreStockHistoryRepository extends JpaRepository<StoreStockHis
                                              @Param("type") StoreStockChangeType type,
                                              @Param("since") LocalDateTime since);
 
+    /** 기준 시각 이후 매장에서 사용한 수량. 줄마다 [상품 ID, 합계(양수)] */
+    @Query("SELECT h.storeStock.item.itemId, -SUM(h.changeQty) FROM StoreStockHistory h " +
+           "WHERE h.storeStock.store.id = :storeId AND h.type = com.jstudy.inout.stock.entity.StoreStockChangeType.USE " +
+           "AND h.createdAt >= :since GROUP BY h.storeStock.item.itemId")
+    List<Object[]> sumUsedByItem(@Param("storeId") Long storeId, @Param("since") LocalDateTime since);
+
     /** 매장 재고마다 해당 종류의 마지막 이력 번호. 줄마다 [매장 재고 ID, 이력 ID] */
     @Query("SELECT h.storeStock.id, MAX(h.id) FROM StoreStockHistory h " +
            "WHERE h.storeStock.store.id = :storeId AND h.type = :type GROUP BY h.storeStock.id")

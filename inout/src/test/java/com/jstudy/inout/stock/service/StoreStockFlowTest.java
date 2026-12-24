@@ -135,6 +135,24 @@ class StoreStockFlowTest {
     }
 
     @Test
+    @DisplayName("처음 등록한 상품의 안전재고는 본사 창고 기준을 따라가지 않고 0에서 시작한다")
+    void newStoreStock_startsWithoutSafetyStock() {
+        Item item = f.item("첫등록", 100);
+        f.tx.executeWithoutResult(t -> {
+            Item loaded = itemRepository.findById(item.getItemId()).orElseThrow();
+            loaded.updateInfo(loaded.getName(), loaded.getCategory(), loaded.getUnitPrice(), 20,
+                    loaded.getUnitDescription(), loaded.getDescription(), loaded.getImageUrl());
+        });
+
+        storeStockService.adjust(owner.getId(), new AdjustRequest(item.getItemId(), 10, "처음 등록"));
+
+        StoreStock created = storeStockRepository.findByStore_IdAndItem_ItemId(store.getId(), item.getItemId()).orElseThrow();
+        f.track(created);
+        assertThat(created.getQuantity()).isEqualTo(10);
+        assertThat(created.getMinStockLevel()).isZero();
+    }
+
+    @Test
     @DisplayName("직원 상세: 내 매장 재고 한 건은 사진·수량·위치·안전재고와 함께 보이고, 다른 매장 직원은 CROSS_STORE_FORBIDDEN")
     void getStoreStock_ownStoreOnly() {
         Item item = f.item("상세", 100);

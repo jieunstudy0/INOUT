@@ -160,6 +160,18 @@ public interface OrderRequestRepository extends JpaRepository<OrderRequest, Long
                                               @Param("itemIds") Collection<Long> itemIds,
                                               @Param("completedSince") LocalDateTime completedSince);
 
+    /** 한 매장이 보냈고 아직 받지 않은 상품별 수량. '아직 받지 않음'의 기준은 findOpenOrdersOfOthers와 같다. 줄마다 [상품 ID, 합계] */
+    @Query("SELECT d.item.itemId, SUM(d.requestQuantity) FROM OrderDetail d JOIN d.orderRequest o " +
+           "WHERE o.requestUser.store.id = :storeId " +
+           "AND (o.orderType IS NULL OR o.orderType <> com.jstudy.inout.order.entity.OrderType.HQ_PURCHASE) " +
+           "AND o.status NOT IN (com.jstudy.inout.order.entity.OrderStatus.CANCELLED, com.jstudy.inout.order.entity.OrderStatus.REJECTED) " +
+           "AND d.status <> com.jstudy.inout.order.entity.OrderDetailStatus.REJECTED " +
+           "AND NOT EXISTS (SELECT 1 FROM Delivery v WHERE v.orderRequest = o AND (v.receivedAt IS NOT NULL " +
+           "OR (v.status = com.jstudy.inout.delivery.entity.DeliveryStatus.COMPLETED AND v.deliveredAt < :completedSince))) " +
+           "GROUP BY d.item.itemId")
+    List<Object[]> sumOpenOrderQuantityByItem(@Param("storeId") Long storeId,
+                                              @Param("completedSince") LocalDateTime completedSince);
+
     /** 점주가 결제할 직원 기안의 금액 합계 */
     @Query("SELECT COALESCE(SUM(o.totalPrice), 0) FROM OrderRequest o JOIN o.requestUser u " +
            "WHERE u.store.id = :storeId AND o.status = com.jstudy.inout.order.entity.OrderStatus.REQUESTED")
