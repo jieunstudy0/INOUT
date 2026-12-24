@@ -4,8 +4,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.jstudy.inout.common.mail.config.MailComponent;
 import com.jstudy.inout.common.config.DummyDataService;
+import com.jstudy.inout.common.auth.entity.User;
+import com.jstudy.inout.contract.dto.ContractTerms;
+import com.jstudy.inout.contract.entity.WorkContract;
 import com.jstudy.inout.order.entity.OrderRequest;
 import com.jstudy.inout.order.repository.OrderRequestRepository;
+import com.jstudy.inout.payment.entity.CardCharge;
+import com.jstudy.inout.payment.entity.CardChargeCancel;
 import com.jstudy.inout.payment.entity.DepositHistory;
 import com.jstudy.inout.payment.entity.TransactionType;
 import com.jstudy.inout.payment.repository.DepositHistoryRepository;
@@ -17,8 +22,11 @@ import com.jstudy.inout.stock.repository.ItemRepository;
 import com.jstudy.inout.stock.repository.StockCountSheetRepository;
 import com.jstudy.inout.stock.repository.StoreStockHistoryRepository;
 import com.jstudy.inout.stock.repository.VendorRepository;
+import jakarta.persistence.EntityManager;
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -53,6 +61,7 @@ class DemoSupplySetupTest {
     @Autowired private StockCountSheetRepository sheetRepository;
     @Autowired private DummyDataService dummyDataService;
     @Autowired private DemoDataGenerator generator;
+    @Autowired private EntityManager em;
     @Autowired private PlatformTransactionManager transactionManager;
 
     @Test
@@ -155,6 +164,30 @@ class DemoSupplySetupTest {
                 .filteredOn(d -> d.toLocalDate().equals(midnight.toLocalDate())).hasSize(10);   // 매장 5곳 × 결제한 발주·직원 기안
         demoDepositBalances();
         demoStoreStockHistory();
+    }
+
+    @Test
+    @DisplayName("카드 충전·취소와 근로계약서가 있어도 데모 데이터를 새로 만든다 (외래 키 때문에 500으로 실패하던 문제)")
+    void regenerateWithCardChargeAndContract() {
+        new TransactionTemplate(transactionManager).executeWithoutResult(s -> {
+            User worker = em.createQuery("select u from User u where u.email = 'emp1@test.com'", User.class).getSingleResult();
+            CardCharge charge = CardCharge.builder().orderId("demo-reset-test").store(worker.getStore()).user(worker).amount(10_000L).build();
+            em.persist(charge);
+            em.persist(CardChargeCancel.builder().cardCharge(charge).requester(worker).amount(10_000L).reason("시험").build());
+            ContractTerms terms = new ContractTerms(null, null, null, null, null,
+                    List.of(new ContractTerms.Shift(DayOfWeek.MONDAY, LocalTime.of(9, 0), LocalTime.of(13, 0), 30)),
+                    null, null, null, null, null, null, null, false, false, false, false, null);
+            WorkContract first = WorkContract.draft(worker, terms, null);
+            em.persist(first);
+            em.persist(WorkContract.draft(worker, terms, first));
+        });
+
+        dummyDataService.clearAllData();
+        dummyDataService.generateDummyData();
+
+        assertThat(em.createQuery("select count(c) from CardCharge c", Long.class).getSingleResult()).isZero();
+        assertThat(em.createQuery("select count(c) from WorkContract c", Long.class).getSingleResult()).isZero();
+        assertThat(orderRepository.count()).isGreaterThan(50);
     }
 
     private Item find(String name) {
