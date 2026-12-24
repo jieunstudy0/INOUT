@@ -29,6 +29,11 @@ public record PaymentLookup(String orderId, String status, long totalAmount, lon
         return "ABORTED".equals(status) || "EXPIRED".equals(status);
     }
 
+    /** 승인됐다가 전액 취소된 결제 (돈이 돌아갔다) */
+    public boolean fullyCanceled() {
+        return "CANCELED".equals(status) && balanceAmount == 0;
+    }
+
     /** 이 금액만큼 취소한 기록 중 가장 최근 것 */
     public PaymentCancelResult lastCancelOf(long amount) {
         for (int i = cancels.size() - 1; i >= 0; i--) {
