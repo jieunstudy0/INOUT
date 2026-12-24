@@ -79,6 +79,12 @@ public class DummyDataService {
         changeRequestRepository.flush();
         notificationRepository.deleteAllInBatch();
 
+        // 카드 충전·근로계약서 (store·user를 참조한다). 데모가 만들지는 않지만 시연하면서 생긴다
+        jdbcTemplate.update("UPDATE `work_contract` SET `previous_id` = NULL");   // 앞 계약을 가리키는 연결부터 끊는다
+        for (String table : List.of("card_charge_cancel", "card_charge", "work_contract_log", "work_contract_shift", "work_contract")) {
+            jdbcTemplate.update("DELETE FROM `" + table + "`");
+        }
+
         // 1) 최하위 자식
         inquiryCommentRepository.deleteAll();
         inquiryCommentRepository.flush();
