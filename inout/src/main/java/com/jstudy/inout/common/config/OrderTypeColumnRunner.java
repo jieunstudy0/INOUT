@@ -16,7 +16,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * 예전에는 발주 종류 칼럼이 없어 "모든 품목이 AI 제안이면 본사 구매 발주"로 추측했다.
  * 칼럼을 추가한 뒤 이미 있던 행은 비어 있으므로, 같은 기준으로 한 번 채운다.
  * 비어 있는 행만 고치므로 여러 번 실행해도 결과가 같다.
- * 네이티브 SQL 대신 JPQL을 쓴다 — 테이블 이름 따옴표 규칙이 MySQL과 테스트용 H2에서 달라서, Hibernate가 맞춰 주게 한다.
+ * 네이티브 SQL 대신 JPQL을 쓴다 — 표와 칼럼 이름을 Hibernate가 엔티티에 맞춰 준다.
  */
 @Slf4j
 @Component

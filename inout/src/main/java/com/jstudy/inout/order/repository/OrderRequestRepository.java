@@ -8,8 +8,11 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.YearMonth;
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -214,14 +217,26 @@ public interface OrderRequestRepository extends JpaRepository<OrderRequest, Long
     @Query("SELECT o FROM OrderRequest o JOIN FETCH o.orderDetails WHERE o.id = :id")
     Optional<OrderRequest> findByIdWithDetails(@Param("id") Long id);
 
-    /** 월별 매장 발주 금액 [연, 월, 합계]. 본사가 협력사·공장에 낸 입고 요청은 매장 발주가 아니므로 더하지 않는다 */
-    @Query("SELECT YEAR(o.requestDate) as year, MONTH(o.requestDate) as month, SUM(o.totalPrice) as totalAmount " +
-           "FROM OrderRequest o " +
-           "WHERE o.status IN :statuses AND o.requestDate >= :startDate " +
-           "AND (o.orderType IS NULL OR o.orderType <> com.jstudy.inout.order.entity.OrderType.HQ_PURCHASE) " +
-           "GROUP BY YEAR(o.requestDate), MONTH(o.requestDate) " +
-           "ORDER BY year ASC, month ASC")
-    List<Object[]> findMonthlyOrderAmountTrend(@Param("startDate") LocalDateTime startDate, @Param("statuses") Collection<OrderStatus> statuses);
+    /** 기간 안에 매장이 본사로 보낸 발주 금액. 본사가 협력사·공장에 낸 입고 요청은 매장 발주가 아니라 세지 않는다. until은 포함하지 않는다 */
+    @Query("SELECT COALESCE(SUM(o.totalPrice), 0L) FROM OrderRequest o " +
+           "WHERE o.status IN :statuses AND o.requestDate >= :from AND o.requestDate < :until " +
+           "AND (o.orderType IS NULL OR o.orderType <> com.jstudy.inout.order.entity.OrderType.HQ_PURCHASE)")
+    long sumStoreOrderAmount(@Param("from") LocalDateTime from, @Param("until") LocalDateTime until,
+                             @Param("statuses") Collection<OrderStatus> statuses);
+
+    /**
+     * 이번 달까지 months달의 월별 매장 발주 금액 (오래된 달부터, 발주가 없던 달은 0).
+     * DB에는 시각이 UTC로 저장돼 있어, 쿼리에서 YEAR()·MONTH()로 나누면 매달 1일 0~9시 발주가 앞 달로 들어간다.
+     */
+    default Map<YearMonth, Long> sumStoreOrderAmountByMonth(int months, Collection<OrderStatus> statuses) {
+        Map<YearMonth, Long> amounts = new LinkedHashMap<>();
+        YearMonth thisMonth = YearMonth.now();
+        for (int ago = months - 1; ago >= 0; ago--) {
+            YearMonth month = thisMonth.minusMonths(ago);
+            amounts.put(month, sumStoreOrderAmount(month.atDay(1).atStartOfDay(), month.plusMonths(1).atDay(1).atStartOfDay(), statuses));
+        }
+        return amounts;
+    }
 
     /** 매장별 발주 횟수. 본사가 낸 입고 요청과, 결제 전 기안·취소·반려한 발주는 세지 않는다 */
     @Query("SELECT COALESCE(s.name, '미지정 매장') as storeName, COUNT(o) as orderCount " +

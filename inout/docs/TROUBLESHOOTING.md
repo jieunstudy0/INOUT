@@ -296,7 +296,7 @@ H2 테스트는 모두 통과했지만, 로컬 MySQL에 서로 다른 발주의 
 * 조건 조회는 잠그지 않고 번호만 읽고, 기본 키로 하나씩 잠근다 (`findOpenStockIssueIds` → `findByIdWithLock`).
 * 교착 상태·잠금 실패도 버전 충돌처럼 409 `CONCURRENCY_ERROR`로 응답한다 (`ConcurrencyFailureException`).
 
-회귀 테스트: `DeliveryIssueFlowTest.waitsForOtherStockChange`, `GlobalExceptionHandlerConcurrencyTest`. 교착 상태는 H2에서 재현되지 않아 MySQL에 직접 동시에 요청을 보내 확인했다.
+회귀 테스트: `DeliveryIssueFlowTest.waitsForOtherStockChange`, `GlobalExceptionHandlerConcurrencyTest`. 교착 상태는 H2에서 재현되지 않아 처음에는 MySQL에 직접 동시에 요청을 보내 확인했다. 2026-12-24에 테스트 DB를 MySQL 8(Testcontainers)로 옮기고 `DeliveryIssueFlowTest.refundDoesNotWaitForOtherOrdersReport`를 추가했다. 조건으로 잠그던 예전 방식으로 되돌리면 이 테스트가 실패한다.
 
 ### 💡 성과 및 깨달음 (Insight)
 
@@ -1171,6 +1171,28 @@ public void addUser(UserInput userInput) { ... }                // 예외 없이
 
 ---
 
+## 5.30 매달 1일 새벽 거래가 지난달 합계로 들어가던 문제
+
+### 📌 문제 현상 (Issue)
+- 테스트 DB를 H2에서 MySQL 8로 옮기자 822개 중 2개가 실패했다. 본사 대시보드의 월별 발주 그래프와 공급 매출의 월별 표에서, 어느 달 1일 0시 거래가 앞 달로 집계됐다.
+- 예치금의 이번 달 충전·사용 합계와 AI 인사이트·어시스턴트의 월별 숫자도 같은 방식이었다. 잔액과 재고는 틀어지지 않고 월별 숫자만 어긋난다.
+
+### 🔍 원인 분석 (Cause)
+- 접속 주소의 `serverTimezone=UTC` 때문에 시각은 9시간 느린 UTC로 저장된다. 12월 1일 08:00은 DB에 11월 30일 23:00으로 들어간다.
+- 자바에서 읽으면 다시 한국 시각이 되지만, 쿼리의 `YEAR()`·`MONTH()`는 저장된 UTC 값에서 달을 뽑는다. 그래서 매달 1일 0~9시 거래가 앞 달로 들어갔다.
+- H2는 시각을 바꾸지 않고 그대로 저장해 드러나지 않았다.
+
+### 🛠️ 해결 방법 (Solution)
+- 쿼리에서 달을 뽑지 않는다. 달의 시작과 끝을 자바에서 한국 시각으로 정해 `>= from AND < until`로 더한다. 파라미터는 저장할 때와 똑같이 UTC로 바뀌므로 어긋나지 않는다 (`sumStoreOrderAmountByMonth`, `SupplySalesService.months`, `AdminDepositService`).
+- 저장 방식을 한국 시각으로 바꾸는 방법은 이미 쌓인 데이터를 모두 9시간씩 옮겨야 해서 택하지 않았다.
+- 회귀 테스트: `DashboardFlowTest.admin_monthlyAndStores`, `SupplySalesReportTest.sixMonths`, `DepositHistoryAdminQueryTest.monthStartsAtKoreanMidnight`. 예치금 조회를 `MONTH()`로 비교하던 방식으로 되돌리면 실패하는 것을 확인했다. 앞의 두 테스트는 고치기 전 코드에서 실패했다.
+
+### 💡 성과 및 깨달음 (Insight)
+- 시각을 바꿔 저장하는 DB에서는 쿼리 안에서 날짜를 뽑지 않고, 기간의 시작과 끝을 정해 비교한다.
+- 테스트 DB가 운영 DB와 다르면 통과한 테스트도 이런 버그를 숨긴다.
+
+---
+
 # 부록 A. 사고 방지 체크리스트 (개인 원칙)
 
 1. **재고·잔액 등 자원 차감 전에는 락 획득 후 반드시 `refresh`로 영속성 컨텍스트를 최신화한다.**
@@ -1204,7 +1226,8 @@ public void addUser(UserInput userInput) { ... }                // 예외 없이
 29. **글을 지울 때 딸린 파일도 지운다. 되돌릴 수 없으므로 커밋된 뒤에 지운다.** (5.22)
 30. **시각을 나중에 옮기는 데이터에서 누계 칸(잔액·재고)은 날짜를 정한 뒤 날짜 순으로 다시 계산한다.** (5.23)
 31. **사람이 읽는 설명 글을 읽어서 판단하지 않는다. 원래 건은 칸으로 남기고, 찾지 못하면 그럴듯한 기본값 대신 모른다고 보여 준다.** (5.24)
-32. **배포 전에 운영 설정(`prod`, 운영과 같은 MySQL)으로 한 번 켜 보고 시작 로그의 경고를 읽는다.** 테스트용 H2와 개발 DB는 정렬 방식 같은 운영 DB 설정을 재현하지 못한다. (5.25)
+32. **배포 전에 운영 설정(`prod`, 운영과 같은 MySQL)으로 한 번 켜 보고 시작 로그의 경고를 읽는다.** 개발 DB는 정렬 방식 같은 운영 DB 설정과 다를 수 있다. (5.25)
+33. **쿼리에서 `YEAR()`·`MONTH()`로 달을 나누지 않는다. 기간의 시작과 끝을 자바에서 정해 넘긴다.** (5.30)
 
 ```
 

@@ -64,7 +64,7 @@ class DashboardFlowTest {
 
     @MockBean private MailComponent mailComponent;
 
-    @MockBean private InquiryRepository inquiryRepository;   // H2에는 문의 표가 만들어지지 않는다. 건수 조회는 InquiryRepositoryTest에서 본다
+    @MockBean private InquiryRepository inquiryRepository;   // 건수만 정해 준다. 실제 조회는 InquiryRepositoryTest에서 본다
 
     @Autowired private DashboardOwnerService ownerService;
     @Autowired private DashboardService adminService;
@@ -206,6 +206,7 @@ class DashboardFlowTest {
         orderAt(employee, OrderStatus.APPROVED, null, startOfMonth.minusMonths(5));
         orderAt(employee, OrderStatus.APPROVED, null, startOfMonth.minusMonths(5).minusSeconds(1));   // 일곱째 달
         orderAt(employee, OrderStatus.APPROVED, OrderType.HQ_PURCHASE, startOfMonth.minusMonths(5));
+        orderAt(employee, OrderStatus.APPROVED, null, startOfMonth.minusMonths(3).plusHours(8));   // 1일 새벽도 그 달이다
         for (int i = 0; i < 300; i++) order(employee, OrderStatus.ORDERED, null);
         for (OrderStatus status : List.of(OrderStatus.REQUESTED, OrderStatus.CANCELLED, OrderStatus.REJECTED)) order(employee, status, null);
 
@@ -214,6 +215,8 @@ class DashboardFlowTest {
         assertThat(after.monthlyTrends()).extracting(MonthlyTrend::month).containsExactlyElementsOf(
                 IntStream.rangeClosed(0, 5).mapToObj(i -> YearMonth.now().minusMonths(5 - i).toString()).toList());
         assertThat(after.monthlyTrends().get(0).totalAmount() - before.monthlyTrends().get(0).totalAmount()).isEqualTo(1_000);
+        assertThat(after.monthlyTrends().get(1).totalAmount()).isEqualTo(before.monthlyTrends().get(1).totalAmount());
+        assertThat(after.monthlyTrends().get(2).totalAmount() - before.monthlyTrends().get(2).totalAmount()).isEqualTo(1_000);
         assertThat(after.monthlyTrends().get(5).totalAmount() - before.monthlyTrends().get(5).totalAmount()).isEqualTo(300_000);
         assertThat(after.storeFrequencies()).contains(new StoreFrequency(store.getName(), 300));
     }
@@ -299,7 +302,7 @@ class DashboardFlowTest {
     }
 
     private void backdateDelivery(OrderRequest order, LocalDateTime at) {
-        em.createNativeQuery("UPDATE \"delivery\" SET \"created_at\" = :at WHERE \"order_id\" = :id")
+        em.createNativeQuery("UPDATE delivery SET created_at = :at WHERE order_id = :id")
                 .setParameter("at", at).setParameter("id", order.getId()).executeUpdate();
         em.clear();
     }
@@ -312,7 +315,7 @@ class DashboardFlowTest {
         em.flush();
         em.createQuery("UPDATE ChangeRequest r SET r.status = :status WHERE r.id = :id")
                 .setParameter("status", status).setParameter("id", r.getId()).executeUpdate();
-        em.createNativeQuery("UPDATE \"change_request\" SET \"created_at\" = :at WHERE \"request_id\" = :id")
+        em.createNativeQuery("UPDATE change_request SET created_at = :at WHERE request_id = :id")
                 .setParameter("at", at).setParameter("id", r.getId()).executeUpdate();
         em.clear();
     }

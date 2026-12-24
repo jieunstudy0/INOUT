@@ -327,7 +327,7 @@ class DepositChargeFlowTest {
             depositService.chargeDeposit(owner.getId(), admin.getId(), null, DepositDto.ChargeRequest.builder().amount(10L).description("지급").build(), DepositSource.manual());
             depositService.deductDeposit(employee.getId(), owner.getId(), 10L, "점주 승인 결제", DepositSource.orderPayment(order.getId()));
             // 설명 글도 바꿔 둔다: 요청자는 설명이 아니라 원래 건 칸으로 찾아야 한다
-            // (설명에서 번호를 찾던 쿼리는 MySQL 정렬 방식이 섞이면 실패했다. H2는 그 오류를 재현하지 못해 이렇게 확인한다)
+            // (설명에서 번호를 찾던 쿼리는 MySQL 정렬 방식이 섞이면 실패했다)
             f.tx.executeWithoutResult(t -> histories().forEach(h -> {
                 ReflectionTestUtils.setField(h, "requestedBy", null);
                 ReflectionTestUtils.setField(h, "description", "문구를 바꾼 거래");

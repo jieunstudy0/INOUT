@@ -1,6 +1,7 @@
 package com.jstudy.inout.request;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -619,6 +620,29 @@ class DeliveryIssueFlowTest {
 
         whileAddingStock(c, 7, () -> receiveReturn(id, c, 2));
         assertThat(f.hqStockOf(c)).isEqualTo(57);
+    }
+
+    @Test
+    @DisplayName("다른 발주의 신고를 누가 처리하는 중이어도 기다리지 않고 환불한다 (MySQL에서 남의 신고까지 잠그려다 교착 상태가 되던 문제)")
+    void refundDoesNotWaitForOtherOrdersReport() {
+        receive(8, 5);
+        Long mine = report(DeliveryIssueType.SHORTAGE, qty(0, 2));
+        confirm(mine, ok(0, 2, IssueStoreStock.NOT_COUNTED, true));
+
+        OrderRequest first = order;
+        order = f.shippedOrder(employee, DeliveryStatus.SHIPPING, List.of(a, b), List.of(10, 5));
+        receive(8, 5);
+        Long others = report(DeliveryIssueType.SHORTAGE, qty(0, 2));
+        order = first;
+
+        f.tx.executeWithoutResult(t -> {
+            requestRepository.findByIdWithLock(others).orElseThrow();
+            CompletableFuture<Void> refund = CompletableFuture.runAsync(() -> refund(mine, qty(0, 2)));
+            assertThatCode(() -> refund.get(10, TimeUnit.SECONDS)).as("다른 발주의 신고를 기다리지 않는다").doesNotThrowAnyException();
+        });
+
+        assertThat(status(mine)).isEqualTo(ChangeRequestStatus.DONE);
+        assertThat(status(others)).isEqualTo(ChangeRequestStatus.REQUESTED);
     }
 
     /** 다른 관리자가 상품을 잠그고 재고를 늘리는 사이에 action을 시작하고, 늘린 것이 저장된 뒤 action이 끝나기를 기다린다 */

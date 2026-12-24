@@ -35,7 +35,7 @@ public class DepositHistoryTypeColumnRunner implements ApplicationRunner {
                 log.info("[Deposit] 카드 취소 되돌림 내역 {}건의 종류를 CARD_CANCEL_REVERT로 바꿨습니다.", fixed);
             }
         } catch (Exception e) {
-            // 시작 경계: 테이블이 아직 없거나(H2 테스트 등) 권한이 없어도 앱은 계속 뜬다. 원인만 남긴다.
+            // 시작 경계: 테이블이 아직 없거나권한이 없어도 앱은 계속 뜬다. 원인만 남긴다.
             log.warn("[Deposit] deposit_history.type 칼럼 ALTER 스킵: {}", e.getMessage());
         }
     }

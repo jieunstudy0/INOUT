@@ -67,8 +67,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * 조회 도구가 실제 Service·DB로 맞는 것만 돌려주는지 본다.
  * 테스트에 트랜잭션을 걸지 않는다. 실제로도 도구는 트랜잭션 밖에서 불려, 늦게 읽는 값이 있으면 여기서 드러난다.
  */
-// 이 설정이 없으면 H2에 문의 표(TEXT 칼럼)가 만들어지지 않는다
-@SpringBootTest(properties = "spring.jpa.properties.hibernate.globally_quoted_identifiers_skip_column_definitions=true")
+@SpringBootTest
 @ActiveProfiles("test")
 class AgentReadToolsTest {
 

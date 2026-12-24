@@ -60,7 +60,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /** 초안 도구가 확정(결제·신청·등록)을 하지 않고, 남의 매장 것으로 초안을 만들지 못하는지 본다 */
-@SpringBootTest(properties = "spring.jpa.properties.hibernate.globally_quoted_identifiers_skip_column_definitions=true")
+@SpringBootTest
 @ActiveProfiles("test")
 class AgentDraftToolsTest {
 

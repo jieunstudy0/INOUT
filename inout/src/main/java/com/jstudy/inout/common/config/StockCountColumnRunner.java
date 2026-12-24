@@ -33,7 +33,7 @@ public class StockCountColumnRunner implements ApplicationRunner {
             jdbcTemplate.execute("ALTER TABLE `" + table + "` MODIFY COLUMN `" + column + "` VARCHAR(20) NOT NULL");
             log.info("[StockCount] {}.{} 칼럼을 VARCHAR(20)으로 맞췄습니다.", table, column);
         } catch (Exception e) {
-            // 시작 경계: 테이블이 아직 없거나(H2 테스트 등) 권한이 없어도 앱은 계속 뜬다. 원인만 남긴다.
+            // 시작 경계: 테이블이 아직 없거나권한이 없어도 앱은 계속 뜬다. 원인만 남긴다.
             log.warn("[StockCount] {}.{} 칼럼 ALTER 스킵: {}", table, column, e.getMessage());
         }
     }

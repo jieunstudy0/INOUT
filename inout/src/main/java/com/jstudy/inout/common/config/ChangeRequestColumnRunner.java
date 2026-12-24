@@ -29,7 +29,7 @@ public class ChangeRequestColumnRunner implements ApplicationRunner {
             jdbcTemplate.execute("ALTER TABLE `change_request` MODIFY COLUMN `category` VARCHAR(30) NOT NULL");
             log.info("[ChangeRequest] category 칼럼을 VARCHAR(30)으로 맞췄습니다.");
         } catch (Exception e) {
-            // 시작 경계: 테이블이 아직 없거나(H2 테스트 등) 권한이 없어도 앱은 계속 뜬다. 원인만 남긴다.
+            // 시작 경계: 테이블이 아직 없거나권한이 없어도 앱은 계속 뜬다. 원인만 남긴다.
             log.warn("[ChangeRequest] category 칼럼 ALTER 스킵: {}", e.getMessage());
         }
         // status도 예전 DB에서는 MySQL ENUM이라 새 상태(CANCELLED)를 저장하면 "Data truncated"가 난다.

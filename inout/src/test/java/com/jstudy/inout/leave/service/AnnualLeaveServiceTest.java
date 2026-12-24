@@ -25,12 +25,10 @@ import org.springframework.context.annotation.Import;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.TestPropertySource;
 
 @DataJpaTest
 @ActiveProfiles("jpa-slice")
 @Import({JpaAuditConfig.class, AnnualLeaveService.class, Notifier.class})
-@TestPropertySource(properties = "spring.jpa.hibernate.ddl-auto=create-drop")
 class AnnualLeaveServiceTest {
 
     @Autowired

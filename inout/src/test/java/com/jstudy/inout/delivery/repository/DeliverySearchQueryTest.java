@@ -31,7 +31,7 @@ import org.springframework.test.context.ContextConfiguration;
 
 /**
  * 본사 배송 관리 검색: 주문번호·수령인·운송장 번호·연락처로 찾는다.
- * 실제 쿼리(H2 MySQL 모드)로 검사한다.
+ * 실제 MySQL로 검사한다.
  */
 @DataJpaTest
 @ActiveProfiles("jpa-slice")

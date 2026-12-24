@@ -4,6 +4,8 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import java.time.LocalDateTime;
+import java.time.YearMonth;
 import java.util.List;
 import java.util.stream.Collectors;
 import com.jstudy.inout.payment.dto.AdminDepositDto;
@@ -23,8 +25,12 @@ public class AdminDepositService {
     public AdminDepositDto.ListResponse getAdminDepositHistory(Long storeId, String type, String keyword, Pageable pageable) {
         
         long totalBalance = depositAccountRepository.calculateTotalDepositBalance();        
-        long monthlyCharge = depositHistoryRepository.calculateMonthlyCharge();
-        long monthlyUsage = depositHistoryRepository.calculateMonthlyUsage();
+        // 달의 시작을 여기서 정한다: DB의 시각은 UTC라, 쿼리에서 이번 달을 고르면 매달 1일 0~9시 거래가 빠진다
+        YearMonth thisMonth = YearMonth.now();
+        LocalDateTime from = thisMonth.atDay(1).atStartOfDay();
+        LocalDateTime until = thisMonth.plusMonths(1).atDay(1).atStartOfDay();
+        long monthlyCharge = depositHistoryRepository.sumCharge(from, until);
+        long monthlyUsage = depositHistoryRepository.sumUsage(from, until);
 
         AdminDepositDto.Summary summary = AdminDepositDto.Summary.builder()
                 .totalBalance(totalBalance)

@@ -42,7 +42,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.ContextConfiguration;
 
 /**
- * 본사 [수령 확인]·[이상 신고]·배송 관리와 점주·직원 배송 조회에 쓰는 조회. 실제 쿼리(H2 MySQL 모드)로 검사한다.
+ * 본사 [수령 확인]·[이상 신고]·배송 관리와 점주·직원 배송 조회에 쓰는 조회. 실제 MySQL로 검사한다.
  */
 @DataJpaTest
 @ActiveProfiles("jpa-slice")

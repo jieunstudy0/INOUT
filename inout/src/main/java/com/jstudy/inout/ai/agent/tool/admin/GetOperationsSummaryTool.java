@@ -23,7 +23,7 @@ public class GetOperationsSummaryTool extends ReadTool {
         super("getOperationsSummary", "운영 현황 조회", Set.of(AgentRole.ADMIN),
                 ToolSchema.object("months", ToolSchema.number("최근 몇 달치 (이번 달 포함). 비우면 6", 1, 12)),
                 "본사 운영 흐름을 조회한다: 달마다 매장 발주 금액, 최근 30일에 발주를 많이 한 매장 5곳, 승인 대기·승인·반려 발주 수, 재고가 부족한 상품. "
-                        + "추이나 비교를 물을 때 쓴다. 마지막 달은 이번 달이라 아직 끝나지 않았다. 발주가 없던 달은 나오지 않는다.");
+                        + "추이나 비교를 물을 때 쓴다. 마지막 달은 이번 달이라 아직 끝나지 않았다. 발주가 없던 달은 0원이다.");
         this.operationsReader = operationsReader;
         this.links = links;
     }
