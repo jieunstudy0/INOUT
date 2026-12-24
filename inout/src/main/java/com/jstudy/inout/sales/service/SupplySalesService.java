@@ -14,9 +14,7 @@ import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.stream.IntStream;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -73,14 +71,16 @@ public class SupplySalesService {
         return repository.sumMoney(from.atStartOfDay(), to.plusDays(1).atStartOfDay());
     }
 
-    /** 거래가 없던 달도 0으로 넣어 6개월을 채운다 */
+    /**
+     * 이번 달까지 6개월. 거래가 없던 달은 0이다.
+     * 달마다 기간을 정해 더한다: DB의 시각은 UTC라, 쿼리에서 YEAR()·MONTH()로 나누면 매달 1일 0~9시 거래가 앞 달로 들어간다.
+     */
     private List<Month> months(LocalDate today) {
         YearMonth first = YearMonth.from(today).minusMonths(MONTHS - 1);
-        Map<YearMonth, Long> net = new HashMap<>();
-        repository.sumMoneyByMonth(first.atDay(1).atStartOfDay(), today.plusDays(1).atStartOfDay())
-                .forEach(m -> net.put(YearMonth.of(m.getYear(), m.getMonth()), Money.of(m.getPaid(), m.getRefunded()).net()));
-        return IntStream.range(0, MONTHS).mapToObj(first::plusMonths)
-                .map(m -> new Month(m.toString(), net.getOrDefault(m, 0L))).toList();
+        return IntStream.range(0, MONTHS).mapToObj(first::plusMonths).map(m -> {
+            SupplySalesRepository.Money money = sum(m.atDay(1), m.atEndOfMonth());
+            return new Month(m.toString(), Money.of(money.getPaid(), money.getRefunded()).net());
+        }).toList();
     }
 
     private List<StoreSales> stores(LocalDate from, LocalDate to) {

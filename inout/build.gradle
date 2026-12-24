@@ -26,6 +26,7 @@ repositories {
 
 ext {
     springdocVersion = '2.8.6'
+    set('testcontainers.version', '1.21.4')   // 1.21.3까지는 Docker 29에 접속하지 못한다
 }
 
 dependencies {
@@ -61,11 +62,11 @@ dependencies {
 
     // Database
     runtimeOnly 'com.mysql:mysql-connector-j'
-    testRuntimeOnly 'com.h2database:h2'
 
     // Testing
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     testImplementation 'org.springframework.security:spring-security-test'
+    testImplementation 'org.testcontainers:mysql'   // 테스트용 MySQL을 Docker로 켠다
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 

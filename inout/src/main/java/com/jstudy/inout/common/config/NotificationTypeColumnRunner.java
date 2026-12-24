@@ -29,7 +29,7 @@ public class NotificationTypeColumnRunner implements ApplicationRunner {
             jdbcTemplate.execute("ALTER TABLE `notification` MODIFY COLUMN `type` VARCHAR(40) NOT NULL");
             log.info("[Notification] type 칼럼을 VARCHAR(40)으로 맞췄습니다.");
         } catch (Exception e) {
-            // 시작 경계: 테이블이 아직 없거나(H2 테스트 등) 권한이 없어도 앱은 계속 뜬다. 원인만 남긴다.
+            // 시작 경계: 테이블이 아직 없거나권한이 없어도 앱은 계속 뜬다. 원인만 남긴다.
             log.warn("[Notification] type 칼럼 ALTER 스킵: {}", e.getMessage());
         }
     }

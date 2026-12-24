@@ -48,7 +48,7 @@ public class OrderStatusRenameRunner implements ApplicationRunner {
         }
     }
 
-    /** JPQL로 쓴다: 예전의 SQL 문자열은 테스트 DB(H2)에서 테이블을 못 찾아 조용히 건너뛰어, 테스트가 버그를 잡지 못했다 */
+    /** JPQL로 쓴다: 예전의 SQL 문자열은 그때 쓰던 테스트 DB(H2)에서 테이블을 못 찾아 조용히 건너뛰어, 테스트가 버그를 잡지 못했다 */
     private void migrateLegacyValues() {
         try {
             transactionTemplate.executeWithoutResult(tx -> {

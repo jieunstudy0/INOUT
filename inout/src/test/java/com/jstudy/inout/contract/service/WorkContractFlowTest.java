@@ -304,7 +304,7 @@ class WorkContractFlowTest {
     void payAccount_encrypted_onlyWorkerEdits() {
         Detail sent = sentContract();
         PayAccount mine = ContractRulesTest.ACCOUNT;
-        String stored = (String) tx.execute(t -> entityManager.createNativeQuery("select \"account_number\" from \"work_contract\" where \"contract_id\" = " + sent.id()).getSingleResult());
+        String stored = (String) tx.execute(t -> entityManager.createNativeQuery("select account_number from work_contract where contract_id = " + sent.id()).getSingleResult());
         assertThat(stored).doesNotContain(mine.number()).doesNotContain("234567");
         assertThat(service.getDetail(owner, sent.id()).terms().payAccount()).isEqualTo(mine);
         assertThat(service.getDetail(hq, sent.id()).terms().payAccount()).isEqualTo(mine);

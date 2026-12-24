@@ -24,13 +24,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * 데모 공급 구조. demo 프로필로 빈 DB에 서버를 켜서 전체 데모 데이터를 실제로 만든 뒤 확인한다.
- * (SQL 문자열이 테이블을 찾도록 이 테스트만 이름 대소문자를 구분하지 않는 별도 DB를 쓴다)
  */
-@SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:h2:mem:demosupply;MODE=MySQL;CASE_INSENSITIVE_IDENTIFIERS=TRUE;DB_CLOSE_DELAY=-1",
-        "spring.jpa.properties.hibernate.globally_quoted_identifiers_skip_column_definitions=true",
-        "app.upload.path=build/tmp/demo-uploads"
-})
+@SpringBootTest(properties = "app.upload.path=build/tmp/demo-uploads")
 @ActiveProfiles({"test", "demo"})
 @DirtiesContext
 class DemoSupplySetupTest {

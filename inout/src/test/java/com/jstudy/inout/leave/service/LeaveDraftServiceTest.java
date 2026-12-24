@@ -30,12 +30,10 @@ import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.TestPropertySource;
 
 @DataJpaTest
 @ActiveProfiles("jpa-slice")
 @Import({JpaAuditConfig.class, AnnualLeaveService.class, LeaveDraftService.class})
-@TestPropertySource(properties = "spring.jpa.hibernate.ddl-auto=create-drop")
 class LeaveDraftServiceTest {
 
     private static final LocalDate DAY = LocalDate.of(2026, 12, 16);

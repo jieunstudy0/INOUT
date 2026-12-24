@@ -20,12 +20,6 @@ public interface SupplySalesRepository extends Repository<DepositHistory, Long> 
         Long getRefunded();
     }
 
-    interface MonthMoney extends Money {
-        Integer getYear();
-
-        Integer getMonth();
-    }
-
     interface StoreMoney extends Money {
         Long getStoreId();
 
@@ -55,10 +49,6 @@ public interface SupplySalesRepository extends Repository<DepositHistory, Long> 
 
     @Query("SELECT " + PAID + " AS paid, " + REFUNDED + " AS refunded FROM DepositHistory d WHERE" + IN_PERIOD)
     Money sumMoney(@Param("from") LocalDateTime from, @Param("until") LocalDateTime until);
-
-    @Query("SELECT YEAR(d.createdAt) AS year, MONTH(d.createdAt) AS month, " + PAID + " AS paid, " + REFUNDED + " AS refunded "
-            + "FROM DepositHistory d WHERE" + IN_PERIOD + "GROUP BY YEAR(d.createdAt), MONTH(d.createdAt)")
-    List<MonthMoney> sumMoneyByMonth(@Param("from") LocalDateTime from, @Param("until") LocalDateTime until);
 
     /** 거래가 없던 매장은 나오지 않는다. 매장이 연결되지 않은 예전 계좌도 빠지지 않게 LEFT JOIN */
     @Query("SELECT s.id AS storeId, s.name AS storeName, " + PAID + " AS paid, " + REFUNDED + " AS refunded "

@@ -21,13 +21,11 @@ import com.jstudy.inout.request.repository.ChangeRequestRepository;
 import com.jstudy.inout.stock.repository.StockUsageHistoryRepository;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.YearMonth;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
-import java.util.stream.IntStream;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -72,18 +70,11 @@ public class DashboardAdminService {
     }
 
     public DashboardStatisticsResponse getStatistics() {
-        YearMonth thisMonth = YearMonth.now();
-        YearMonth firstMonth = thisMonth.minusMonths(MONTHS - 1);
         LocalDateTime oneMonthAgo = LocalDateTime.now().minusMonths(1);
 
-        // 발주가 없던 달은 조회 결과에 나오지 않으므로, 여섯 달을 먼저 놓고 채운다
-        Map<YearMonth, Long> amounts = orderRequestRepository
-                .findMonthlyOrderAmountTrend(firstMonth.atDay(1).atStartOfDay(), OrderStatus.SENT_TO_HQ).stream()
-                .collect(Collectors.toMap(row -> YearMonth.of(intOf(row[0]), intOf(row[1])), row -> longOf(row[2])));
-
         return new DashboardStatisticsResponse(
-                IntStream.range(0, MONTHS).mapToObj(firstMonth::plusMonths)
-                        .map(m -> new MonthlyTrend(m.toString(), amounts.getOrDefault(m, 0L))).toList(),
+                orderRequestRepository.sumStoreOrderAmountByMonth(MONTHS, OrderStatus.SENT_TO_HQ).entrySet().stream()
+                        .map(m -> new MonthlyTrend(m.getKey().toString(), m.getValue())).toList(),
                 orderRequestRepository.findTopStoreOrderFrequency(oneMonthAgo, OrderStatus.SENT_TO_HQ, TOP_FIVE).stream()
                         .map(row -> new StoreFrequency((String) row[0], longOf(row[1]))).toList(),
                 usageRepository.findTopConsumedItems(oneMonthAgo, TOP_FIVE).stream()
@@ -102,10 +93,6 @@ public class DashboardAdminService {
 
     private static <T> Waiting first(List<T> rows, Function<T, Waiting> toWaiting) {
         return rows.stream().findFirst().map(toWaiting).orElse(null);
-    }
-
-    private static int intOf(Object number) {
-        return ((Number) number).intValue();
     }
 
     private static long longOf(Object number) {

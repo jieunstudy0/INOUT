@@ -6,10 +6,14 @@ import com.jstudy.inout.common.auth.entity.Store;
 import com.jstudy.inout.common.auth.entity.User;
 import com.jstudy.inout.common.config.JpaAuditConfig;
 import com.jstudy.inout.order.testsupport.OrderJpaTestApplication;
+import com.jstudy.inout.payment.dto.AdminDepositDto;
 import com.jstudy.inout.payment.entity.DepositAccount;
 import com.jstudy.inout.payment.entity.DepositHistory;
 import com.jstudy.inout.payment.entity.TransactionType;
+import com.jstudy.inout.payment.service.AdminDepositService;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -33,6 +37,7 @@ import org.springframework.test.context.ContextConfiguration;
 class DepositHistoryAdminQueryTest {
 
     @Autowired private DepositHistoryRepository repository;
+    @Autowired private DepositAccountRepository accountRepository;
     @Autowired private TestEntityManager em;
 
     @BeforeEach
@@ -92,13 +97,40 @@ class DepositHistoryAdminQueryTest {
         em.persist(history(account, TransactionType.CARD_CANCEL_REVERT, 50_000L));    // 그래서 되돌림
         em.flush();
 
-        assertThat(repository.calculateMonthlyCharge()).isEqualTo(1_000_000L - 200_000L);
+        assertThat(summary().getMonthlyCharge()).isEqualTo(1_000_000L - 200_000L);
     }
 
     @Test
     @DisplayName("이번 달 발주 결제 합계는 PAYMENT 내역을 더한다")
     void monthlyUsageSumsPayments() {
-        assertThat(repository.calculateMonthlyUsage()).isEqualTo(500_000L);
-        assertThat(repository.calculateMonthlyCharge()).isEqualTo(1_000_000L);
+        assertThat(summary().getMonthlyUsage()).isEqualTo(500_000L);
+        assertThat(summary().getMonthlyCharge()).isEqualTo(1_000_000L);
+    }
+
+    @Test
+    @DisplayName("이번 달 합계는 한국 시각으로 1일 0시부터 센다. 1일 새벽 거래도 이번 달이고, 지난달 마지막 순간은 아니다")
+    void monthStartsAtKoreanMidnight() {
+        LocalDateTime firstDay = LocalDate.now().withDayOfMonth(1).atStartOfDay();
+        DepositAccount account = em.getEntityManager()
+                .createQuery("select a from DepositAccount a where a.user is null", DepositAccount.class).getSingleResult();
+        for (TransactionType type : List.of(TransactionType.CHARGE, TransactionType.PAYMENT)) {
+            at(history(account, type, 10L), firstDay);
+            at(history(account, type, 200L), firstDay.plusHours(8));
+            at(history(account, type, 7L), firstDay.minusSeconds(1));
+        }
+
+        assertThat(summary().getMonthlyCharge()).isEqualTo(1_000_000L + 210L);
+        assertThat(summary().getMonthlyUsage()).isEqualTo(500_000L + 210L);
+    }
+
+    private AdminDepositDto.Summary summary() {
+        return new AdminDepositService(repository, accountRepository)
+                .getAdminDepositHistory(null, "", "", PageRequest.of(0, 1)).getSummary();
+    }
+
+    private void at(DepositHistory history, LocalDateTime at) {
+        em.persistAndFlush(history);
+        em.getEntityManager().createQuery("UPDATE DepositHistory d SET d.createdAt = :at WHERE d.id = :id")
+                .setParameter("at", at).setParameter("id", history.getId()).executeUpdate();
     }
 }

@@ -21,6 +21,7 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
 import java.time.LocalDateTime;
+import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Map;
@@ -73,10 +74,9 @@ public class AiInsightService {
     }
 
     private String buildPrompt() {
-        LocalDateTime sixMonthsAgo = LocalDateTime.now().minusMonths(6);
         LocalDateTime oneMonthAgo  = LocalDateTime.now().minusMonths(1);
 
-        List<Object[]> monthlyData    = orderRequestRepository.findMonthlyOrderAmountTrend(sixMonthsAgo, OrderStatus.SENT_TO_HQ);
+        Map<YearMonth, Long> monthly  = orderRequestRepository.sumStoreOrderAmountByMonth(6, OrderStatus.SENT_TO_HQ);
         List<Object[]> topStores      = orderRequestRepository.findTopStoreOrderFrequency(oneMonthAgo, OrderStatus.SENT_TO_HQ, PageRequest.of(0, 5));
         long lowStockCount            = itemRepository.countLowStockItems();
         long outOfStockCount          = itemRepository.countOutOfStockItems();
@@ -92,16 +92,8 @@ public class AiInsightService {
         sb.append("## INOUT B2B 발주/재고 관리 시스템 운영 데이터\n\n");
 
         sb.append("### 1. 최근 6개월 월별 발주 금액\n");
-        if (monthlyData.isEmpty()) {
-            sb.append("- 데이터 없음\n");
-        } else {
-            for (Object[] row : monthlyData) {
-                sb.append(String.format("- %d년 %02d월: %,d원%n",
-                        ((Number) row[0]).intValue(),
-                        ((Number) row[1]).intValue(),
-                        ((Number) row[2]).longValue()));
-            }
-        }
+        monthly.forEach((month, amount) -> sb.append(
+                String.format("- %d년 %02d월: %,d원%n", month.getYear(), month.getMonthValue(), amount)));
 
         sb.append("\n### 2. 현재 재고 현황\n");
         sb.append(String.format("- 전체 관리 상품 수: %d개%n", totalActiveItems));
