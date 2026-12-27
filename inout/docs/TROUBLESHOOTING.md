@@ -1,24 +1,9 @@
 # INOUT 트러블슈팅 & 기술 고도화 회고록
 
 > **문서 성격**  
-> 본 문서는 INOUT B2B 발주·재고·결제 시스템을 구축하면서 실제로 **100명 동시성 테스트에서 부분 차감 누수가 발생하고, 외부 메일 서버가 트랜잭션을 인질로 잡고, JPA 1차 캐시 비대칭으로 락이 무력화되며, OAuth2 설정이 프로퍼티 우선순위에 덮어써지던**  기술 문제들을 복기한 기록이다.  
-> 단순 오타 수정이나 일상적인 버그 수정을 제외하고, **시스템 정합성, 성능 최적화, 아키텍처 격리** 관점에서 디버깅하며 고도화한 8가지 핵심 항목을 4단 구조로 정리했다.  
+> INOUT을 만들며 고친 문제를 단순 수정은 빼고 모은 전체 기록입니다. 자세한 근거가 필요할 때 찾아보는 용도입니다.  
+> **먼저 읽을 대표 사례 8가지는 [`TROUBLESHOOTING_TOP.md`](TROUBLESHOOTING_TOP.md)에 있습니다.**  
 > 대상 모듈: Spring Boot 3.5.7 / Spring 6.2 / JPA(Hibernate 6) / MySQL 8 / JUnit5 + Mockito / React 19 + Vite
-
----
-
-## 0. 핵심 고도화 항목 요약
-
-| # | 분류 | 항목 | 핵심 성과 및 해결 요약 |
-|---|------|------|-----------------------|
-| 1 | 성능 최적화 | `OrderEmpService` Fail-Fast | 발주 INSERT 전 **비관적 락 + 재고 사전 검증**으로 무효 DB CUD 차단 |
-| 2 | 성능 최적화 | `StockAdmService` 이력 중복 조회 | DB 쿼리 4회 → **2회로 축소 및 Stream 메모리 페이징/집계** |
-| 3 | 트랜잭션·정합성 | `OrderApprovalTxService` 보상 트랜잭션 | **2-Pass 검증 + `EntityManager#refresh`** 로 부분 차감 누수 원천 차단 |
-| 4 | 트랜잭션·정합성 | 100명 동시성 Stale Version 충돌 | JPA 1차 캐시 비대칭 해결을 위한 락 획득 후 `refresh` 강제 동기화 |
-| 5 | 아키텍처 격리 | 메일 I/O 트랜잭션 강결합 해소 | `Spring Events` + `@Async` + `AFTER_COMMIT`으로 비동기 및 메인 TX 격리 |
-| 6 | 아키텍처 격리 | SpringDoc `NoSuchMethodError` | Gradle `resolutionStrategy.force`로 런타임 클래스패스 버전 고정 |
-| 7 | Security / OAuth2 | 소셜 로그인 환경 및 DB 제약 통합 | 프로퍼티 우선순위 교정 및 `toEntity()` 계정 필수 필드 Placeholder 적용 |
-| 8 | 응답·예외 체계 | 실패 응답의 상태·resultCode 불일치 | `ErrorCode` Enum으로 상태·resultCode·문구를 한곳에 정의, 실패 처리를 예외로 통일하고 `ServiceResult` 삭제 |
 
 ---
 
@@ -648,6 +633,7 @@ public void addUser(UserInput userInput) { ... }                // 예외 없이
 
 * 수요는 **본사가 승인해 매장으로 내보낸 수량**만 센다 (`OrderDetailRepository.sumShippedToStoresByItem` — 승인된 상세, 본사 구매 발주 제외, 처리일 기준 7일).
 * 수량은 `(안전재고 + 7일 출고) − 지금 재고`로 계산한다 (`ReorderPlanner`). AI에게도 이 계산값을 함께 주고, AI 답은 계산과 맞춰 본다: 계산상 필요 없는 상품은 빼고, 계산값의 2배를 넘는 수량은 계산값으로 바꾼다.
+  * 이후 7일 고정 대신 공급처마다 다른 입고 기간을 쓰고, 이미 주문한 수량도 빼도록 바꿨다.
 * AI 요청은 JSON만 받게 하고(`responseMimeType`), flash 계열은 생각 토큰을 끄고, 한도를 8,192로 올리고, 근거 문구를 60자 이내로 줄였다.
 * 규칙 계산으로 넘어가면 근거 앞에 `[규칙 계산]`, 메모와 제목에 "규칙 계산 발주", 화면 알림에 "AI 응답을 받지 못해 규칙 계산으로…"를 보여 준다.
 * 데모 데이터는 남은 여유분을 '사용'으로 남기지 않고, 첫 입고 수량과 이후 이력의 결과 재고에서 뺀다.

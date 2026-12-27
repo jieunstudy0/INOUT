@@ -1,8 +1,8 @@
 # INOUT 대표 트러블슈팅 8가지
 
 > **문서 성격**  
-> 전체 기록 [`TROUBLESHOOTING.md`](TROUBLESHOOTING.md)에서 **트랜잭션·동시성, 비동기 처리, 예외·인증, AI 검증**을 대표하는 8가지를 골랐습니다.  
-> 각 사례는 문제 현상 → 원인 분석 → 해결 방법 순서로 정리했습니다. 코드와 자세한 과정은 각 사례 제목 아래의 "전체 기록" 링크에 작성해두었습니다.
+> INOUT을 만들며 겪은 문제 중 **트랜잭션·동시성, 비동기 처리, 예외·인증, AI 검증**을 대표하는 8가지를 골랐습니다.  
+> 각 사례는 문제 현상 → 원인 분석 → 해결 방법 순서로 정리했고, 해결 방법 끝에 어떻게 검증했는지 적었습니다.
 
 ---
 
@@ -14,7 +14,7 @@
 | 2 | 동시성·JPA | 비관적 락을 잡았는데도 버전 충돌 | 잠그면서 최신 값으로 다시 읽기 (`refresh`) | 100건 동시 승인 후 재고 100 → 0, 예외 0건 |
 | 3 | 동시성·DB | H2에서는 통과, MySQL에서는 교착 상태 | 번호를 먼저 읽고 기본 키로 하나씩 잠금 | MySQL 8 테스트, 예전 방식으로 되돌리면 실패 |
 | 4 | 동시성·정합성 | 실사 두 건이 같은 재고 차이를 두 번 차감 | 시각 대신 마지막 이력 번호로 비교 | 1,500번 반복 중 실패 442번 → 0번 |
-| 5 | 비동기 처리 | 메일 지연·실패가 발주 승인까지 막음 | 커밋 이후 이벤트 + 별도 스레드 | 100건 동시 승인 테스트, `@Async`를 빼면 실패 |
+| 5 | 비동기 처리 | 메일 지연·실패가 승인을 막고, 알림 저장이 동시 승인을 멈춤 | 커밋 이후 이벤트 + 별도 스레드 | 100건 동시 승인 테스트, `@Async`를 빼면 실패 |
 | 6 | 예외 설계 | 같은 실패가 API마다 다른 상태 코드로 응답 | `ErrorCode` 한 곳에 상태·코드·문구 정의 | 모든 오류 코드의 규칙을 테스트로 검사 |
 | 7 | 인증 | 승인 대기 계정에 "비밀번호가 틀렸다"고 안내 | Spring Security가 감싼 예외에서 원인을 꺼냄 | 실제 인증 경로 테스트, 처리를 빼면 실패 |
 | 8 | AI 검증 | 본사 발주 초안이 2억 8천만 원 | 수요를 출고량으로만 세고, AI 수량을 계산값과 대조 | 회귀 테스트, 다시 만든 초안 약 275만 원 |
@@ -23,7 +23,7 @@
 
 ## 1. 일부 품목만 재고가 차감된 채 전액 환불되던 문제
 
-전체 기록 [2.1](TROUBLESHOOTING.md#21-orderapprovaltxservice-보상-트랜잭션의-데이터-불일치--2-pass-검증-전략)
+**코드**: [`OrderApprovalTxService`](../src/main/java/com/jstudy/inout/order/service/OrderApprovalTxService.java) / **테스트**: [`OrderApprovalPartialStockTest`](../src/test/java/com/jstudy/inout/order/service/OrderApprovalPartialStockTest.java)
 
 ### ■ 문제 현상 (Issue)
 - 본사가 품목 3개짜리 발주를 승인할 때 마지막 품목만 재고가 부족하면, 앞의 두 품목은 재고가 빠졌는데 점주에게는 전액이 환불됐습니다.
@@ -41,7 +41,7 @@
 
 ## 2. 비관적 락을 잡았는데도 동시 승인에서 버전 충돌이 나던 문제
 
-전체 기록 [2.2](TROUBLESHOOTING.md#22-100명-동시성-테스트-중-jpa-영속성-컨텍스트-stale-version-충돌)
+**코드**: [`OrderApprovalTxService`](../src/main/java/com/jstudy/inout/order/service/OrderApprovalTxService.java) / **테스트**: [`StockConcurrencyTest`](../src/test/java/com/jstudy/inout/stock/service/StockConcurrencyTest.java)
 
 ### ■ 문제 현상 (Issue)
 - 재고 100개인 상품의 발주 100건을 동시에 승인하자, 비관적 락과 `@Version`을 모두 적용했는데도 일부가 `ObjectOptimisticLockingFailureException`으로 실패했습니다.
@@ -58,7 +58,7 @@
 
 ## 3. H2 테스트는 통과했는데 MySQL에서는 교착 상태가 나던 문제
 
-전체 기록 [2.6](TROUBLESHOOTING.md#26-신고-처리를-동시에-하면-일부가-거절취소되던-문제--잠금-조회의-버전-충돌과-넓은-잠금-범위)
+**코드**: [`DeliveryIssueService`](../src/main/java/com/jstudy/inout/request/service/DeliveryIssueService.java) / **테스트**: [`DeliveryIssueFlowTest`](../src/test/java/com/jstudy/inout/request/DeliveryIssueFlowTest.java)
 
 ### ■ 문제 현상 (Issue)
 - 서로 다른 발주의 배송 이상 신고 6건을 로컬 MySQL에서 동시에 처리하자, 3건은 버전 충돌로 거절되고 일부 환불은 교착 상태(MySQL 1213)로 실패했습니다.
@@ -77,7 +77,7 @@
 
 ## 4. 실사 두 건이 같은 재고 차이를 두 번 빼던 문제
 
-전체 기록 [5.15](TROUBLESHOOTING.md#515-다른-실사를-승인하는-도중에-만든-실사표가-같은-차이를-두-번-빼던-문제) · 관련 [5.12](TROUBLESHOOTING.md#512-겹친-실사표를-둘-다-승인하면-같은-차이가-두-번-반영되던-문제)
+**코드**: [`StockCountService`](../src/main/java/com/jstudy/inout/stock/service/StockCountService.java) / **테스트**: [`StockCountServiceTest`](../src/test/java/com/jstudy/inout/stock/service/StockCountServiceTest.java)
 
 ### ■ 문제 현상 (Issue)
 - 실사 승인 테스트가 전체 테스트에서 가끔 실패했습니다. 다시 돌려 넘기지 않고 1,500번 반복해 보니 442번 실패했습니다.
@@ -90,13 +90,13 @@
 ### ■ 해결 방법 (Solution)
 - 실사표를 만들 때 그때까지의 마지막 실사 이력 번호를 함께 저장하고, 그 번호보다 뒤의 이력만 계산에 넣습니다.
 - 수량과 이력 번호를 같은 순간의 값으로 읽도록 실사표 만들기를 `REPEATABLE_READ`로 실행합니다.
-- 검증: `StockCountServiceTest`에 회귀 테스트 5개를 넣었습니다. 같은 1,500번 반복에서 H2와 MySQL 5.7 모두 실패가 0번이었습니다.
+- 검증: `StockCountServiceTest`에 회귀 테스트 5개를 넣었습니다. 같은 1,500번 반복에서 H2와 MySQL 5.7 모두 실패가 0번이었고, 회귀 테스트는 지금 MySQL 8에서 실행합니다.
 
 ---
 
 ## 5. 메일 발송이 발주 승인을 막고, 알림 저장이 동시 승인을 멈추게 하던 문제
 
-전체 기록 [3.1](TROUBLESHOOTING.md#31-외부-io-강결합-해소--spring-events--async-비동기-아키텍처) · [5.2](TROUBLESHOOTING.md#52-알림을-저장하는-리스너-때문에-동시-발주-승인이-모두-멈추던-문제--커밋-이후-작업은-다른-스레드로)
+**코드**: [`OrderNotificationEventListener`](../src/main/java/com/jstudy/inout/order/event/OrderNotificationEventListener.java) · [`NotificationEventListener`](../src/main/java/com/jstudy/inout/notification/service/NotificationEventListener.java) / **테스트**: [`StockConcurrencyTest`](../src/test/java/com/jstudy/inout/stock/service/StockConcurrencyTest.java)
 
 ### ■ 문제 현상 (Issue)
 - 메일 서버가 느리면 승인 응답도 늦어졌고, 메일 발송이 실패하면 승인까지 롤백됐습니다.
@@ -115,7 +115,7 @@
 
 ## 6. 같은 실패가 API마다 다른 상태 코드로 응답하던 문제
 
-전체 기록 [5.1](TROUBLESHOOTING.md#51-실패-응답의-상태resultcode가-곳곳에서-어긋나던-문제--errorcode-단일화)
+**코드**: [`ErrorCode`](../src/main/java/com/jstudy/inout/common/exception/ErrorCode.java) · [`GlobalExceptionHandler`](../src/main/java/com/jstudy/inout/common/config/handler/GlobalExceptionHandler.java) / **테스트**: [`ErrorCodeTest`](../src/test/java/com/jstudy/inout/common/exception/ErrorCodeTest.java) · [`SecurityPathAclSmokeTest`](../src/test/java/com/jstudy/inout/common/config/SecurityPathAclSmokeTest.java)
 
 ### ■ 문제 현상 (Issue)
 - 로그인 실패 응답의 `resultCode`가 `null`이었고, 권한이 없는 요청이 403이 아니라 500으로 나갔습니다.
@@ -123,11 +123,12 @@
 
 ### ■ 원인 분석 (Cause)
 - 상태 코드·`resultCode`·문구를 호출하는 곳마다 직접 적었고, 실패를 알리는 방식도 반환값과 여러 예외로 나뉘어 있었습니다.
+- 로그인 실패 응답은 이름이 같은 메서드가 둘 있어, 데이터 자리에 넣으려던 `null`이 `resultCode` 자리로 들어갔습니다.
 - `@PreAuthorize`의 거부는 컨트롤러 호출 단계에서 발생하는데, 이를 처리하는 곳이 없어 일반 오류(500)로 처리됐습니다.
 
 ### ■ 해결 방법 (Solution)
 - `ErrorCode` Enum 한 곳에 상태·`resultCode`·기본 문구를 정의하고, 업무 예외는 `ErrorCode`로만 만들 수 있게 했습니다.
-- 실패는 모두 예외로 알리도록 통일하고, 실패를 반환값에 담던 `ServiceResult`를 삭제했습니다. 정상 종료로 처리되어 앞에서 저장한 데이터가 커밋되는 일도 막습니다.
+- 실패는 모두 예외로 알리도록 통일하고, 실패를 반환값에 담던 `ServiceResult`를 삭제했습니다. 실패를 반환값으로 알리면 메서드가 정상 종료로 처리되어, 앞에서 저장한 데이터가 커밋될 수 있기 때문입니다.
 - 권한 거부를 403으로 응답하는 처리를 추가했습니다.
 - 검증: `ErrorCodeTest`가 모든 오류 코드의 상태 범위와 문구 규칙을 검사하고, `SecurityPathAclSmokeTest`가 권한 거부 응답을 확인합니다.
 
@@ -135,7 +136,7 @@
 
 ## 7. 승인 대기 계정이 로그인하면 "비밀번호가 틀렸다"고 나오던 문제
 
-전체 기록 [5.9](TROUBLESHOOTING.md#59-휴직퇴사가입-승인-대기-계정이-로그인하면-비밀번호가-틀렸다로-나오고-실패-횟수가-늘던-문제--감싼-예외)
+**코드**: [`AuthLoginController`](../src/main/java/com/jstudy/inout/common/auth/controller/AuthLoginController.java) / **테스트**: [`SignupApprovalFlowTest`](../src/test/java/com/jstudy/inout/common/auth/service/SignupApprovalFlowTest.java)
 
 ### ■ 문제 현상 (Issue)
 - 가입 승인 대기·휴직·퇴사 계정으로 로그인하면, 상태 안내가 아니라 비밀번호가 틀렸다는 문구가 나왔습니다.
@@ -153,7 +154,7 @@
 
 ## 8. 본사 AI 발주 초안이 2억 8천만 원으로 나오던 문제
 
-전체 기록 [5.6](TROUBLESHOOTING.md#56-본사-ai-발주-초안이-상품-32종-전부-2억-8천만-원으로-나오던-문제)
+**코드**: [`ReorderPlanner`](../src/main/java/com/jstudy/inout/ai/service/ReorderPlanner.java) / **테스트**: [`ReorderPlannerTest`](../src/test/java/com/jstudy/inout/ai/service/ReorderPlannerTest.java) · [`ShippedToStoresQueryTest`](../src/test/java/com/jstudy/inout/order/repository/ShippedToStoresQueryTest.java)
 
 ### ■ 문제 현상 (Issue)
 - [AI 발주 초안 생성]을 누르자 상품 32종 전부, 합계 283,503,000원짜리 초안이 생겼고, 화면에는 "AI 자동 발주"라고 나왔습니다.
@@ -165,8 +166,12 @@
 - AI 답이 길이 한도에서 잘려 규칙 계산으로 넘어갔는데, 초안에는 여전히 "AI"라고 적혔습니다.
 
 ### ■ 해결 방법 (Solution)
-- 수요는 본사가 승인해 매장으로 내보낸 수량만 세도록 규정했습니다.
-- 수량은 `(안전재고 + 7일 출고) − 지금 재고`로 계산합니다.
+- 수요는 본사가 승인해 매장으로 내보낸 수량만 세도록 바꿨습니다.
+- 수량은 `(안전재고 + 입고까지 나갈 양) − (지금 재고 + 이미 주문한 수량)`으로 계산합니다. 입고까지 나갈 양은 최근 7일 출고량으로 추정합니다.
 - AI 수량이 계산값의 2배를 넘으면 계산값으로 바꿉니다.
 - 규칙 계산으로 넘어가면 초안에 `[규칙 계산]`이라고 표시합니다.
 - 검증: `ReorderPlannerTest`, `ShippedToStoresQueryTest`. 계산식과 쿼리를 예전으로 되돌리면 각각 실패하는 것을 확인했습니다. 다시 만든 초안은 11종, 약 275만 원이었습니다.
+
+---
+
+*전체 트러블슈팅 기록은 [`TROUBLESHOOTING.md`](TROUBLESHOOTING.md)에 자세히 정리해 두었습니다.*

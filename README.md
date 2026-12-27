@@ -102,7 +102,7 @@ PC와 휴대폰에서 모두 쓸 수 있습니다. 사진을 누르면 크게 �
 
 ## 문제 해결 사례
 
-트랜잭션, 동시성, 비동기 처리에서 하나씩 골랐습니다. 다른 사례까지 8가지는 [`TROUBLESHOOTING_TOP.md`](inout/docs/TROUBLESHOOTING_TOP.md)에 모았고, 전체 기록은 [`TROUBLESHOOTING.md`](inout/docs/TROUBLESHOOTING.md)에 있습니다.
+대표적인 문제 해결 사례 8가지는 [`TROUBLESHOOTING_TOP.md`](inout/docs/TROUBLESHOOTING_TOP.md)에 정리했습니다. 아래는 그중 트랜잭션, 동시성, 비동기 처리에서 하나씩 고른 3가지입니다.
 
 ### 1. 일부 품목만 재고가 차감된 채 전액 환불되던 문제
 
