@@ -5,6 +5,8 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.AuthenticationProvider;
+import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -14,6 +16,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import com.jstudy.inout.common.auth.filter.JwtAuthenticationFilter;
+import com.jstudy.inout.common.auth.service.CustomUserDetailsService;
 import com.jstudy.inout.common.config.handler.CustomAccessDeniedHandler;
 import com.jstudy.inout.common.config.handler.CustomAuthenticationEntryPoint;
 import com.jstudy.inout.common.jwt.JwtTokenProvider;
@@ -39,6 +42,21 @@ public class SecurityConfig {
     @Bean
     public PasswordEncoder passwordEncoder() {
         return new BCryptPasswordEncoder();
+    }
+
+    /**
+     * 이메일 로그인: 잠김 → 비밀번호 → 재직 상태 순서로 본다.
+     * 재직 상태를 먼저 보면 비밀번호를 몰라도 "승인 대기·휴직·퇴사" 안내로 가입 여부와 상태를 알 수 있다.
+     * 잠김은 먼저 본다. 뒤에 보면 잠긴 뒤에도 비밀번호를 계속 넣어 맞았는지 알아낼 수 있다.
+     */
+    @Bean
+    public AuthenticationProvider loginAuthenticationProvider(
+            CustomUserDetailsService accounts, PasswordEncoder passwordEncoder) {
+        DaoAuthenticationProvider provider = new DaoAuthenticationProvider(accounts::loadAccount);
+        provider.setPasswordEncoder(passwordEncoder);
+        provider.setPreAuthenticationChecks(accounts::requireNotLocked);
+        provider.setPostAuthenticationChecks(accounts::requireLoginAllowed);
+        return provider;
     }
 
     @Bean

@@ -16,7 +16,7 @@
 | 4 | 동시성·정합성 | 실사 두 건이 같은 재고 차이를 두 번 차감 | 시각 대신 마지막 이력 번호로 비교 | 1,500번 반복 중 실패 442번 → 0번 |
 | 5 | 비동기 처리 | 메일 지연·실패가 승인을 막고, 알림 저장이 동시 승인을 멈춤 | 커밋 이후 이벤트 + 별도 스레드 | 100건 동시 승인 테스트, `@Async`를 빼면 실패 |
 | 6 | 예외 설계 | 같은 실패가 API마다 다른 상태 코드로 응답 | `ErrorCode` 한 곳에 상태·코드·문구 정의 | 모든 오류 코드의 규칙을 테스트로 검사 |
-| 7 | 인증 | 승인 대기 계정에 "비밀번호가 틀렸다"고 안내 | Spring Security가 감싼 예외에서 원인을 꺼냄 | 실제 인증 경로 테스트, 처리를 빼면 실패 |
+| 7 | 인증 | 승인 대기 계정에 "비밀번호가 틀렸다"고 안내 | 비밀번호를 확인한 뒤에 계정 상태를 확인 | 실제 인증 경로 테스트, 순서를 되돌리면 실패 |
 | 8 | AI 검증 | 본사 발주 초안이 2억 8천만 원 | 수요를 출고량으로만 세고, AI 수량을 계산값과 대조 | 회귀 테스트, 다시 만든 초안 약 275만 원 |
 
 ---
@@ -136,7 +136,7 @@
 
 ## 7. 승인 대기 계정이 로그인하면 "비밀번호가 틀렸다"고 나오던 문제
 
-**코드**: [`AuthLoginController`](../src/main/java/com/jstudy/inout/common/auth/controller/AuthLoginController.java) / **테스트**: [`SignupApprovalFlowTest`](../src/test/java/com/jstudy/inout/common/auth/service/SignupApprovalFlowTest.java)
+**코드**: [`SecurityConfig`](../src/main/java/com/jstudy/inout/common/config/SecurityConfig.java) · [`CustomUserDetailsService`](../src/main/java/com/jstudy/inout/common/auth/service/CustomUserDetailsService.java) / **테스트**: [`SignupApprovalFlowTest`](../src/test/java/com/jstudy/inout/common/auth/service/SignupApprovalFlowTest.java)
 
 ### ■ 문제 현상 (Issue)
 - 가입 승인 대기·휴직·퇴사 계정으로 로그인하면, 상태 안내가 아니라 비밀번호가 틀렸다는 문구가 나왔습니다.
@@ -147,8 +147,9 @@
 - `DisabledException`을 잡는 코드는 있었지만 한 번도 실행되지 않았습니다. 단위 테스트는 가짜 객체가 `DisabledException`을 직접 던지게 해서 통과하고 있었습니다.
 
 ### ■ 해결 방법 (Solution)
-- 감싼 예외에서 원래 예외를 꺼내 계정 상태에 맞는 안내를 돌려주고, 이때는 실패 횟수를 올리지 않습니다.
-- 검증: `SignupApprovalFlowTest`. 가짜 객체 없이 실제 인증 경로로 승인 전 403, 승인 후 로그인 성공을 확인했습니다. 새 처리를 빼면 테스트가 실패합니다.
+- 처음에는 감싼 예외에서 원래 예외를 꺼내 계정 상태에 맞는 안내를 돌려주었습니다. 하지만 비밀번호가 틀려도 승인 대기·휴직 여부가 보이는 문제가 남았습니다.
+- 그래서 잠김 → 비밀번호 → 재직 상태 순서로 확인하도록 바꿨습니다. 비밀번호가 맞을 때만 상태를 안내하고, 이때는 실패 횟수를 올리지 않습니다. 틀리면 없는 계정과 똑같이 답합니다.
+- 검증: `SignupApprovalFlowTest`. 가짜 객체 없이 실제 인증 경로로 승인 전 403, 승인 후 로그인 성공, 틀린 비밀번호에는 상태가 드러나지 않는 것을 확인했습니다. 순서를 되돌리면 테스트가 실패합니다.
 
 ---
 

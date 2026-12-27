@@ -742,11 +742,29 @@ public void addUser(UserInput userInput) { ... }                // 예외 없이
 
 확인: `SignupApprovalFlowTest.loginApi_pendingThenApproved` — **실제 인증 경로**(MockMvc + 전체 컨텍스트)로 승인 대기 로그인 → 403 `ACCOUNT_DISABLED` "가입 승인 대기", 실패 횟수 0 → 승인 뒤 로그인 성공. 뮤테이션 확인: 새 `catch`를 지우면 이 테스트가 실패(403 기대, 401). 앱 안 브라우저에서도 로그인 화면에 "가입 승인 대기 중입니다…"가 뜨는 것을 확인 (수정 기록 41번).
 
+### 🛠️ 이어서 고친 것 — 비밀번호가 틀려도 계정 상태가 보이던 문제
+
+상태를 비밀번호보다 먼저 확인해서, 이메일만 알면 아무 비밀번호나 넣어 "승인 대기·휴직·퇴사"를 볼 수 있었다. 이때는 실패 횟수도 늘지 않았다.
+
+로그인은 **잠김 → 비밀번호 → 재직 상태** 순서로 확인하게 바꿨다 (`SecurityConfig.loginAuthenticationProvider`).
+
+```java
+DaoAuthenticationProvider provider = new DaoAuthenticationProvider(accounts::loadAccount); // 계정만 찾는다
+provider.setPreAuthenticationChecks(accounts::requireNotLocked);      // 비밀번호 확인 전
+provider.setPostAuthenticationChecks(accounts::requireLoginAllowed);  // 비밀번호 확인 후
+```
+
+* 상태 예외를 계정 조회 밖에서 던지므로 이제 감싸지지 않는다. 위에서 넣은 "원래 예외를 꺼내는 코드"는 필요 없어져 지웠다.
+* 이미 로그인한 사람의 토큰을 확인하는 `loadUserByUsername()`은 전처럼 잠김과 상태를 모두 바로 막는다.
+
+확인: `SignupApprovalFlowTest.loginApi_wrongPassword_hidesStatus` — 비밀번호가 틀리면 승인 대기·휴직·퇴사 계정도 없는 계정과 응답이 같고 실패 횟수가 늘어난다. 상태를 먼저 보던 방식으로 되돌리면 이 테스트가 실패한다.
+
 ### 💡 성과 및 깨달음 (Insight)
 
 * **"잡는 칸이 있는데 한 번도 안 걸리는 catch"를 의심한다.** 프레임워크가 예외를 감싸는지 확인하고, 실제 경로로 한 번은 테스트한다.
 * **모의 객체 테스트는 "프레임워크가 어떻게 동작하는지"까지 흉내 내지 못한다.** 인증·트랜잭션처럼 프레임워크가 가운데 끼는 곳은 통합 테스트로 확인한다.
-* 남은 점: 상태 확인이 비밀번호 확인보다 먼저라, 비밀번호가 틀려도 "승인 대기·휴직" 안내가 나온다(가입 여부가 드러남). 상태 확인을 비밀번호 확인 뒤로 옮기는 것을 검토한다.
+* 순서를 바꿀 때는 **무엇이 새로 드러나는지**도 본다. 잠김까지 비밀번호 뒤로 옮기면, 잠긴 계정에 비밀번호를 계속 넣어 맞았는지 알아낼 수 있다.
+* 남은 점: 틀린 비밀번호를 5번 넣으면 있는 계정만 "잠김"으로 바뀌어, 가입 여부를 알 수 있는 길이 완전히 없어진 것은 아니다.
 
 ---
 
