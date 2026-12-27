@@ -254,6 +254,43 @@ class SignupApprovalFlowTest {
     }
 
     @Test
+    @DisplayName("로그인 API: 비밀번호가 틀리면 승인 대기·휴직·퇴사 계정도 없는 계정과 똑같이 답하고 실패 횟수가 는다. 잠기면 맞는 비밀번호도 잠김으로 막는다")
+    void loginApi_wrongPassword_hidesStatus() throws Exception {
+        String unknown = login("nobody-" + suffix + "@signup-test.com", "wrong-pass", 401);
+        String email = signup("hide");
+        Long userId = load(email).getId();
+
+        for (UserStatus status : List.of(UserStatus.PENDING, UserStatus.ON_LEAVE, UserStatus.RESIGNED)) {
+            setStatus(userId, status);
+            assertThat(login(email, "wrong-pass", 401)).as(status + " 계정").isEqualTo(unknown);
+            assertThat(login(email, "pass1234", 403)).as(status + " 계정, 맞는 비밀번호").startsWith("ACCOUNT_DISABLED");
+        }
+        assertThat(load(email).getLoginFailCount()).as("틀린 3번만 센다").isEqualTo(3);
+
+        login(email, "wrong-pass", 401);
+        login(email, "wrong-pass", 401);
+        assertThat(load(email).isLocked()).isTrue();
+        assertThat(login(email, "wrong-pass", 403)).startsWith("ACCOUNT_LOCKED");
+        assertThat(login(email, "pass1234", 403)).as("잠긴 뒤에는 비밀번호가 맞는지 알 수 없다").startsWith("ACCOUNT_LOCKED");
+    }
+
+    /** 로그인하고 "결과 코드|안내 문구"를 돌려준다. */
+    private String login(String email, String password, int expectedStatus) throws Exception {
+        String raw = mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/user/login")
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"" + email + "\",\"password\":\"" + password + "\"}"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().is(expectedStatus))
+                .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        return com.jayway.jsonpath.JsonPath.read(raw, "$.header.resultCode") + "|"
+                + com.jayway.jsonpath.JsonPath.read(raw, "$.header.message");
+    }
+
+    private void setStatus(Long userId, UserStatus status) {
+        tx.executeWithoutResult(t -> org.springframework.test.util.ReflectionTestUtils.setField(
+                userRepository.findById(userId).orElseThrow(), "status", status));
+    }
+
+    @Test
     @DisplayName("근무할 매장은 비워도 되지만 없는 매장·본사 사무실은 거절되고, 거절되면 이메일 인증은 남아 다시 신청할 수 있다")
     void signup_storeChoice() {
         Store hq = tx.execute(t -> storeRepository.save(Store.builder().name("가입시험-" + suffix + " 본사").address("서울").build()));

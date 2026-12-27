@@ -111,16 +111,7 @@ public class AuthLoginController {
             throw new InoutException(ErrorCode.ACCOUNT_DISABLED, e.getMessage() != null ? e.getMessage() : "비활성 계정입니다. 로그인이 불가합니다.");
 
         } catch (InternalAuthenticationServiceException e) {
-            // 계정 조회(CustomUserDetailsService)에서 던진 잠김·비활성 예외는 Spring이 이 예외로 감싸서 올린다.
-            // 감싼 그대로 아래 일반 실패로 보내면 "비밀번호가 틀렸다"로 보이고 로그인 실패 횟수까지 올라가서,
-            // 원래 예외를 꺼내 맞는 안내(가입 승인 대기·휴직·퇴사·잠김)를 돌려준다.
-            if (e.getCause() instanceof DisabledException disabled) {
-                throw new InoutException(ErrorCode.ACCOUNT_DISABLED,
-                        disabled.getMessage() != null ? disabled.getMessage() : "비활성 계정입니다. 로그인이 불가합니다.");
-            }
-            if (e.getCause() instanceof LockedException) {
-                throw new InoutException(ErrorCode.ACCOUNT_LOCKED);
-            }
+            // 계정 조회 자체가 실패한 경우(DB 오류 등)다. 비밀번호가 틀린 것이 아니므로 실패 횟수는 올리지 않는다.
             log.warn("로그인 처리 중 오류: {}", LogMasking.email(userLogin.getEmail()));
             throw new InoutException(ErrorCode.UNAUTHORIZED, "이메일 또는 비밀번호가 잘못되었거나, 5회 이상 실패하여 계정이 잠겼습니다.");
 

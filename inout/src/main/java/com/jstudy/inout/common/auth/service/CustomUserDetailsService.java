@@ -18,16 +18,32 @@ public class CustomUserDetailsService implements UserDetailsService {
 
     private final UserRepository userRepository;
 
+    /** 이미 로그인한 사람의 토큰을 확인할 때 쓴다. 잠기거나 재직 중이 아니면 바로 막는다. */
     @Override
     public UserDetails loadUserByUsername(String email) throws UsernameNotFoundException {
-        User user = userRepository.findByEmail(email)
+        CustomUserDetails account = loadAccount(email);
+        requireNotLocked(account);
+        requireLoginAllowed(account);
+        return account;
+    }
+
+    /** 상태를 보지 않고 계정만 찾는다. 로그인은 비밀번호를 확인한 뒤에 상태를 본다 (SecurityConfig). */
+    public CustomUserDetails loadAccount(String email) throws UsernameNotFoundException {
+        return userRepository.findByEmail(email)
+                .map(CustomUserDetails::new)
                 .orElseThrow(() -> new UsernameNotFoundException(
                         "해당 이메일로 가입된 사용자를 찾을 수 없습니다: " + email));
+    }
 
-        if (user.isLocked()) {
+    public void requireNotLocked(UserDetails account) {
+        if (!account.isAccountNonLocked()) {
             throw new LockedException("계정이 잠겼습니다. 관리자에게 문의해주세요.");
         }
+    }
 
+    /** 승인 대기·휴직·퇴사·삭제된 계정이면 이유를 담아 막는다. */
+    public void requireLoginAllowed(UserDetails account) {
+        User user = ((CustomUserDetails) account).getUser();
         UserStatus status = user.getStatus() != null ? user.getStatus() : UserStatus.ACTIVE;
         if (!status.allowsLogin() || user.isDeleted()) {
             String message = switch (status) {
@@ -38,7 +54,5 @@ public class CustomUserDetailsService implements UserDetailsService {
             };
             throw new DisabledException(message);
         }
-
-        return new CustomUserDetails(user);
     }
 }
