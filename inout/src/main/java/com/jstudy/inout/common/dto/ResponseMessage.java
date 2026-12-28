@@ -21,7 +21,8 @@ public class ResponseMessage {
         return fail(code.getMessage(), null, code.name(), code.getStatus());
     }
 
-    public static ResponseMessage fail(String message, Object data, String resultCode, int status) {
+    /** 상태와 resultCode를 직접 받으므로 이 패키지의 ResponseResult만 쓴다. 밖에서는 ErrorCode로만 실패를 만든다. */
+    static ResponseMessage fail(String message, Object data, String resultCode, int status) {
         return ResponseMessage.builder()
     
                 .header(ResponseMessageHeader.builder()

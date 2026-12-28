@@ -30,6 +30,15 @@ class ErrorCodeTest {
     }
 
     @Test
+    @DisplayName("'현재 상태에서는 처리할 수 없는' 실패는 모두 409다 (예전에는 발주 400, 실사표 409로 달랐다)")
+    void wrongStateIsConflict() {
+        assertThat(ErrorCode.values())
+                .filteredOn(code -> code.getMessage().startsWith("현재 상태에서는 처리할 수 없는"))
+                .hasSizeGreaterThanOrEqualTo(4)
+                .allSatisfy(code -> assertThat(code.getStatus()).as(code.name()).isEqualTo(409));
+    }
+
+    @Test
     @DisplayName("모든 기본 문구는 마침표로 끝나는 완결된 문장이다")
     void messageIsCompleteSentence() {
         assertThat(ErrorCode.values())

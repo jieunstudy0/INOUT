@@ -16,6 +16,7 @@ public enum ErrorCode {
     BAD_REQUEST_FORMAT(400, "요청 형식이 올바르지 않습니다. 화면을 새로고침한 뒤 다시 시도해 주세요."),
     CONCURRENCY_ERROR(409, "이미 다른 요청에 의해 처리되었습니다. 새로고침 후 다시 시도해주세요."),
     CROSS_STORE_FORBIDDEN(403, "소속 매장의 정보만 처리할 수 있습니다."),
+    ENDPOINT_NOT_FOUND(404, "요청한 주소를 찾을 수 없습니다."),
     FORBIDDEN(403, "해당 작업을 수행할 권한이 없습니다."),
     INTERNAL_ERROR(500, "서버 내부에서 예상치 못한 오류가 발생했습니다. 잠시 후 다시 시도해 주세요."),
     INVALID_SCALE(400, "허용되지 않는 생성 배율입니다."),
@@ -59,8 +60,8 @@ public enum ErrorCode {
     EXCEL_ERROR(500, "엑셀 파일 생성 중 오류가 발생했습니다."),
     INVALID_DUE_DATE(400, "배송 요청 기한은 내일부터 90일 안의 날짜로 정해 주세요."),
     INVALID_ITEM_LINE(400, "품목 ID와 수량(1 이상)이 필요합니다."),
-    INVALID_ORDER_STATUS(400, "현재 상태에서는 처리할 수 없는 발주입니다."),
-    NOT_PAID_ORDER(400, "결제가 완료되지 않은 발주 건입니다."),
+    INVALID_ORDER_STATUS(409, "현재 상태에서는 처리할 수 없는 발주입니다."),
+    NOT_PAID_ORDER(409, "결제가 완료되지 않은 발주 건입니다."),
     ORDER_CHANGED(409, "그사이 점주가 발주 수량을 바꿨습니다. 바뀐 내용을 확인한 뒤 다시 처리해 주세요."),
     ORDER_DETAIL_NOT_FOUND(404, "해당 발주에 속한 상세 항목을 찾을 수 없습니다."),
     ORDER_NOT_FOUND(404, "발주 정보를 찾을 수 없습니다."),
@@ -113,7 +114,7 @@ public enum ErrorCode {
 
     // 배송
     DELIVERY_NOT_FOUND(404, "배송 정보를 찾을 수 없습니다."),
-    INVALID_DELIVERY_STATUS(400, "현재 상태에서는 처리할 수 없는 배송입니다."),
+    INVALID_DELIVERY_STATUS(409, "현재 상태에서는 처리할 수 없는 배송입니다."),
     ALREADY_RECEIVED(409, "이미 수령 확인된 배송입니다."),
     HQ_PURCHASE_INVALID(400, "입고 요청 내용을 확인해 주세요."),
     INVALID_SALES_PERIOD(400, "기간을 다시 골라 주세요. 시작일이 종료일보다 늦을 수 없고, 한 번에 1년까지 볼 수 있습니다."),
@@ -156,13 +157,13 @@ public enum ErrorCode {
     CONTRACT_NOT_FOUND(404, "근로계약서를 찾을 수 없습니다."),
     CONTRACT_REASON_REQUIRED(400, "사유를 입력해 주세요."),
     CONTRACT_REVISION_CHANGED(409, "그사이 계약 내용이 바뀌었습니다. 바뀐 내용을 다시 확인해 주세요."),
-    INVALID_CONTRACT_STATUS(400, "현재 상태에서는 처리할 수 없는 근로계약서입니다."),
+    INVALID_CONTRACT_STATUS(409, "현재 상태에서는 처리할 수 없는 근로계약서입니다."),
     INVALID_CONTRACT_TERMS(400, "근로계약서에 고쳐야 할 내용이 있습니다."),
     INVALID_SIGNATURE(400, "서명을 다시 그려 주세요."),
 
     // 수정 요청
     CHANGE_REQUEST_NOT_FOUND(404, "수정 요청을 찾을 수 없습니다."),
-    INVALID_REQUEST_STATUS(400, "바꿀 수 없는 요청 상태입니다."),
+    INVALID_REQUEST_STATUS(409, "바꿀 수 없는 요청 상태입니다."),
     INVALID_REQUEST_TARGET(400, "요청 대상을 찾을 수 없습니다. 다시 선택해 주세요."),
     INVALID_ISSUE_QUANTITY(400, "배송 이상 품목과 수량을 다시 확인해 주세요."),
 

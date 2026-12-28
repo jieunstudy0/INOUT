@@ -1,7 +1,6 @@
 package com.jstudy.inout.common.config.handler;
 
 import java.util.List;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.security.access.AccessDeniedException;
@@ -126,9 +125,10 @@ public class GlobalExceptionHandler {
         return ResponseResult.fail(ErrorCode.METHOD_NOT_ALLOWED);
     }
 
+    /** 없는 주소나 없는 사진 파일. 다른 실패와 같은 모양으로 답한다. */
     @ExceptionHandler(NoResourceFoundException.class)
     public ResponseEntity<?> handleNoResourceFoundException(NoResourceFoundException e) {
-        return ResponseEntity.status(HttpStatus.NOT_FOUND).build();
+        return ResponseResult.fail(ErrorCode.ENDPOINT_NOT_FOUND);
     }
 
     @ExceptionHandler(Exception.class)
