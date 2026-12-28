@@ -86,15 +86,13 @@ client.interceptors.response.use(
       clearSession();
       Toast.warning('세션이 만료되었습니다. 다시 로그인해 주세요.');
       window.location.href = '/login';
-    } else if (status === 403) {
-      Toast.error('접근 권한이 없습니다.');
     } else if (error?.config?.silent) {
       // 주기적으로 다시 부르는 요청(알림 배지 등)은 실패해도 오류 창을 띄우지 않는다.
     } else if (error?.config?.handledCodes?.includes(resultCode)) {
       // 부른 화면이 이 실패를 안내 창으로 직접 보여 준다 (같은 내용을 두 번 띄우지 않게).
     } else {
       // 5xx·네트워크 오류는 서버 문구가 일반적이므로, 요청에 붙인 화면 문맥(errorContext)을 앞에 덧붙인다.
-      // 4xx는 서버 문구가 이미 구체적이라 그대로 쓰고, 검증 오류면 첫 번째 필드 오류를 보여 준다.
+      // 4xx는 서버 문구가 이미 구체적이라(403의 거절 이유 포함) 그대로 쓰고, 검증 오류면 첫 번째 필드 오류를 보여 준다.
       const context = error?.config?.errorContext;
       const withContext = context && (status == null || status >= 500) ? `${context} ${message}` : message;
       Toast.error(errors[0]?.message || withContext, undefined, RESULT_CODE_ACTIONS[resultCode]);

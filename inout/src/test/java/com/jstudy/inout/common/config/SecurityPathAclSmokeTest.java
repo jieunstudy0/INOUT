@@ -44,6 +44,34 @@ class SecurityPathAclSmokeTest {
     private InquiryCommentService inquiryCommentService;
 
     @Test
+    @DisplayName("없는 주소도 다른 실패와 같은 모양으로 404를 답한다 (예전에는 본문이 비어 있었다)")
+    @WithMockUser(roles = "ADMIN")
+    void unknownPathHasSameShape() throws Exception {
+        mockMvc.perform(get("/api/admin/no-such-path"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.header.resultCode").value("ENDPOINT_NOT_FOUND"))
+                .andExpect(jsonPath("$.header.status").value(404));
+    }
+
+    @Test
+    @DisplayName("없는 사진을 이미지로 요청해도 500이 아니라 404다")
+    @WithMockUser(roles = "ADMIN")
+    void missingImageIsNotFound() throws Exception {
+        mockMvc.perform(get("/uploads/no-such-image.png").accept(MediaType.IMAGE_PNG))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    @DisplayName("로그인하지 않은 요청은 필터에서 401 AUTH_401과 한글 문구를 같은 모양으로 답한다")
+    void anonymousGetsSameShape() throws Exception {
+        mockMvc.perform(get("/api/owner/deliveries"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.header.resultCode").value("AUTH_401"))
+                .andExpect(jsonPath("$.header.status").value(401))
+                .andExpect(jsonPath("$.header.message").value("인증 정보가 유효하지 않습니다. 로그인이 필요합니다."));
+    }
+
+    @Test
     @DisplayName("ACL - EMPLOYEE가 OWNER 배송 API 호출 시 403 AUTH_403")
     @WithMockUser(roles = "EMPLOYEE")
     void employeeCannotAccessOwnerDeliveries() throws Exception {
