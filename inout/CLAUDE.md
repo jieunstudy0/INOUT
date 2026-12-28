@@ -22,7 +22,7 @@ INOUT/
     ├── docs/
     │   ├── ARCHITECTURE.md
     │   ├── TROUBLESHOOTING.md
-    │   ├── study/                ← 코드 재학습 문서 (INDEX, CLASS_MAP, PROJECT_GUIDE 등)
+    │   ├── study/                ← 오류 문구 작성 가이드
     │   └── storyboard/
     ├── frontend/                  ← React + Vite
     │   ├── src/
@@ -123,6 +123,8 @@ docs: 문서 수정
   (MySQL에서 동시에 처리하면 거절·교착 상태가 나던 문제 — `docs/TROUBLESHOOTING.md` 2.6)
 - 본사가 매장 발주를 승인·반려하는 길을 새로 만들면, 잠근 뒤 `OrderRequest.requireSameQuantities(화면이 보낸 quantityKey)`를 부른다
   (본사가 화면을 열어 둔 사이 점주가 수량을 바꾸면 본 적 없는 수량을 승인하던 문제 — `OrderApprovalPartialStockTest`)
+- 쿼리에서 `YEAR()`·`MONTH()`·`CURRENT_DATE`로 날짜를 나누지 않는다. 시각은 DB에 UTC로 저장되므로, 기간의 시작과 끝을 자바에서 정해 넘긴다
+  (매달 1일 새벽 거래가 지난달로 집계되던 문제 — `docs/TROUBLESHOOTING.md` 5.30)
 - 돈·재고를 바꾸는 코드를 고치면 실패 경우의 회귀 테스트를 함께 추가한다
 - `@Transactional` 메서드 안에서 예외를 잡으면 롤백되지 않는다. 일부러 잡는 경우에만 쓰고 이유를 주석으로 남긴다
   (`OrderApprovalTxService`는 재고 부족 예외를 일부러 잡아 환불·반려를 커밋한다)
@@ -146,6 +148,7 @@ docs: 문서 수정
 ### 주의사항
 - application-secret.properties는 git에 올리지 않음 (DB 비밀번호, API 키 포함)
 - node_modules는 git 추적 제외 (frontend/.gitignore에 설정됨)
+- 테스트 DB는 Docker로 켜는 MySQL 8이다(`testsupport/MySqlTestDatabase`). DB를 쓰는 테스트를 돌리려면 Docker가 켜져 있어야 한다
 - 테스트는 Redis 15번 칸을 쓴다 (개발 앱은 0번). 같은 칸을 쓰면 테스트 집계가 개발 화면에 보인다
 - Redis 없이도 실행 가능 (ResilientCacheManager·LoggingCacheErrorHandler가 캐시 오류를 삼키고 DB에서 조회)
 
@@ -160,17 +163,13 @@ docs: 문서 수정
 - 돈·재고·권한을 바꾸는 코드는 AI가 작성해도 사람이 실패 시나리오 테스트를 먼저 확인한 뒤 합친다
 - AI가 "완료"라고 보고할 때는 실행한 테스트 이름과 결과를 함께 남긴다. 실행하지 않은 것은 "확인 안 함"이라고 쓴다
 - 테스트가 실제 버그를 잡는지 의심되면, 코드를 일부러 예전 방식으로 되돌려 테스트가 실패하는지 확인한다(뮤테이션 검증). 확인 후 코드는 원래대로 되돌린다
-- 재학습 중 발견한 개선 포인트는 `docs/study/CLASS_MAP.md`에 날짜와 함께 기록한다
 
 ## 알려진 한계 (규칙과 실제 코드가 아직 다른 곳)
-- 여러 품목의 락을 주문 상세 순서대로 잡는다. 서로 다른 순서로 락을 잡는 주문 사이에 데드락 가능성이 있어, 새 코드부터는 itemId 오름차순으로 락을 잡고 기존 코드는 개선 예정이다
-- 동시성 테스트를 H2에서 돌린다. MySQL InnoDB와 락 동작이 달라 Testcontainers(MySQL)로 옮길 예정이다
+- 여러 품목의 락은 itemId 오름차순으로 잡는다. 발주 전체 승인(`OrderApprovalTxService`)과 점주 직접 발주(`OrderOwnerService.createOwnerOrder`)는 아직 정렬하지 않아, 다른 발주와 동시에 처리하면 데드락이 날 수 있다. 개선 예정이다
 - AI 모델 설정이 두 군데로 나뉘어 있다 (`gemini.model` 설정 / `AiInsightService`는 코드에 직접 적음). 하나로 통일할 예정이다
-- `common/mail/dto/MailTemplate`은 엔티티인데 `@Data`를 쓰고 있고 패키지도 `dto`에 있다. `@Setter`·`@Data` 금지 규칙의 예외로 남아 있어 정리할 예정이다
 - 매장 재고 행은 처음 수령·등록할 때 만든다. 같은 매장·상품 행을 두 요청이 동시에 처음 만들면 유니크 제약 위반으로 한쪽이 실패한다 (드묾, 재시도하면 됨)
-- 장바구니 AI 발주 추천은 아직 본사 재고 기준이다. 매장 재고 기준으로 바꿀 예정이다
 - PWA 푸시 알림은 아직 없다 (서버 Web Push 라이브러리·VAPID 키 결정 필요). 지금 알림은 화면 안 목록 + 1분마다 안 읽은 개수 확인
-- 카드 충전이 '승인 중'(`CONFIRMING`)에서 멈추면(결제사 응답을 못 받고 점주가 창을 닫음) 저절로 끝나지 않는다. 토스 결제 조회로 마무리하는 스케줄러나 웹훅이 필요하다. 카드 충전 취소도 결제사 응답을 못 받으면 '카드 취소 중'(`CANCELLING`)에 남아 본사가 [다시 요청]을 눌러야 끝난다
+- 카드 충전 취소는 결제사 응답을 못 받으면 '카드 취소 중'(`CANCELLING`)에 남아 본사가 [다시 요청]을 눌러야 끝난다 (충전의 '승인 중'은 `CardChargeReconcileScheduler`가 10분마다 마무리한다)
 - `AiInsightService.generateInsightReport`는 읽기 트랜잭션 안에서 Gemini를 호출한다. 조회와 외부 호출을 나눠 DB 연결을 오래 잡지 않게 할 예정이다
 
 ## 배포 체크리스트
