@@ -13,7 +13,8 @@ public class AsyncConfig {
         ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
         executor.setCorePoolSize(8);
         executor.setMaxPoolSize(32);
-        executor.setQueueCapacity(100);
+        // 자리가 모자라면 알림·메일이 버려진다. 데모 데이터를 만들 때 한 커밋에서 130건 넘게 몰려 실제로 버려졌다
+        executor.setQueueCapacity(1000);
         executor.setThreadNamePrefix("inout-async-");
         executor.setWaitForTasksToCompleteOnShutdown(true);
         executor.setAwaitTerminationSeconds(10);
