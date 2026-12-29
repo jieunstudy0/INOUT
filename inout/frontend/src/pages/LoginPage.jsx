@@ -93,7 +93,7 @@ export default function LoginPage() {
       return;
     }
     // Spring Security OAuth2 진입점 — 백엔드가 인가 후 /oauth2/callback 으로 리다이렉트
-    window.location.href = `/oauth2/authorization/${provider.id}`;
+    window.location.assign(`/oauth2/authorization/${provider.id}`);
   };
 
   return (

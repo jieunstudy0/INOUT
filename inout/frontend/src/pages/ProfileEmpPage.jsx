@@ -19,8 +19,6 @@ export default function ProfileEmpPage() {
 
   const [pwData, setPwData] = useState({ password: '', newPassword: '', confirmPassword: '' });
 
-  useEffect(() => { loadProfile(); }, []);
-
   const loadProfile = async () => {
     setLoading(true);
     try {
@@ -35,12 +33,14 @@ export default function ProfileEmpPage() {
         status: data.status || 'ACTIVE',
       });
       setFormData({ phone: data.phone || '' });
-    } catch (err) {
-      /* interceptor */
+    } catch {
+      /* 실패 안내는 apiClient가 띄운다 */
     } finally {
       setLoading(false);
     }
   };
+
+  useEffect(() => { loadProfile(); }, []);
 
   const getStatusLabel = (status) => {
     switch (status) {
@@ -64,7 +64,7 @@ export default function ProfileEmpPage() {
       Toast.success('정보가 성공적으로 수정되었습니다.');
       setIsEditing(false);
       loadProfile(); 
-    } catch (err) {} finally { setSubmitting(false); }
+    } catch { /* 실패 안내는 apiClient가 띄운다 */ } finally { setSubmitting(false); }
   };
 
 
@@ -84,7 +84,7 @@ export default function ProfileEmpPage() {
       Toast.success('비밀번호가 성공적으로 변경되었습니다.');
       setPwModalOpen(false);
       setPwData({ password: '', newPassword: '', confirmPassword: '' });
-    } catch (err) {} finally { setSubmitting(false); }
+    } catch { /* 실패 안내는 apiClient가 띄운다 */ } finally { setSubmitting(false); }
   };
 
   if (loading) return <div className="flex justify-center py-20"><Spinner size="lg" /></div>;

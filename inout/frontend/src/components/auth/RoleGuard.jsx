@@ -1,5 +1,5 @@
 import { Navigate, useLocation } from 'react-router-dom';
-import { getPrimaryRole, homePathByRole, isGuestToken } from '../../utils/roleUtils';
+import { getPrimaryRole, homePathByRole } from '../../utils/roleUtils';
 
 function parseRoleFromToken() {
   try {

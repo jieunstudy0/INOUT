@@ -80,7 +80,7 @@ function LeaveForm({ prefill, draftId, initial }) {
       await work();
       Toast.success(doneMessage);
       navigate(leaveRoot);
-    } catch (error) {
+    } catch {
       // Toast 에러는 apiClient 인터셉터에서 처리됨
     } finally {
       setSubmitting(false);
