@@ -109,6 +109,7 @@ public class DeliveryViewService {
                 .createdAt(d.getCreatedAt())
                 .shippedAt(d.getShippedAt())
                 .deliveredAt(d.getDeliveredAt())
+                .expectedDate(d.getExpectedDate())
                 .receivedAt(d.getReceivedAt())
                 .receivedByName(d.getReceivedBy() == null ? null : UserDisplayNames.displayName(d.getReceivedBy()))
                 .resendShippedAt(d.getResendShippedAt())

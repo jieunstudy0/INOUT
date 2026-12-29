@@ -2,7 +2,7 @@ import { useCallback } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { getDeliveryDetail } from '../api/deliveryApi';
 import DeliveryDetailView from '../components/delivery/DeliveryDetailView';
-import { CompleteDeliveryButton, WaybillForm } from '../components/delivery/ShippingActions';
+import { CompleteDeliveryButton, ExpectedDateForm, WaybillForm } from '../components/delivery/ShippingActions';
 
 const linkBtn = 'block w-full py-2.5 text-center text-sm font-semibold rounded-lg border';
 
@@ -11,6 +11,7 @@ function HqActions({ d, onChanged }) {
   return (
     <>
       {d.status === 'READY' && <WaybillForm wide deliveryId={d.deliveryId} orderId={d.orderId} trackingNumber={d.trackingNumber} onChanged={onChanged} />}
+      {d.status === 'SHIPPING' && <ExpectedDateForm key={d.expectedDate || 'none'} orderId={d.orderId} expectedDate={d.expectedDate} onChanged={onChanged} />}
       {d.status === 'SHIPPING' && (
         <CompleteDeliveryButton orderId={d.orderId} onChanged={onChanged}
           className={`${linkBtn} border-indigo-600 bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50`} />

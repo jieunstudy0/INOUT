@@ -3,6 +3,7 @@ import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import { getPendingReceipts } from '../api/storeStockApi';
 import Spinner from '../components/common/Spinner';
 import EmptyState from '../components/common/EmptyState';
+import ExpectedDateText from '../components/delivery/ExpectedDateText';
 import AuthImage from '../components/common/AuthImage';
 import { formatDateTime } from '../utils/stockCount';
 import { DEFAULT_ITEM_IMAGE } from '../utils/images';
@@ -61,6 +62,7 @@ export default function StoreReceiptPage({ role = 'emp' }) {
                       ? `본사가 다시 보냈습니다 · 출발 ${formatDateTime(r.shippedAt)}`
                       : `${r.deliveryStatus === 'SHIPPING' ? '배송 중' : '배송 완료'}${r.carrier ? ` · ${r.carrier}` : ''}${r.trackingNumber ? ` ${r.trackingNumber}` : ''} · 출발 ${formatDateTime(r.shippedAt)}`}
                   </span>
+                  {r.deliveryStatus === 'SHIPPING' && r.expectedDate && <span className="block text-xs mt-0.5"><ExpectedDateText date={r.expectedDate} /></span>}
                 </span>
                 <span className="shrink-0 px-3 py-1.5 text-xs font-semibold rounded-lg bg-indigo-50 text-indigo-700">수령 확인</span>
               </Link>

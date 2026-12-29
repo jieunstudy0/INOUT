@@ -141,6 +141,7 @@ public class DeliveryAdmController {
                        운송장 번호를 등록하고 배송 상태를 **READY → SHIPPING** 으로 변경합니다.
                        - `trackingNumber` 필드는 필수입니다.
                        - `shippedAt` 생략 시 현재 시각이 자동 기록됩니다.
+                       - `expectedDate`(도착 예정일)는 발송일부터 30일 안의 날짜입니다.
                        - 비관적 락(PESSIMISTIC_WRITE)으로 동시 처리를 방지합니다.
                        """)
     @ApiResponses({
@@ -154,6 +155,15 @@ public class DeliveryAdmController {
             @Valid @RequestBody DeliveryDto.StartShippingRequest request) {
         DeliveryDto.DetailResponse response = deliveryService.startShipping(orderId, request);
         return ResponseResult.success("배송 시작 처리가 완료되었습니다.", response);
+    }
+
+    @Operation(summary = "도착 예정일 변경", description = "매장으로 배송 중일 때만 바꿀 수 있고, 바뀌면 매장에 알림이 갑니다.")
+    @PatchMapping("/orders/{orderId}/expected-date")
+    public ResponseEntity<?> changeExpectedDate(
+            @Parameter(description = "발주 ID") @PathVariable(name = "orderId") Long orderId,
+            @Valid @RequestBody DeliveryDto.ExpectedDateRequest request) {
+        return ResponseResult.success("도착 예정일을 바꿨습니다.",
+                deliveryService.changeExpectedDate(orderId, request.expectedDate()));
     }
 
     @Operation(summary = "배송 완료",

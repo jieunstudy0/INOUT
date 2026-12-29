@@ -3,6 +3,7 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   getNotifications, getUnreadNotificationCount, getUnreadNotificationCounts, markNotificationRead, markAllNotificationsRead,
 } from '../api/notificationApi';
+import PushToggle from '../components/common/PushToggle';
 import PillTabs from '../components/common/PillTabs';
 import Spinner from '../components/common/Spinner';
 import EmptyState from '../components/common/EmptyState';
@@ -67,6 +68,8 @@ export default function NotificationsPage() {
           </button>
         )}
       </div>
+
+      <PushToggle />
 
       <PillTabs label="알림 메뉴" countLabel="안 읽음" tabs={tabs} value={menu}
         onChange={(key) => setParams(key ? { menu: key } : {}, { replace: true })} />

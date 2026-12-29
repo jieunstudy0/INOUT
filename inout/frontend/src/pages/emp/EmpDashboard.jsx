@@ -11,6 +11,7 @@ import DashboardPanel, { Row, Tag } from '../../components/dashboard/DashboardPa
 import TaskPanel from '../../components/dashboard/TaskPanel';
 import WorkStatusTable from '../../components/dashboard/WorkStatusTable';
 import { task } from '../../utils/dashboardTask';
+import ExpectedDateText from '../../components/delivery/ExpectedDateText';
 import { useParts } from '../../utils/useParts';
 import { shortDate, withOthers, withUnit } from '../../utils/format';
 import { dispatchHeaderRefresh } from '../../utils/headerSync';
@@ -159,7 +160,7 @@ export default function EmpDashboard() {
         <ul>
           {coming.map((r) => (
             <Row key={r.orderId} to={`/emp/deliveries/${r.orderId}`} title={`#${r.orderId} ${itemsOf(r)}`}
-              sub={`${shortDate(r.shippedAt)} ${r.resend ? '덜 온 수량을 다시 보냄' : '본사 출발'}`}
+              sub={r.expectedDate ? <ExpectedDateText date={r.expectedDate} /> : `${shortDate(r.shippedAt)} ${r.resend ? '덜 온 수량을 다시 보냄' : '본사 출발'}`}
               right={<Tag>{r.resend ? '보충 발송' : '배송 중'}</Tag>} />
           ))}
         </ul>

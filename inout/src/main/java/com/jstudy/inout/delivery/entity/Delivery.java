@@ -16,6 +16,7 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.OneToOne;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import lombok.AccessLevel;
 import lombok.Builder;
@@ -64,6 +65,10 @@ public class Delivery extends BaseTimeEntity {
 
     private LocalDateTime deliveredAt;
 
+    /** 본사가 발송할 때 적는 도착 예정일. 예정일을 받기 전에 보낸 배송은 null */
+    @Column(name = "expected_date")
+    private LocalDate expectedDate;
+
     /** 매장이 물건을 받고 수령 확인한 시각. 이때 매장 재고가 늘어난다. */
     private LocalDateTime receivedAt;
 
@@ -85,7 +90,8 @@ public class Delivery extends BaseTimeEntity {
             String trackingNumber,
             String carrier,
             LocalDateTime shippedAt,
-            LocalDateTime deliveredAt) {
+            LocalDateTime deliveredAt,
+            LocalDate expectedDate) {
         this.orderRequest = orderRequest;
         this.status = status != null ? status : DeliveryStatus.READY;
         this.receiverName = receiverName;
@@ -95,6 +101,7 @@ public class Delivery extends BaseTimeEntity {
         this.carrier = carrier;
         this.shippedAt = shippedAt;
         this.deliveredAt = deliveredAt;
+        this.expectedDate = expectedDate;
     }
 
     /** Mock/연동 운송장 발급 — 택배사·송장번호만 저장 (배송 시작은 별도) */
@@ -114,6 +121,13 @@ public class Delivery extends BaseTimeEntity {
         this.trackingNumber = trackingNumber;
         this.shippedAt = shippedAt;
         this.status = DeliveryStatus.SHIPPING;
+    }
+
+    /** 예정일을 정할 수 있는 범위: 오늘부터 이 날수 안 */
+    public static final int EXPECTED_DATE_MAX_DAYS = 30;
+
+    public void changeExpectedDate(LocalDate expectedDate) {
+        this.expectedDate = expectedDate;
     }
 
     /** 매장 수령 확인. 배송 중이었다면 배송 완료로 함께 바꾼다 (매장이 받았으니 도착한 것이다). */

@@ -29,7 +29,7 @@ public class GetStoreDeliveriesTool extends ReadTool {
 
     record Row(Long orderId, String status, String firstItem, Integer itemCount, String carrier, String trackingNumber,
                LocalDateTime shippedAt, LocalDateTime deliveredAt, LocalDateTime receivedAt, boolean needsReceiptCheck,
-               LocalDate deliveryDueDate) {
+               LocalDate deliveryDueDate, LocalDate expectedDate) {
     }
 
     record Deliveries(long totalCount, List<Row> deliveries) {
@@ -42,7 +42,7 @@ public class GetStoreDeliveriesTool extends ReadTool {
                         "orderId", ToolSchema.id("발주 번호. 하나를 자세히 볼 때")),
                 "우리 매장으로 오는 배송을 최근 것부터 조회한다. orderId(발주 번호)를 주면 그 배송 하나를 자세히 본다. 물건이 언제 오는지, 도착했는지 물을 때 쓴다. "
                         + "status: READY=배송 준비, SHIPPING=배송 중, COMPLETED=배송 완료. needsReceiptCheck=true는 매장이 아직 수령 확인을 하지 않았다는 뜻이다. "
-                        + "deliveryDueDate는 매장이 요청한 날짜일 뿐 도착 예정일이 아니다. 도착 예정일은 데이터에 없다. 본사 승인 전 발주는 배송이 없다.");
+                        + "deliveryDueDate는 매장이 요청한 날짜이고, expectedDate가 본사가 적은 도착 예정일이다 (비어 있으면 예정일을 모른다고 답한다). 본사 승인 전 발주는 배송이 없다.");
         this.deliveryViewService = deliveryViewService;
         this.links = links;
     }
@@ -61,7 +61,7 @@ public class GetStoreDeliveriesTool extends ReadTool {
         return ToolResult.of(new Deliveries(page.getTotalElements(), page.getContent().stream()
                         .map(d -> new Row(d.getOrderId(), d.getStatus().getDescription(), d.getFirstItemName(), d.getItemCount(), d.getCarrier(),
                                 d.getTrackingNumber(), d.getShippedAt(), d.getDeliveredAt(), d.getReceivedAt(), d.isReceiptPending(),
-                                d.getDeliveryDueDate())).toList()),
+                                d.getDeliveryDueDate(), d.getExpectedDate())).toList()),
                 links.listWithDetails(ctx.role(), AgentRoute.forRole(ctx.role(), AgentRoute.OWNER_DELIVERIES, AgentRoute.EMP_DELIVERIES), detailRoute,
                         page.getContent(), DeliveryDto.ListItem::getOrderId, d -> "#" + d.getOrderId()));
     }

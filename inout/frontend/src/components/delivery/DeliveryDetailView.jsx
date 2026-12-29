@@ -9,6 +9,7 @@ import Spinner from '../common/Spinner';
 import StepList from '../common/StepList';
 import DueDateText from '../order/DueDateText';
 import DeliveryStatusBadge from './DeliveryStatusBadge';
+import ExpectedDateText from './ExpectedDateText';
 import TrackingTimeline from './TrackingTimeline';
 import { DEFAULT_ITEM_IMAGE } from '../../utils/images';
 import { formatDateTime } from '../../utils/stockCount';
@@ -31,7 +32,7 @@ function stepsOf(d, note) {
     { label: '본사 승인', done: true, at: d.approvedAt || d.createdAt },
     { label: '운송장 등록', done: shipped || !!d.trackingNumber, note: d.trackingNumber ? null : note.waybill },
     { label: '발송', done: shipped, at: d.shippedAt, note: shipped ? null : note.ship },
-    { label: '배송 완료', done: arrived, at: d.deliveredAt },
+    { label: '배송 완료', done: arrived, at: d.deliveredAt, note: shipped && !arrived && d.expectedDate ? <ExpectedDateText date={d.expectedDate} /> : null },
     { label: '매장 수령 확인', done: !!d.receivedAt, at: d.receivedAt, note: d.receivedByName || (arrived ? note.receive : null) },
     ...(d.resendShippedAt ? [{ label: '부족분 보충 수령', done: false, note: `${formatDateTime(d.resendShippedAt)}에 보충 발송했습니다` }] : []),
   ];

@@ -28,7 +28,7 @@ public class GetDeliveriesTool extends ReadTool {
     private final NavLinkFactory links;
 
     record Row(Long orderId, String status, String storeName, String firstItem, Integer itemCount, String carrier, String trackingNumber,
-               LocalDateTime shippedAt, LocalDateTime deliveredAt, LocalDateTime receivedAt, LocalDate deliveryDueDate, Integer openIssueCount) {
+               LocalDateTime shippedAt, LocalDateTime deliveredAt, LocalDateTime receivedAt, LocalDate deliveryDueDate, LocalDate expectedDate, Integer openIssueCount) {
     }
 
     record Deliveries(long totalCount, List<Row> deliveries) {
@@ -42,7 +42,7 @@ public class GetDeliveriesTool extends ReadTool {
                         "orderId", ToolSchema.id("발주 번호. 품목까지 자세히 볼 때")),
                 "본사가 매장들로 보내는 배송을 최근 것부터 조회한다. status: READY=배송 준비(아직 발송 안 함), SHIPPING=배송 중, COMPLETED=배송 완료. "
                         + "receivedAt이 null이면 매장이 아직 수령 확인을 하지 않은 것이다. openIssueCount는 처리하지 않은 배송 이상 신고 수다. "
-                        + "deliveryDueDate는 매장이 요청한 날짜일 뿐 도착 예정일이 아니다.");
+                        + "deliveryDueDate는 매장이 요청한 날짜이고, expectedDate가 본사가 적은 도착 예정일이다.");
         this.deliveryViewService = deliveryViewService;
         this.links = links;
     }
@@ -58,7 +58,7 @@ public class GetDeliveriesTool extends ReadTool {
                 PageRequest.of(0, ROWS, Sort.by(Sort.Direction.DESC, "createdAt")));
         return ToolResult.of(new Deliveries(page.getTotalElements(), page.getContent().stream()
                         .map(d -> new Row(d.getOrderId(), d.getStatus().getDescription(), d.getToName(), d.getFirstItemName(), d.getItemCount(),
-                                d.getCarrier(), d.getTrackingNumber(), d.getShippedAt(), d.getDeliveredAt(), d.getReceivedAt(), d.getDeliveryDueDate(),
+                                d.getCarrier(), d.getTrackingNumber(), d.getShippedAt(), d.getDeliveredAt(), d.getReceivedAt(), d.getDeliveryDueDate(), d.getExpectedDate(),
                                 d.getOpenIssueCount())).toList()),
                 links.listWithDetails(ctx.role(), AgentRoute.ADMIN_DELIVERIES, AgentRoute.ADMIN_DELIVERY_DETAIL, page.getContent(),
                         DeliveryDto.ListItem::getOrderId, d -> "#" + d.getOrderId()));

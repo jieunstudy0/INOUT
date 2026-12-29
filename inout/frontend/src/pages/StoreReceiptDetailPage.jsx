@@ -6,6 +6,7 @@ import AutoGrowTextarea from '../components/common/AutoGrowTextarea';
 import BackButton from '../components/common/BackButton';
 import EmptyState from '../components/common/EmptyState';
 import InfoTable from '../components/common/InfoTable';
+import ExpectedDateText from '../components/delivery/ExpectedDateText';
 import PersonName from '../components/common/PersonName';
 import Spinner from '../components/common/Spinner';
 import QtyInput from '../components/request/QtyInput';
@@ -238,6 +239,7 @@ export default function StoreReceiptDetailPage({ role }) {
         ['발주번호', <b>#{r.orderId}</b>],
         ['발주한 사람', <PersonName name={r.requestUserName} />],
         [r.resend ? '다시 보낸 때' : '출발', formatDateTime(r.shippedAt)],
+        r.expectedDate && ['도착 예정일', <ExpectedDateText date={r.expectedDate} open={r.deliveryStatus === 'SHIPPING'} />],
         !r.resend && ['배송', `${r.deliveryStatus === 'SHIPPING' ? '배송 중' : `배송 완료 ${formatDateTime(r.deliveredAt)}`}${r.trackingNumber ? ` · ${r.carrier || ''} ${r.trackingNumber}` : ''}`],
       ]} />
       <ReceiptForm role={role} receipt={r} reports={reports} onStale={load} />

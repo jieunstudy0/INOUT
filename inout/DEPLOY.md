@@ -194,6 +194,25 @@ docker compose logs backend | grep "원래 건"
 - 다시 시작해도 비어 있는 거래만 채우므로 두 번째부터는 할 일이 없다.
 - `mysql`·`backend`는 `docker-compose.yml`의 서비스 이름, `$MYSQL_DATABASE`는 `.env`의 DB 이름이다 (기본 `inout`). `.env`를 불러온 셸에서 실행하거나 DB 이름을 직접 적는다.
 
+**도착 예정일과 휴대폰 알림** (`delivery.expected_date`, `push_subscription`)
+
+```bash
+docker compose exec mysql mysql -u root -p "$MYSQL_DATABASE" -e "
+ALTER TABLE delivery ADD COLUMN expected_date DATE NULL;
+CREATE TABLE push_subscription (
+  push_subscription_id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT NOT NULL,
+  endpoint VARCHAR(700) NOT NULL UNIQUE,
+  p256dh VARCHAR(120) NOT NULL,
+  auth VARCHAR(40) NOT NULL,
+  created_at DATETIME(6) NOT NULL,
+  INDEX idx_push_subscription_user (user_id)
+);"
+```
+
+- 표는 휴대폰 알림을 쓰지 않아도 만들어야 한다 (`validate`가 확인한다).
+- 휴대폰 알림은 `.env`에 `VAPID_PRIVATE_KEY`를 넣고 **HTTPS 주소로 접속할 때만** 동작한다. IP 주소(http)로 접속하면 켜는 스위치가 보이지 않는다.
+
 ### 3.8 배포 서버에 시연용 데모 데이터 넣기
 
 면접관이 바로 눌러 볼 수 있게 로컬과 같은 데모 데이터(매장 5곳·상품 64종·최근 3주 발주·배송·실사·예치금)를 넣는다.
@@ -344,6 +363,8 @@ docker compose down -v                # ⚠️ 전체 중지 + 볼륨 삭제 (DB
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | 필수 (기본값 없음) | Google OAuth2 앱 키 | 콘솔에서 발급 |
 | `KAKAO_CLIENT_ID` / `KAKAO_CLIENT_SECRET` | 선택 (`:not-configured` 기본값 있음) | Kakao OAuth2 앱 키 — 프론트에서 "준비중" 배지로 막아둔 동안은 비워둬도 기동됨. 사업자등록(이메일 동의항목) 후 채우고 `LoginPage.jsx`의 enabled를 true로 전환 | 콘솔에서 발급 |
 | `NAVER_CLIENT_ID` / `NAVER_CLIENT_SECRET` | 선택 (`:not-configured` 기본값 있음) | Naver OAuth2 앱 키 — 검수 통과 전까지는 비워둬도 기동됨. 검수 통과 후 채우고 `LoginPage.jsx`의 enabled를 true로 전환 | 콘솔에서 발급 |
+| `VAPID_PRIVATE_KEY` | 선택 | 휴대폰 알림(Web Push) 서명용 개인 키. 만드는 명령은 `.env.example`. 바꾸면 알림을 켠 기기가 모두 다시 켜야 한다 | 미설정 시 휴대폰 알림만 꺼짐 |
+| `PUSH_CONTACT` | 선택 | 브라우저 회사가 문제를 알릴 곳 (`https://` 또는 `mailto:`) | 서비스의 https 주소 |
 | `UPLOAD_PATH` | 선택 | 컨테이너 내부 업로드 경로 (볼륨 마운트 대상, 변경 불필요) | `/app/uploads` |
 
 > "필수 (기본값 없음)"으로 표시된 변수는 `.env`에서 누락되면 컨테이너가 기동 즉시 에러를 내며 재시작을 반복한다 (§4.2 참고). 이는 의도된 동작이다 — 값이 없는 채로 조용히 잘못된 기본값(예: `localhost`)으로 기동되는 것을 막기 위함이다.

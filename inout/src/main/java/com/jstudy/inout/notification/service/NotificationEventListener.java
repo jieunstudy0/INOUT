@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
@@ -14,6 +15,7 @@ import com.jstudy.inout.common.auth.entity.User;
 import com.jstudy.inout.common.auth.repository.UserRepository;
 import com.jstudy.inout.notification.entity.Notification;
 import com.jstudy.inout.notification.entity.NotificationType;
+import com.jstudy.inout.notification.push.PushEvent;
 import com.jstudy.inout.notification.repository.NotificationRepository;
 import com.jstudy.inout.notification.service.NotificationEvent.Target;
 import com.jstudy.inout.order.entity.OrderRequest;
@@ -46,6 +48,7 @@ public class NotificationEventListener {
     private final NotificationRepository notificationRepository;
     private final UserRepository userRepository;
     private final OrderRequestRepository orderRequestRepository;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Async("applicationTaskExecutor")
     @Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -109,6 +112,9 @@ public class NotificationEventListener {
                 .map(e -> Notification.of(e.getKey(), event.type(), event.title(), event.message(), e.getValue()))
                 .toList();
         notificationRepository.saveAll(rows);
+        if (event.type().isPush()) {
+            eventPublisher.publishEvent(new PushEvent(event.title(), event.message(), linkByRecipient));
+        }
     }
 
     private List<Long> resolve(Target t) {

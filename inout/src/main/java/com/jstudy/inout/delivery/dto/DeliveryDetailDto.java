@@ -26,6 +26,8 @@ public class DeliveryDetailDto {
     private LocalDateTime createdAt;
     private LocalDateTime shippedAt;
     private LocalDateTime deliveredAt;
+    /** 본사가 적은 도착 예정일 (없으면 null) */
+    private LocalDate expectedDate;
     /** 매장이 수령 확인한 때 */
     private LocalDateTime receivedAt;
     private String receivedByName;
