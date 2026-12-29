@@ -78,7 +78,7 @@ export default function InquiryDetailOwnerPage() {
       await deleteInquiry(inquiryId);
       Toast.success('문의글이 삭제되었습니다.');
       navigate('/owner/inquiries', { replace: true });
-    } catch {}
+    } catch { /* 실패 안내는 apiClient가 띄운다 */ }
   };
 
   const handleFileDownload = async () => {
@@ -116,7 +116,7 @@ export default function InquiryDetailOwnerPage() {
       setCommentContent('');
       setReplyTo(null);
       loadDetail();
-    } catch {}
+    } catch { /* 실패 안내는 apiClient가 띄운다 */ }
   };
 
   const handleEditStart = (comment) => { setEditingCommentId(comment.id); setEditContent(comment.content); setReplyTo(null); };
@@ -129,7 +129,7 @@ export default function InquiryDetailOwnerPage() {
       setEditingCommentId(null);
       setEditContent('');
       loadDetail();
-    } catch {}
+    } catch { /* 실패 안내는 apiClient가 띄운다 */ }
   };
   const handleDeleteComment = async (commentId) => {
     if (!await confirmDialog('댓글을 삭제하시겠습니까?')) return;
@@ -137,7 +137,7 @@ export default function InquiryDetailOwnerPage() {
       await deleteComment(inquiryId, commentId);
       Toast.success('댓글이 삭제되었습니다.');
       loadDetail();
-    } catch {}
+    } catch { /* 실패 안내는 apiClient가 띄운다 */ }
   };
 
   if (loading) return <div className="flex justify-center py-20"><Spinner size="lg" /></div>;
@@ -149,11 +149,6 @@ export default function InquiryDetailOwnerPage() {
   const isDeletedComment = (c) => c.content === '삭제된 댓글입니다.' || c.isDeleted;
   const fileName    = detail.originalFileName || detail.fileName || detail.attachmentName;
   const hasAttachment = Boolean(fileName && (detail.savedFilePath || detail.filePath || detail.fileUrl || detail.originalFileName));
-
-  const isAuthor = currentUser && (
-    String(currentUser.id) === String(detail.authorId) ||
-    String(currentUser.userId) === String(detail.authorId)
-  );
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
@@ -169,7 +164,7 @@ export default function InquiryDetailOwnerPage() {
           <button onClick={() => navigate('/owner/inquiries')} className="px-4 py-2 bg-white border border-slate-300 text-slate-600 text-sm font-bold rounded-xl hover:bg-slate-50">
             목록으로
           </button>
-          {isAuthor && (
+          {detail.mine && (
             <button onClick={handleDeleteInquiry} className="px-4 py-2 bg-rose-50 text-rose-600 text-sm font-bold rounded-xl hover:bg-rose-100">
               글 삭제
             </button>
@@ -231,7 +226,7 @@ export default function InquiryDetailOwnerPage() {
                       <div className="flex justify-between items-center mb-2">
                         <div className="flex items-center gap-2 text-sm">
                           <span className={`font-bold ${isMine ? 'text-slate-800' : 'text-indigo-600'}`}><PersonName name={comment.authorName} /></span>
-                          <span className="text-xs text-slate-400">{new Date(comment.createdAt || Date.now()).toLocaleString('ko-KR')}</span>
+                          <span className="text-xs text-slate-400">{comment.createdAt ? new Date(comment.createdAt).toLocaleString('ko-KR') : '-'}</span>
                         </div>
                         {!isDeletedComment(comment) && (
                           <div className="flex items-center gap-3">
@@ -268,7 +263,7 @@ export default function InquiryDetailOwnerPage() {
                             <div className="flex justify-between items-center mb-2">
                               <div className="flex items-center gap-2 text-sm">
                                 <span className={`font-bold ${isChildMine ? 'text-slate-800' : 'text-indigo-600'}`}><PersonName name={reply.authorName} /></span>
-                                <span className="text-xs text-slate-400">{new Date(reply.createdAt || Date.now()).toLocaleString('ko-KR')}</span>
+                                <span className="text-xs text-slate-400">{reply.createdAt ? new Date(reply.createdAt).toLocaleString('ko-KR') : '-'}</span>
                               </div>
                               {!isDeletedComment(reply) && isChildMine && (
                                 <div className="flex items-center gap-3">

@@ -37,6 +37,6 @@ class InquiryWriterRoleTest {
     void listAndDetailAgree() {
         Inquiry inquiry = writtenBy("ROLE_OWNER");
         assertThat(InquiryListResponse.from(inquiry, false).getWriterRole()).isEqualTo("OWNER");
-        assertThat(InquiryDetailResponse.from(inquiry, false).getWriterRole()).isEqualTo("OWNER");
+        assertThat(InquiryDetailResponse.from(inquiry, false, false).getWriterRole()).isEqualTo("OWNER");
     }
 }

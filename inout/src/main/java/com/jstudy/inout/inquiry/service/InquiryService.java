@@ -153,7 +153,8 @@ public class InquiryService {
             inquiry.markAsRead();
         }
 
-        return InquiryDetailResponse.from(inquiry, inquiry.isReceivedBy(userId, isAdmin, ownerStoreId));
+        return InquiryDetailResponse.from(inquiry, inquiry.isReceivedBy(userId, isAdmin, ownerStoreId),
+                inquiry.getAuthor().getId().equals(userId));
     }
 
     /** 문의를 볼 수 있는 사람: 작성자, 작성자와 같은 매장의 점주, 본사. 글과 첨부파일에 같은 규칙을 쓴다 */

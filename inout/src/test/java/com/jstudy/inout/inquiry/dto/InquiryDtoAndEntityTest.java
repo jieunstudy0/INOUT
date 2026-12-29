@@ -69,7 +69,7 @@ class InquiryDtoAndEntityTest {
         inquiry.getComments().addAll(List.of(rootComment, childComment));
 
         // when
-        InquiryDetailResponse response = InquiryDetailResponse.from(inquiry, false);
+        InquiryDetailResponse response = InquiryDetailResponse.from(inquiry, false, false);
 
         // then
         assertThat(response.getComments()).hasSize(2);

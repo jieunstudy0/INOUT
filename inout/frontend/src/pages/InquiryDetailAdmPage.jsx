@@ -78,7 +78,7 @@ export default function InquiryDetailAdmPage() {
       Toast.success(replyTo ? '답댓글이 등록되었습니다.' : '답변이 등록되었습니다.');
       loadDetail();
       dispatchHeaderRefresh({ role: 'ADMIN' });   // 맨 위 '답변 대기 문의' 건수
-    } catch {} finally {
+    } catch { /* 실패 안내는 apiClient가 띄운다 */ } finally {
       setSubmitting(false);
     }
   };
@@ -102,7 +102,7 @@ export default function InquiryDetailAdmPage() {
       setEditingCommentId(null);
       setEditContent('');
       loadDetail();
-    } catch {}
+    } catch { /* 실패 안내는 apiClient가 띄운다 */ }
   };
 
   const handleDeleteComment = async (commentId) => {
@@ -112,7 +112,7 @@ export default function InquiryDetailAdmPage() {
       Toast.success('답변이 삭제되었습니다.');
       loadDetail();
       dispatchHeaderRefresh({ role: 'ADMIN' });
-    } catch {}
+    } catch { /* 실패 안내는 apiClient가 띄운다 */ }
   };
 
   if (loading) return <div className="flex justify-center py-20"><Spinner size="lg" /></div>;
@@ -226,7 +226,7 @@ export default function InquiryDetailAdmPage() {
                           <span className={`font-bold ${isMine ? 'text-indigo-600' : 'text-slate-800'}`}>
                             <PersonName name={comment.authorName} /> {isMine && '(본사)'}
                           </span>
-                          <span className="text-xs text-slate-400">{new Date(comment.createdAt || Date.now()).toLocaleString('ko-KR')}</span>
+                          <span className="text-xs text-slate-400">{comment.createdAt ? new Date(comment.createdAt).toLocaleString('ko-KR') : '-'}</span>
                         </div>
                         
                         {!isDeletedComment(comment) && (
@@ -282,7 +282,7 @@ export default function InquiryDetailAdmPage() {
                                   <span className={`font-bold ${isChildMine ? 'text-indigo-600' : 'text-slate-800'}`}>
                                     <PersonName name={reply.authorName} /> {isChildMine && '(본사)'}
                                   </span>
-                                  <span className="text-xs text-slate-400">{new Date(reply.createdAt || Date.now()).toLocaleString('ko-KR')}</span>
+                                  <span className="text-xs text-slate-400">{reply.createdAt ? new Date(reply.createdAt).toLocaleString('ko-KR') : '-'}</span>
                                 </div>
 
                                 {!isDeletedComment(reply) && isChildMine && (

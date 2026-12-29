@@ -95,6 +95,17 @@ class InquiryServiceTest {
     }
 
     @Test
+    @DisplayName("내가 쓴 글인지 함께 알려 준다: 작성자에게만 true, 같은 매장 점주와 본사에게는 false")
+    void mineOnlyForAuthor() {
+        User author = User.builder().id(1L).store(Store.builder().id(10L).name("연남점").address("서울").build()).build();
+        given(inquiryRepository.findById(100L)).willReturn(Optional.of(Inquiry.builder().id(100L).author(author).build()));
+
+        assertThat(inquiryService.getInquiryDetail(100L, 1L, false, 10L).isMine()).isTrue();
+        assertThat(inquiryService.getInquiryDetail(100L, 5L, false, 10L).isMine()).isFalse();
+        assertThat(inquiryService.getInquiryDetail(100L, 99L, true).isMine()).isFalse();
+    }
+
+    @Test
     @DisplayName("첨부파일은 글을 볼 수 있는 사람이 받는다: 작성자, 같은 매장 점주, 본사. 다른 매장 점주와 다른 직원은 막는다")
     void fileForReader(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve("saved.txt"), "내용");
