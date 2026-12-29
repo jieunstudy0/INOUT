@@ -23,7 +23,7 @@ const HAS_DELIVERY = ['APPROVED', 'COMPLETED', 'PARTIAL'];   // 배송은 본사
 const won = (v) => `${Number(v || 0).toLocaleString('ko-KR')}원`;
 const dateTime = (v) => (v ? new Date(v).toLocaleString('ko-KR') : '-');
 
-function noticeOf(status, role, hasDelivery) {
+function noticeOf(status, role, hasDelivery, rejectedByOwner) {
   switch (status) {
     case 'REQUESTED':
       return role === 'owner'
@@ -38,7 +38,7 @@ function noticeOf(status, role, hasDelivery) {
     case 'PARTIAL':
       return hasDelivery ? '본사가 일부 품목만 승인했습니다. 반려된 품목과 사유는 아래에서 확인해 주세요.' : '본사가 품목별로 확인하고 있습니다. 모두 정해지면 배송이 준비됩니다.';
     case 'REJECTED':
-      return '반려된 발주입니다. 결제한 뒤에 반려됐다면 예치금은 환불되었습니다.';
+      return rejectedByOwner ? '점주가 반려한 기안입니다. 결제하기 전이라 예치금은 그대로입니다.' : '본사가 반려한 발주입니다. 결제한 예치금은 환불되었습니다.';
     case 'CANCELLED':
       return '취소된 발주입니다.';
     default:
@@ -46,8 +46,8 @@ function noticeOf(status, role, hasDelivery) {
   }
 }
 
-/** 신청 품목 표. onLine이 있으면(점주가 기안을 확인할 때) 수량을 고치고 품목을 뺄 수 있다 */
-function ItemTable({ lines, onLine }) {
+/** 신청 품목 표. onLine이 있으면(점주가 기안을 확인할 때) 수량을 고치고 품목을 뺄 수 있다. decidedBy: 품목을 처리한 쪽, 없으면 처리 결과를 숨긴다 */
+function ItemTable({ lines, onLine, decidedBy }) {
   const td = 'px-5 py-4 text-sm align-top';
   return (
     <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
@@ -68,7 +68,7 @@ function ItemTable({ lines, onLine }) {
             {lines.map((l) => (
               <tr key={l.orderDetailId} className={l.removed ? 'bg-slate-50' : ''}>
                 <td className={`${td} min-w-[170px] font-medium ${l.removed ? 'text-slate-400 line-through' : 'text-slate-800'}`}>
-                  {l.itemName}<ItemDecisionNote status={l.status} reason={l.processReason} />
+                  {l.itemName}{decidedBy && <ItemDecisionNote status={l.status} reason={l.processReason} by={decidedBy} />}
                 </td>
                 <td className={`${td} text-slate-700 whitespace-nowrap`}>
                   {onLine && !l.removed ? (
@@ -159,6 +159,8 @@ export default function OrderDetailStorePage({ role }) {
   const countBy = (s) => lines.filter((l) => l.status === s).length;
   const decided = isOrderOpen(d.status) && d.status !== 'REQUESTED' ? `승인 ${countBy('APPROVED')} · 반려 ${countBy('REJECTED')} · 대기 ${countBy('DELAYED')} · 처리 전 ${countBy('WAITING')}`
     : HAS_DELIVERY.includes(d.status) ? `승인 ${countBy('APPROVED')}${countBy('REJECTED') ? ` · 반려 ${countBy('REJECTED')}` : ''}` : null;
+  // 취소한 발주의 품목도 REJECTED로 저장되지만 반려한 것은 아니라 처리 결과를 보이지 않는다
+  const decidedBy = d.status === 'CANCELLED' ? null : d.rejectedByOwner ? '점주' : '본사';
   const badge = storeOrderStatus(d.status, role);
   const first = (kept[0] || lines[0])?.itemName || '-';
   const dueText = d.deliveryDueDate ? <DueDateText date={d.deliveryDueDate} open={isOrderOpen(d.status) || (!!delivery && delivery.status !== 'COMPLETED')} /> : '정하지 않음';
@@ -166,7 +168,7 @@ export default function OrderDetailStorePage({ role }) {
   return (
     <OrderDetailLayout backTo={backTo} orderId={d.orderRequestId} storeName={d.storeName} amount={total}
       badge={<span className={`px-3 py-1 rounded-full text-xs font-semibold ${badge.cls}`}>{badge.label}</span>}
-      notice={noticeOf(d.status, role, !!delivery)}
+      notice={noticeOf(d.status, role, !!delivery, d.rejectedByOwner)}
       infoRows={[
         { label: '주문번호', value: `#${d.orderRequestId}` },
         { label: '신청자', value: <PersonName name={d.employeeName} /> },
@@ -175,7 +177,7 @@ export default function OrderDetailStorePage({ role }) {
         d.processedByName && { label: '확인한 점주', value: <PersonName name={d.processedByName} /> },
         d.receiverName && { label: '받는 사람', value: `${d.receiverName}${d.receiverPhone ? ` · ${d.receiverPhone}` : ''}` },
         d.destinationAddress && { label: '받는 곳', value: d.destinationAddress },
-        d.rejectReason && { label: '반려 사유', value: <span className="text-rose-700">{d.rejectReason}</span> },
+        d.rejectReason && { label: d.status === 'CANCELLED' ? '취소 사유' : '반려 사유', value: <span className="text-rose-700">{d.rejectReason}</span> },
       ]}
       itemsTitle={`${first}${(editing ? kept : lines).length > 1 ? ` 외 ${(editing ? kept : lines).length - 1}건` : ''}`}
       summary={[
@@ -187,7 +189,7 @@ export default function OrderDetailStorePage({ role }) {
       actions={editing && <OwnerDraftActions orderId={d.orderRequestId} employeeName={d.employeeName} initialDueDate={d.deliveryDueDate} lines={kept} total={total} onChanged={load} />}
       tab={tab} onTabChange={setTab} itemCount={lines.length}>
       {tab === 'items'
-        ? <ItemTable lines={lines} onLine={editing ? (line, patch) => setLines((prev) => prev.map((l) => (l.orderDetailId === line.orderDetailId ? { ...l, ...patch } : l))) : undefined} />
+        ? <ItemTable lines={lines} decidedBy={decidedBy} onLine={editing ? (line, patch) => setLines((prev) => prev.map((l) => (l.orderDetailId === line.orderDetailId ? { ...l, ...patch } : l))) : undefined} />
         : <DeliveryPanel delivery={delivery} role={role} orderId={d.orderRequestId} />}
     </OrderDetailLayout>
   );

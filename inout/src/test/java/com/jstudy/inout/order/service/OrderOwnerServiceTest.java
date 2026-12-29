@@ -84,7 +84,6 @@ class OrderOwnerServiceTest {
 
         given(userRepository.findById(5L)).willReturn(Optional.of(owner));
         given(orderRequestRepository.findByIdForUpdateWithDetails(100L)).willReturn(Optional.of(order));
-        given(userRepository.findByIdForUpdate(7L)).willReturn(Optional.of(emp));
 
         OwnerOrderModifyRequest request = OwnerOrderModifyRequest.builder()
                 .items(List.of(OwnerOrderModifyRequest.ItemLine.builder().itemId(1L).quantity(3).build()))
@@ -99,6 +98,7 @@ class OrderOwnerServiceTest {
         assertThat(order.getOrderDetails().get(0).getRequestQuantity()).isEqualTo(3);
 
         ArgumentCaptor<Long> amountCaptor = ArgumentCaptor.forClass(Long.class);
+        verify(depositService).consumeDailyLimit(7L, 3_000L);
         verify(depositService).deductDeposit(eq(7L), eq(5L), amountCaptor.capture(), any(), eq(DepositSource.orderPayment(100L)));
         assertThat(amountCaptor.getValue()).isEqualTo(3_000L);
     }
@@ -197,7 +197,6 @@ class OrderOwnerServiceTest {
                 .orderDetails(new ArrayList<>(List.of(com.jstudy.inout.order.entity.OrderDetail.builder().item(item).requestQuantity(2).itemPriceSnapshot(1000L).build())))
                 .build();
         org.mockito.Mockito.lenient().when(userRepository.findById(5L)).thenReturn(Optional.of(User.builder().id(5L).name("점주").store(store).build()));
-        org.mockito.Mockito.lenient().when(userRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(emp));
         org.mockito.Mockito.lenient().when(orderRequestRepository.findByIdForUpdateWithDetails(100L)).thenReturn(Optional.of(order));
         return order;
     }

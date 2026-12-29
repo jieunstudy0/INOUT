@@ -137,13 +137,7 @@ public class OrderChangeService {
     private void settle(OrderRequest order, Long ownerId, long difference) {
         if (difference > 0) {
             Long payerId = order.getRequestUser().getId();
-            User payer = userRepository.findByIdForUpdate(payerId)
-                    .orElseThrow(() -> new InoutException(ErrorCode.USER_NOT_FOUND));
-            try {
-                payer.consumeDailyDeposit(difference);
-            } catch (IllegalStateException e) {
-                throw new InoutException(ErrorCode.DAILY_DEPOSIT_LIMIT_EXCEEDED);
-            }
+            depositService.consumeDailyLimit(payerId, difference);
             depositService.deductDeposit(payerId, ownerId, difference, "발주 수량 변경 추가 결제 — 발주 #" + order.getId(), DepositSource.orderChange(order.getId()));
         } else if (difference < 0) {
             refund(order, ownerId, -difference, "발주 수량 변경 환불 — 발주 #" + order.getId(), DepositSource.orderChange(order.getId()));

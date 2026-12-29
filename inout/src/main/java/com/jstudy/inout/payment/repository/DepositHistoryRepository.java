@@ -15,6 +15,8 @@ public interface DepositHistoryRepository extends JpaRepository<DepositHistory, 
     /** 한 매장 계좌에서 이 발주와 이어진 거래 (예전 기록은 DepositHistorySourceRunner가 발주 번호를 채운다) */
     java.util.List<DepositHistory> findByDepositAccountIdAndRelatedOrderIdOrderByCreatedAtAscIdAsc(Long depositAccountId, Long relatedOrderId);
 
+    boolean existsByRelatedOrderIdAndType(Long relatedOrderId, com.jstudy.inout.payment.entity.TransactionType type);
+
     /** 원래 건 칸이 비어 있는 예전 거래 */
     java.util.List<DepositHistory> findBySourceTypeIsNullOrderByIdAsc(Pageable pageable);
 

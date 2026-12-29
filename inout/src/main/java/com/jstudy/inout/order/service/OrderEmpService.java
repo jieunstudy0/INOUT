@@ -37,6 +37,7 @@ import com.jstudy.inout.order.entity.OrderRequest;
 import com.jstudy.inout.order.entity.OrderStatus;
 import com.jstudy.inout.order.repository.CartDetailRepository;
 import com.jstudy.inout.order.repository.OrderDetailRepository;
+import com.jstudy.inout.payment.service.DepositService;
 import com.jstudy.inout.order.repository.OrderRequestRepository;
 import com.jstudy.inout.stock.entity.Item;
 import com.jstudy.inout.stock.repository.ItemRepository;
@@ -57,6 +58,7 @@ public class OrderEmpService {
     private final DeliveryRepository deliveryRepository;
     private final Notifier notifier;
     private final OrderOverlapService orderOverlapService;
+    private final DepositService depositService;
 
     @Transactional(readOnly = true)
     public OrderPreResponse getOrderPreview(Long userId, OrderCreateRequest request) {
@@ -205,7 +207,7 @@ public class OrderEmpService {
             throw new InoutException(ErrorCode.NOT_OWNER, "우리 매장의 발주만 조회할 수 있습니다.");
         }
 
-        return OrderAdminDetailResponse.forStore(order);
+        return OrderAdminDetailResponse.forStore(order, depositService.isRejectedByOwner(order));
     }
 
     /**

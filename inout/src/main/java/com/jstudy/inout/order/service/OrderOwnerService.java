@@ -32,6 +32,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeMap;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -63,7 +64,7 @@ public class OrderOwnerService {
 
     public OrderAdminDetailResponse getStoreOrderDetail(Long ownerUserId, Long orderId) {
         OrderRequest order = requireStoreOrder(ownerUserId, orderId);
-        return OrderAdminDetailResponse.forStore(order);
+        return OrderAdminDetailResponse.forStore(order, depositService.isRejectedByOwner(order));
     }
 
     /**
@@ -131,14 +132,7 @@ public class OrderOwnerService {
         order.updateTotalPrice(newTotal);
 
         Long payerUserId = order.getRequestUser().getId();
-        User payer = userRepository.findByIdForUpdate(payerUserId)
-                .orElseThrow(() -> new InoutException(ErrorCode.USER_NOT_FOUND, "신청자 정보를 찾을 수 없습니다."));
-        try {
-            payer.consumeDailyDeposit(newTotal);
-        } catch (IllegalStateException e) {
-            throw new InoutException(ErrorCode.DAILY_DEPOSIT_LIMIT_EXCEEDED);
-        }
-
+        depositService.consumeDailyLimit(payerUserId, newTotal);
         depositService.deductDeposit(
                 payerUserId,
                 ownerUserId,
@@ -191,7 +185,8 @@ public class OrderOwnerService {
             throw new InoutException(ErrorCode.EMPTY_ORDER);
         }
 
-        Map<Long, Integer> qtyByItemId = new HashMap<>();
+        // 상품 번호 순서로 꺼내 잠근다. 순서가 제각각이면 같은 상품을 담은 발주끼리 서로를 기다린다 (교착 상태)
+        Map<Long, Integer> qtyByItemId = new TreeMap<>();
         for (OwnerOrderCreateRequest.ItemLine line : request.getItems()) {
             if (line.getItemId() == null || line.getQuantity() == null || line.getQuantity() < 1) {
                 throw new InoutException(ErrorCode.INVALID_ITEM_LINE);
@@ -211,24 +206,18 @@ public class OrderOwnerService {
             total += item.getUnitPrice() * e.getValue();
         }
 
-        User lockedOwner = userRepository.findByIdForUpdate(ownerUserId)
-                .orElseThrow(() -> new InoutException(ErrorCode.USER_NOT_FOUND));
-        try {
-            lockedOwner.consumeDailyDeposit(total);
-        } catch (IllegalStateException e) {
-            throw new InoutException(ErrorCode.DAILY_DEPOSIT_LIMIT_EXCEEDED);
-        }
+        depositService.consumeDailyLimit(ownerUserId, total);
 
         OrderRequest order = OrderRequest.builder()
-                .requestUser(lockedOwner)
+                .requestUser(owner)
                 .status(OrderStatus.ORDERED)
                 .totalPrice(total)
                 .requestDate(LocalDateTime.now())
                 .processDate(LocalDateTime.now())
-                .processUser(lockedOwner)
-                .receiverName(resolveReceiverName(request, lockedOwner))
-                .receiverPhone(resolveReceiverPhone(request, lockedOwner))
-                .destinationAddress(resolveDestinationAddress(request, lockedOwner))
+                .processUser(owner)
+                .receiverName(resolveReceiverName(request, owner))
+                .receiverPhone(resolveReceiverPhone(request, owner))
+                .destinationAddress(resolveDestinationAddress(request, owner))
                 .build();
         orderRequestRepository.save(order);
 

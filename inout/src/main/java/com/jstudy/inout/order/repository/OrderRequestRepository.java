@@ -127,8 +127,13 @@ public interface OrderRequestRepository extends JpaRepository<OrderRequest, Long
     @Query("select o from OrderRequest o where o.id = :id")
     Optional<OrderRequest> findByIdForUpdate(@Param("id") Long id);
 
+    /**
+     * 발주와 발주 품목을 잠그면서 최신 값으로 읽는다.
+     * - 상품(orderDetails.item)은 넣지 않는다. 함께 읽은 행은 모두 잠겨, 상품이 담긴 순서대로 잠기고 교착 상태가 된다.
+     * - 품목을 나중에 따로 읽지 않는다. 트랜잭션이 먼저 읽은 것이 있으면 잠금을 기다리는 사이 바뀐 수량이 보이지 않는다.
+     */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @EntityGraph(attributePaths = {"orderDetails", "orderDetails.item", "requestUser", "requestUser.store"})
+    @EntityGraph(attributePaths = "orderDetails")
     @Query("select o from OrderRequest o where o.id = :id")
     Optional<OrderRequest> findByIdForUpdateWithDetails(@Param("id") Long id);
 

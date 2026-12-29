@@ -48,6 +48,7 @@ class OrderEmpServiceTest {
     @Mock
     private Notifier notifier;
 
+    @Mock private com.jstudy.inout.payment.service.DepositService depositService;
     @InjectMocks
     private OrderEmpService orderEmpService;
 

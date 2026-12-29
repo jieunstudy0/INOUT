@@ -5,6 +5,8 @@ import com.jstudy.inout.common.auth.entity.User;
 import com.jstudy.inout.common.auth.repository.UserRepository;
 import com.jstudy.inout.common.exception.ErrorCode;
 import com.jstudy.inout.common.exception.InoutException;
+import com.jstudy.inout.order.entity.OrderRequest;
+import com.jstudy.inout.order.entity.OrderStatus;
 import com.jstudy.inout.payment.dto.DepositDto;
 import com.jstudy.inout.payment.entity.*;
 import com.jstudy.inout.payment.repository.*;
@@ -85,6 +87,29 @@ public class DepositService {
                 .currentBalance(account.getBalance())
                 .message("환불 처리가 완료되었습니다.")
                 .build();
+    }
+
+    /** 점주가 반려한 기안인가. 점주는 결제하기 전에만, 본사는 결제한 뒤에만 반려하므로 결제 내역이 있는지로 가른다 */
+    @Transactional(readOnly = true)
+    public boolean isRejectedByOwner(OrderRequest order) {
+        return order.getStatus() == OrderStatus.REJECTED
+                && !historyRepository.existsByRelatedOrderIdAndType(order.getId(), TransactionType.PAYMENT);
+    }
+
+    /**
+     * 결제하는 사람의 1일 한도를 검사하고 오늘 사용액에 더한다.
+     * 잠그기 전에 이미 읽은 사용자라 잠금 조회만으로는 예전 사용액이 남는다. refresh로 잠그면서 최신 값을 다시 읽는다
+     * (결제 두 건이 겹치면 한도를 넘겨 결제되던 문제 — TROUBLESHOOTING 2.9).
+     */
+    @Transactional
+    public void consumeDailyLimit(Long payerId, long amount) {
+        User payer = getUser(payerId);
+        entityManager.refresh(payer, LockModeType.PESSIMISTIC_WRITE);
+        try {
+            payer.consumeDailyDeposit(amount);
+        } catch (IllegalStateException e) {
+            throw new InoutException(ErrorCode.DAILY_DEPOSIT_LIMIT_EXCEEDED);
+        }
     }
 
     private User getUser(Long userId) {
