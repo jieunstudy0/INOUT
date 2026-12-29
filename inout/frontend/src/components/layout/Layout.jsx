@@ -19,6 +19,7 @@ import {
   resolveRoleFromPayload,
 } from '../../utils/headerSync';
 import { clearSession } from '../../utils/session';
+import { detachPush, syncPush } from '../../utils/push';
 import { confirmDialog } from '../../utils/dialog';
 import { clearAuthImageCache } from '../../utils/authImageCache';
 
@@ -87,9 +88,12 @@ export default function Layout() {
 
   useEffect(() => subscribeHeaderRefresh(() => loadHeaderMeta()), [loadHeaderMeta]);
 
+  useEffect(() => { syncPush(); }, []);
+
   const handleLogout = async () => {
     if (!await confirmDialog('로그아웃 하시겠습니까?')) return;
     try {
+      await detachPush();
       await logout();
     } catch {
       /* ignore */

@@ -4,6 +4,7 @@ import { getDeliveryList } from '../api/deliveryApi';
 import Spinner from '../components/common/Spinner';
 import EmptyState from '../components/common/EmptyState';
 import Pagination from '../components/common/Pagination';
+import ExpectedDateText from '../components/delivery/ExpectedDateText';
 import DeliveryStatusBadge from '../components/delivery/DeliveryStatusBadge';
 import DueDateText from '../components/order/DueDateText';
 import { CompleteDeliveryButton, WaybillForm } from '../components/delivery/ShippingActions';
@@ -97,7 +98,7 @@ function DeliveryTable({ deliveries, onRefresh }) {
                   ) : <span className="text-xs text-slate-400">-</span>}
                 </td>
                 <td className={`${td} text-xs text-slate-600 whitespace-nowrap`}>
-                  {del.shippedAt ? <>{formatDateTime(del.shippedAt)}<br />{del.deliveredAt ? formatDateTime(del.deliveredAt) : <span className="text-slate-400">아직 완료 전</span>}</> : <span className="text-slate-400">발송 전</span>}
+                  {del.shippedAt ? <>{formatDateTime(del.shippedAt)}<br />{del.deliveredAt ? formatDateTime(del.deliveredAt) : del.expectedDate ? <ExpectedDateText date={del.expectedDate} inList /> : <span className="text-slate-400">아직 완료 전</span>}</> : <span className="text-slate-400">발송 전</span>}
                 </td>
                 <td className={td}>
                   <div onClick={stay} className="w-fit cursor-default">

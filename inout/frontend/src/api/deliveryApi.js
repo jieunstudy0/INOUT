@@ -47,8 +47,13 @@ export function generateWaybill(deliveryId) {
   return unwrap(client.post(`/admin/deliveries/${deliveryId}/generate-waybill`));
 }
 
-export function startShipping(orderId, trackingNumber) {
-  return unwrap(client.patch(`/admin/deliveries/orders/${orderId}/start`, { trackingNumber }));
+/** expectedDate: 도착 예정일 'YYYY-MM-DD' */
+export function startShipping(orderId, trackingNumber, expectedDate) {
+  return unwrap(client.patch(`/admin/deliveries/orders/${orderId}/start`, { trackingNumber, expectedDate }));
+}
+
+export function changeExpectedDate(orderId, expectedDate) {
+  return unwrap(client.patch(`/admin/deliveries/orders/${orderId}/expected-date`, { expectedDate }));
 }
 
 export function completeDelivery(orderId) {

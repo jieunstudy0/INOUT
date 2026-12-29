@@ -121,6 +121,8 @@ public enum ErrorCode {
     INVALID_RECEIVED_QUANTITY(400, "수령 수량은 0개 이상, 발주 수량 이하로 입력해 주세요."),
     RESEND_IN_PROGRESS(409, "이미 부족분을 보충 발송 중입니다. 매장이 받은 뒤 다시 보내 주세요."),
     INVALID_RESEND_QUANTITY(400, "보충 수량은 0개 이상, 남은 부족 수량 이하로 입력해 주세요."),
+    INVALID_EXPECTED_DATE(400, "도착 예정일은 오늘(발송일)부터 30일 안의 날짜로 정해 주세요."),
+    INVALID_PUSH_SUBSCRIPTION(400, "이 브라우저의 알림 정보를 등록할 수 없습니다. 다른 브라우저에서 시도해 주세요."),
     INVALID_TRACKING_NUMBER(400, "운송장 번호는 필수입니다."),
     ORDER_SHIPPING_SNAPSHOT_MISSING(400, "발주에 저장된 배송 정보가 없습니다."),
     WAYBILL_INTERRUPTED(500, "운송장 발급이 중단되었습니다."),

@@ -5,6 +5,7 @@ import com.jstudy.inout.common.auth.util.UserDisplayNames;
 import com.jstudy.inout.delivery.entity.Delivery;
 import com.jstudy.inout.delivery.entity.DeliveryStatus;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.time.LocalDateTime;
 import lombok.AllArgsConstructor;
@@ -42,6 +43,12 @@ public class DeliveryDto {
         private String trackingNumber;
 
         private LocalDateTime shippedAt;
+
+        /** 도착 예정일 (발송일부터 30일 안) */
+        private LocalDate expectedDate;
+    }
+
+    public record ExpectedDateRequest(@NotNull(message = "도착 예정일을 골라 주세요.") LocalDate expectedDate) {
     }
 
     @Getter
@@ -65,6 +72,7 @@ public class DeliveryDto {
         private String carrier;
         private LocalDateTime shippedAt;
         private LocalDateTime deliveredAt;
+        private LocalDate expectedDate;
         private LocalDateTime createdAt;
         private LocalDateTime updatedAt;
     }
@@ -81,6 +89,8 @@ public class DeliveryDto {
         private LocalDateTime createdAt;
         private LocalDateTime shippedAt;
         private LocalDateTime deliveredAt;
+        /** 본사가 적은 도착 예정일 (없으면 null) */
+        private LocalDate expectedDate;
         /** 매장이 적은 배송 요청 기한 (없으면 null) */
         private LocalDate deliveryDueDate;
         /** 매장이 수령 확인한 시각 (아직이면 null) */
@@ -110,6 +120,7 @@ public class DeliveryDto {
                 .carrier(delivery.getCarrier())
                 .shippedAt(delivery.getShippedAt())
                 .deliveredAt(delivery.getDeliveredAt())
+                .expectedDate(delivery.getExpectedDate())
                 .createdAt(delivery.getCreatedAt())
                 .updatedAt(delivery.getUpdatedAt())
                 .build();
@@ -132,6 +143,7 @@ public class DeliveryDto {
                 .createdAt(delivery.getCreatedAt())
                 .shippedAt(delivery.getShippedAt())
                 .deliveredAt(delivery.getDeliveredAt())
+                .expectedDate(delivery.getExpectedDate())
                 .deliveryDueDate(delivery.getOrderRequest().getDeliveryDueDate())
                 .receivedAt(delivery.getReceivedAt())
                 .receiptPending(delivery.awaitsStoreReceipt(LocalDateTime.now()))

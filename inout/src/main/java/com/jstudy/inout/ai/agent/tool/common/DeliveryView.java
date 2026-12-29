@@ -12,14 +12,14 @@ import java.util.List;
  */
 public record DeliveryView(Long orderId, String status, String storeName, String carrier, String trackingNumber, LocalDateTime approvedAt,
                            LocalDateTime shippedAt, LocalDateTime deliveredAt, LocalDateTime receivedAt, boolean needsReceiptCheck,
-                           LocalDate deliveryDueDate, List<Line> items, int openIssueCount, String userContent) {
+                           LocalDate deliveryDueDate, LocalDate expectedDate, List<Line> items, int openIssueCount, String userContent) {
 
     record Line(String itemName, Integer quantity) {
     }
 
     public static DeliveryView from(DeliveryDetailDto d) {
         return new DeliveryView(d.getOrderId(), d.getStatus().getDescription(), d.getToName(), d.getCarrier(), d.getTrackingNumber(),
-                d.getApprovedAt(), d.getShippedAt(), d.getDeliveredAt(), d.getReceivedAt(), d.isReceiptPending(), d.getDeliveryDueDate(),
+                d.getApprovedAt(), d.getShippedAt(), d.getDeliveredAt(), d.getReceivedAt(), d.isReceiptPending(), d.getDeliveryDueDate(), d.getExpectedDate(),
                 d.getLines().stream().map(l -> new Line(l.getItemName(), l.getOrderedQty())).toList(), d.getOpenIssueCount(), d.getMemo());
     }
 }

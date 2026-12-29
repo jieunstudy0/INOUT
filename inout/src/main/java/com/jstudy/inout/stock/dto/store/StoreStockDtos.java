@@ -1,5 +1,6 @@
 package com.jstudy.inout.stock.dto.store;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import com.jstudy.inout.stock.entity.Item;
@@ -153,6 +154,8 @@ public final class StoreStockDtos {
         private String carrier;
         private LocalDateTime shippedAt;
         private LocalDateTime deliveredAt;
+        /** 본사가 적은 도착 예정일. 없거나 보충 배송이면 null (예정일은 처음 보낸 것의 날짜다) */
+        private LocalDate expectedDate;
         private String requestUserName;
         /** 본사가 보낸 부족분 보충 배송이면 true. 이때 lines는 보충 중인 품목만, orderedQty는 보충 수량이다 */
         private boolean resend;

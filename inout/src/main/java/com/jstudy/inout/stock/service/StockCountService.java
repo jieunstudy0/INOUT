@@ -68,6 +68,7 @@ public class StockCountService {
     private final UserRepository userRepository;
     private final EntityManager entityManager;
     private final Notifier notifier;
+    private final LowStockNotifier lowStockNotifier;
 
     // ──────────────────────────────────────────────────────────────────
     // 만들기
@@ -354,6 +355,7 @@ public class StockCountService {
         int increased = 0;
         int decreased = 0;
         int unchanged = 0;
+        List<StoreStock> fell = new ArrayList<>();
         for (StockCountLine line : targets) {
             int apply = applyByItem.get(line.getItemId());
             line.markApplied(apply);
@@ -366,6 +368,9 @@ public class StockCountService {
                 stock.increase(apply);
                 increased++;
             } else {
+                if (stock.fallsLowBy(-apply)) {
+                    fell.add(stock);
+                }
                 stock.decrease(-apply);
                 decreased++;
             }
@@ -385,6 +390,7 @@ public class StockCountService {
                             + (skipped == 0 ? "" : " · 더 최근 실사가 있어 건너뜀 " + skipped + "품목"), ownerId,
                     Target.user(sheet.getSubmittedBy().getId(), "/emp/stock-counts"));
         }
+        lowStockNotifier.notifyFell(storeId, ownerId, fell);
         int superseded = closeSuperseded(olderWaiting, sheet, owner);
         log.info("[재고 실사] 승인: id={}, storeId={}, 증가 {} / 감소 {} / 일치 {} / 건너뜀 {}, 정리한 예전 실사표 {}",
                 sheetId, storeId, increased, decreased, unchanged, skipped, superseded);
@@ -466,6 +472,7 @@ public class StockCountService {
         // 2) 반영
         line.correctToReceipt(owner, delta);
         if (stock != null) {
+            boolean fell = delta < 0 && stock.fallsLowBy(-delta);
             if (delta > 0) {
                 stock.increase(delta);
             } else {
@@ -476,6 +483,7 @@ public class StockCountService {
                     .changeQty(delta)
                     .memo(String.format("[실사 %s 영수증 정정] 제출 %d → 영수증 %d", sheet.getSheetCode(), before, line.getCountedQty()))
                     .build());
+            lowStockNotifier.notifyFell(sheet.getStore().getId(), ownerId, fell ? List.of(stock) : List.of());
         }
         log.info("[재고 실사] 영수증 정정: sheet={}, line={}, {} → {}, 상태={}, by={}",
                 sheetId, lineId, before, line.getCountedQty(), sheet.getStatus(), ownerId);

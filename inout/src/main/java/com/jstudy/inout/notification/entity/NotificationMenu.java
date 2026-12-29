@@ -9,8 +9,8 @@ import java.util.List;
  * 탭 이름은 화면(메뉴 이름이 역할마다 다름)에서 정한다.
  */
 public enum NotificationMenu {
-    /** 매장 재고 실사 */
-    STOCK("stock-counts"),
+    /** 매장 재고와 실사 */
+    STOCK("stock-counts", "stock-use", "store-stocks"),
     /** 발주·배송·수령 확인 */
     ORDER("orders", "deliveries", "receipts"),
     /** 수정 요청 (배송 이상 신고와 그 환불 포함) */

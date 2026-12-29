@@ -13,7 +13,10 @@ import com.jstudy.inout.delivery.repository.DeliveryRepository;
 import com.jstudy.inout.order.entity.OrderRequest;
 import com.jstudy.inout.order.entity.OrderStatus;
 import java.security.SecureRandom;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -29,6 +32,7 @@ import org.springframework.util.StringUtils;
 public class DeliveryService {
 
     public static final String CARRIER_CJ = "CJ대한통운";
+    private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("M월 d일");
 
     private final DeliveryRepository deliveryRepository;
     private final Notifier notifier;
@@ -213,22 +217,61 @@ public class DeliveryService {
 
         String carrier = StringUtils.hasText(delivery.getCarrier()) ? delivery.getCarrier() : CARRIER_CJ;
         delivery.startShipping(carrier, request.getTrackingNumber().trim(), shippedAt);
+        delivery.changeExpectedDate(checkExpectedDate(request.getExpectedDate(), shippedAt.toLocalDate()));
         notifyShipped(delivery);
         return DeliveryDto.from(delivery);
     }
 
+    /** 배송이 늦어지거나 날짜를 잘못 적었을 때 본사가 도착 예정일을 고친다. 바뀌면 매장에 알린다. */
+    @Transactional
+    public DeliveryDto.DetailResponse changeExpectedDate(Long orderId, LocalDate expectedDate) {
+        Delivery delivery = deliveryRepository.findByOrderIdForUpdate(orderId)
+                .orElseThrow(() -> new InoutException(ErrorCode.DELIVERY_NOT_FOUND));
+        if (delivery.getStatus() != DeliveryStatus.SHIPPING || delivery.getOrderRequest().isHqPurchase()) {
+            throw new InoutException(ErrorCode.INVALID_DELIVERY_STATUS, "매장으로 배송 중일 때만 도착 예정일을 바꿀 수 있습니다.");
+        }
+        checkExpectedDate(expectedDate, LocalDate.now());
+        if (!expectedDate.equals(delivery.getExpectedDate())) {
+            delivery.changeExpectedDate(expectedDate);
+            notifyStore(delivery, NotificationType.DELIVERY_SHIPPED,
+                    "발주 #" + orderId + " 도착 예정일이 " + expectedDate.format(DAY) + "로 바뀌었습니다",
+                    "그때까지 쓸 재고가 충분한지 확인해 주세요.");
+        }
+        return DeliveryDto.from(delivery);
+    }
+
+    private static LocalDate checkExpectedDate(LocalDate date, LocalDate from) {
+        if (date != null && (date.isBefore(from) || date.isAfter(from.plusDays(Delivery.EXPECTED_DATE_MAX_DAYS)))) {
+            throw new InoutException(ErrorCode.INVALID_EXPECTED_DATE);
+        }
+        return date;
+    }
+
     /** 배송이 출발하면 매장에 알린다. 도착하면 수령 확인을 눌러야 매장 재고가 늘어난다. */
     private void notifyShipped(Delivery delivery) {
+        LocalDate expected = delivery.getExpectedDate();
+        notifyStore(delivery, NotificationType.DELIVERY_SHIPPED,
+                "발주 #" + delivery.getOrderRequest().getId() + " 배송이 출발했습니다",
+                (expected == null ? "" : expected.format(DAY) + " 도착 예정입니다. ") + "물건이 도착하면 [수령 확인]에서 받은 수량을 확인해 주세요.");
+    }
+
+    /** 배송이 도착하면 매장에 알린다. 이미 수령 확인한 배송은 부르지 않는다. */
+    private void notifyArrived(Delivery delivery) {
+        notifyStore(delivery, NotificationType.DELIVERY_ARRIVED,
+                "발주 #" + delivery.getOrderRequest().getId() + " 배송이 도착했습니다",
+                "받은 수량을 확인하면 매장 재고에 반영됩니다.");
+    }
+
+    /** 발주한 직원과 그 매장 점주에게. 누르면 수령 확인 화면이 열린다 */
+    private void notifyStore(Delivery delivery, NotificationType type, String title, String message) {
         var requester = delivery.getOrderRequest().getRequestUser();
         String receipt = "/receipts/" + delivery.getOrderRequest().getId();
-        String title = "발주 #" + delivery.getOrderRequest().getId() + " 배송이 출발했습니다";
-        String message = "물건이 도착하면 [수령 확인]에서 받은 수량을 확인해 주세요.";
         if (requester.getStore() == null) {
-            notifier.send(NotificationType.DELIVERY_SHIPPED, title, message, null,
+            notifier.send(type, title, message, null,
                     Target.user(requester.getId(), "/emp" + receipt));
             return;
         }
-        notifier.send(NotificationType.DELIVERY_SHIPPED, title, message, null,
+        notifier.send(type, title, message, null,
                 Target.user(requester.getId(), "/emp" + receipt),
                 Target.storeOwners(requester.getStore().getId(), "/owner" + receipt));
     }
@@ -252,6 +295,27 @@ public class DeliveryService {
         }
 
         delivery.completeDelivery(deliveredAt);
+        notifyArrived(delivery);
         return DeliveryDto.from(delivery);
+    }
+
+    /**
+     * 출발한 지 오래됐는데 본사가 완료를 누르지 않은 배송을 완료로 바꾼다.
+     * 도착 예정일이 아직 안 지난 배송은 정말 오는 중이므로 건드리지 않는다.
+     */
+    @Transactional
+    public int autoCompleteShippedBefore(LocalDateTime threshold) {
+        LocalDate today = LocalDate.now();
+        List<Delivery> old = deliveryRepository.findByStatusAndShippedAtBefore(DeliveryStatus.SHIPPING, threshold).stream()
+                .filter(d -> d.getExpectedDate() == null || d.getExpectedDate().isBefore(today))
+                .toList();
+        for (Delivery d : old) {
+            d.completeDelivery(LocalDateTime.now());
+            if (!d.getOrderRequest().isHqPurchase()) {
+                notifyArrived(d);
+            }
+            log.info("배송 ID {} 자동 완료 처리", d.getId());
+        }
+        return old.size();
     }
 }

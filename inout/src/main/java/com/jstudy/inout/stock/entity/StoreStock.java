@@ -93,6 +93,11 @@ public class StoreStock extends BaseTimeEntity {
         this.location = location;
     }
 
+    /** 이만큼 줄이면 넉넉하던 재고가 안전재고 이하로 내려가는가. 이미 부족하면 false (같은 알림을 되풀이하지 않게) */
+    public boolean fallsLowBy(int amount) {
+        return !isLow() && quantity - amount <= minStockLevel;
+    }
+
     public boolean isLow() {
         return quantity <= minStockLevel;
     }

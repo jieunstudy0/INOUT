@@ -484,6 +484,7 @@ public class DemoDataGenerator {
                 .trackingNumber(waybill ? trackingNumber() : null)
                 .shippedAt(waybill ? shipped : null)
                 .deliveredAt(status == DeliveryStatus.COMPLETED ? delivered : null)
+                .expectedDate(waybill ? shipped.toLocalDate().plusDays(1 + random.nextInt(2)) : null)
                 .build());
     }
 

@@ -5,6 +5,7 @@ import { getOwnerDeliveryList } from '../api/deliveryOwnerApi';
 import EmptyState from '../components/common/EmptyState';
 import Pagination from '../components/common/Pagination';
 import Spinner from '../components/common/Spinner';
+import ExpectedDateText from '../components/delivery/ExpectedDateText';
 import DeliveryStatusBadge from '../components/delivery/DeliveryStatusBadge';
 import DueDateText from '../components/order/DueDateText';
 import { DELIVERY_STATUS, receiptStateOf } from '../utils/deliveryStatus';
@@ -117,7 +118,7 @@ export default function DeliveryStorePage({ role }) {
                         ) : <span className="text-xs text-slate-400">발급 전</span>}
                       </td>
                       <td className={`${td} text-xs text-slate-600 whitespace-nowrap`}>
-                        {d.shippedAt ? <>{formatDateTime(d.shippedAt)}<br />{d.deliveredAt ? formatDateTime(d.deliveredAt) : <span className="text-slate-400">아직 완료 전</span>}</> : <span className="text-slate-400">발송 전</span>}
+                        {d.shippedAt ? <>{formatDateTime(d.shippedAt)}<br />{d.deliveredAt ? formatDateTime(d.deliveredAt) : d.expectedDate ? <ExpectedDateText date={d.expectedDate} inList /> : <span className="text-slate-400">아직 완료 전</span>}</> : <span className="text-slate-400">발송 전</span>}
                       </td>
                       <td className={td}>
                         {role === 'emp' && d.receiptPending ? (

@@ -76,6 +76,7 @@ public class StoreReceiptService {
                             .carrier(d.getCarrier())
                             .shippedAt(resend ? d.getResendShippedAt() : d.getShippedAt())
                             .deliveredAt(d.getDeliveredAt())
+                            .expectedDate(resend ? null : d.getExpectedDate())
                             .requestUserName(order.getRequestUser().getName())
                             .resend(resend)
                             .lines(approvedDetails(order).stream()

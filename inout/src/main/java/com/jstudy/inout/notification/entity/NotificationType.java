@@ -6,7 +6,10 @@ public enum NotificationType {
     ORDER_REQUESTED,
     ORDER_APPROVED,
     ORDER_REJECTED,
+    /** 배송 출발, 도착 예정일 변경 */
     DELIVERY_SHIPPED,
+    /** 배송이 도착해 수령 확인할 차례 (매장으로) */
+    DELIVERY_ARRIVED(true),
     /** 매장이 덜 받았다고 수령 확인함 (본사로) */
     RECEIPT_SHORTAGE,
     /** 본사가 부족분을 보충 발송함 (매장으로) */
@@ -21,6 +24,8 @@ public enum NotificationType {
     CARD_CANCEL_DECIDED,
     /** 이메일 가입 신청 (본사에게) */
     SIGNUP_REQUESTED,
+    /** 매장 재고가 안전재고 이하로 내려간 순간 (매장으로) */
+    STOCK_LOW(true),
     // 매장 재고 실사
     STOCK_COUNT_READY,
     STOCK_COUNT_SUBMITTED,
@@ -36,5 +41,20 @@ public enum NotificationType {
     CONTRACT_RESULT,
     // 수정 요청
     CHANGE_REQUEST_CREATED,
-    CHANGE_REQUEST_UPDATED
+    CHANGE_REQUEST_UPDATED;
+
+    /** 휴대폰 알림으로도 보내는가. 바로 움직여야 하는 것만 켠다 (모두 보내면 알림을 꺼 버린다) */
+    private final boolean push;
+
+    NotificationType() {
+        this(false);
+    }
+
+    NotificationType(boolean push) {
+        this.push = push;
+    }
+
+    public boolean isPush() {
+        return push;
+    }
 }

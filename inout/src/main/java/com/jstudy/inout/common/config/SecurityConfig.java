@@ -123,6 +123,7 @@ public class SecurityConfig {
                         .requestMatchers("/api/emp/deposit").hasAnyRole("EMPLOYEE", "ADMIN")
                         .requestMatchers("/api/dashboard/**").authenticated()
                         .requestMatchers("/api/deliveries/**").authenticated()
+                        .requestMatchers("/api/push/**").hasAnyRole("EMPLOYEE", "OWNER", "ADMIN")
                         // AI 어시스턴트: 가입을 끝내지 않은 사용자(ROLE_GUEST)는 쓸 수 없다. 쓸 수 있는 기능은 역할별로 다시 나눈다
                         .requestMatchers("/api/ai/agent/**").hasAnyRole("EMPLOYEE", "OWNER", "ADMIN")
                         .anyRequest().authenticated()

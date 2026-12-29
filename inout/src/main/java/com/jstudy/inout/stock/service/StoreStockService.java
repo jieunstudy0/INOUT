@@ -42,6 +42,7 @@ public class StoreStockService {
     private final StoreStockHistoryRepository historyRepository;
     private final ItemRepository itemRepository;
     private final UserRepository userRepository;
+    private final LowStockNotifier lowStockNotifier;
 
     public List<StockResponse> getStoreStocks(Long userId) {
         Long storeId = storeIdOf(loadUser(userId));
@@ -93,12 +94,14 @@ public class StoreStockService {
                 .orElseThrow(() -> new InoutException(ErrorCode.STORE_STOCK_NOT_FOUND,
                         "매장에 등록되지 않은 상품입니다. 점주에게 등록을 요청해 주세요."));
 
+        boolean fell = stock.fallsLowBy(request.getQuantity());
         stock.decrease(request.getQuantity());
         historyRepository.save(StoreStockHistory.builder()
                 .storeStock(stock).user(user).type(StoreStockChangeType.USE)
                 .changeQty(-request.getQuantity())
                 .memo(request.getMemo())
                 .build());
+        lowStockNotifier.notifyFell(storeId, userId, fell ? List.of(stock) : List.of());
     }
 
     /**
@@ -121,6 +124,7 @@ public class StoreStockService {
         if (diff == 0) {
             return;
         }
+        boolean fell = diff < 0 && stock.fallsLowBy(-diff);
         if (diff > 0) {
             stock.increase(diff);
         } else {
@@ -131,6 +135,7 @@ public class StoreStockService {
                 .changeQty(diff)
                 .memo("[조정] " + request.getReason().trim())
                 .build());
+        lowStockNotifier.notifyFell(storeId, ownerId, fell ? List.of(stock) : List.of());
         log.info("[매장 재고] 점주 조정: storeId={}, itemId={}, diff={}", storeId, request.getItemId(), diff);
     }
 
