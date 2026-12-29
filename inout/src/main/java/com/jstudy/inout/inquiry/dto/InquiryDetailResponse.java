@@ -17,6 +17,8 @@ public class InquiryDetailResponse {
     private String content;
     private String authorName;
     private Long authorId;
+    /** 보는 사람이 쓴 글인지. 글 삭제 버튼은 이 값으로 보여 준다 (로그인 토큰에는 회원 번호가 없어 화면에서 비교할 수 없다) */
+    private boolean mine;
     /** 문의를 받은 쪽이 답변했는지 */
     private boolean answered;
     private String originalFileName;
@@ -31,7 +33,7 @@ public class InquiryDetailResponse {
     private LocalDateTime updatedAt;
     private List<CommentResponse> comments;
 
-    public static InquiryDetailResponse from(Inquiry inquiry, boolean canAnswer) {
+    public static InquiryDetailResponse from(Inquiry inquiry, boolean canAnswer, boolean mine) {
         List<CommentResponse> commentResponses = inquiry.getComments().stream()
                 .map(CommentResponse::from)
                 .collect(Collectors.toList());
@@ -42,6 +44,7 @@ public class InquiryDetailResponse {
                 .content(inquiry.getContent())
                 .authorName(UserDisplayNames.displayName(inquiry.getAuthor()))
                 .authorId(inquiry.getAuthor() != null ? inquiry.getAuthor().getId() : null)
+                .mine(mine)
                 .answered(inquiry.getComments().stream().anyMatch(c -> Boolean.TRUE.equals(c.getAnswer())))
                 .originalFileName(inquiry.getOriginalFileName())
                 .savedFilePath(inquiry.getSavedFilePath())

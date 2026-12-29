@@ -150,11 +150,6 @@ export default function InquiryDetailOwnerPage() {
   const fileName    = detail.originalFileName || detail.fileName || detail.attachmentName;
   const hasAttachment = Boolean(fileName && (detail.savedFilePath || detail.filePath || detail.fileUrl || detail.originalFileName));
 
-  const isAuthor = currentUser && (
-    String(currentUser.id) === String(detail.authorId) ||
-    String(currentUser.userId) === String(detail.authorId)
-  );
-
   return (
     <div className="max-w-4xl mx-auto space-y-6">
       <div className="flex items-center justify-between">
@@ -169,7 +164,7 @@ export default function InquiryDetailOwnerPage() {
           <button onClick={() => navigate('/owner/inquiries')} className="px-4 py-2 bg-white border border-slate-300 text-slate-600 text-sm font-bold rounded-xl hover:bg-slate-50">
             목록으로
           </button>
-          {isAuthor && (
+          {detail.mine && (
             <button onClick={handleDeleteInquiry} className="px-4 py-2 bg-rose-50 text-rose-600 text-sm font-bold rounded-xl hover:bg-rose-100">
               글 삭제
             </button>
