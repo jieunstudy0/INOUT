@@ -2,6 +2,7 @@ package com.jstudy.inout.order.service;
 
 import com.jstudy.inout.payment.entity.DepositSource;
 import java.time.LocalDateTime;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -73,6 +74,8 @@ public class OrderApprovalTxService {
 
         List<OrderDetail> waitingDetails = order.getOrderDetails().stream()
                 .filter(detail -> detail.getStatus().isWaiting())
+                // 상품을 늘 같은 순서로 잠근다. 발주마다 담긴 순서대로 잠그면 동시에 승인할 때 서로를 기다린다 (교착 상태)
+                .sorted(Comparator.comparing(detail -> detail.getItem().getItemId()))
                 .toList();
 
         // 한꺼번에 승인·반려하는 이 경로는 "모든 품목이 아직 대기 중"일 때만 맞다.

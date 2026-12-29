@@ -32,7 +32,7 @@
 2. **직원**: `PaymentService.processDepositPayment`에서 주문 **`findByIdForUpdate`**로 잠금 후, 예치금 계좌 **`findByUserIdForUpdate`**로 잠금 → 차감·이력 → 주문 상태 **`PAID`**.
 3. **관리자**
    - **상세 항목별 처리**: `OrderAdmService.processOrderItems` — 주문 **`findByIdForUpdate`**, 승인 시 품목별 **`ItemRepository.findByIdWithLock`**로 재고 차감. 전부 처리되면 **`COMPLETED`**, 일부 미처리면 **`PARTIAL`**.
-   - **일괄 승인**: `OrderAdmService.bulkApproveOrders` → 주문 건별 **`OrderApprovalTxService.processSingleOrderApproval`** (`REQUIRES_NEW` 트랜잭션). 내부에서 주문 **`findByIdForUpdateWithDetails`**, 재고는 동일하게 **`findByIdWithLock`**.
+   - **일괄 승인**: `OrderAdmService.bulkApproveOrders` → 주문 건별 **`OrderApprovalTxService.processSingleOrderApproval`** (`REQUIRES_NEW` 트랜잭션). 내부에서 주문과 품목 **`findByIdForUpdateWithDetails`**, 재고는 동일하게 **`findByIdWithLock`**.
 4. **배송**: 주문이 **`COMPLETED`**가 되는 시점에 `DeliveryService.createDeliveryIfAbsentForCompletedOrder`가 호출되어 **멱등적으로** `Delivery` 1건 생성(이미 있으면 스킵). 스냅샷이 비어 있으면 `InoutException`으로 실패 처리.
 5. **관리자**: 배송 시작·완료 시 `DeliveryRepository.findByOrderIdForUpdate`로 **배송 행 잠금** 후 상태 전이.
 
@@ -108,7 +108,7 @@ flowchart LR
 
 - **`Item`**: `@Version`(낙관적) + `findByIdWithLock`(비관적 쓰기) **병행** 설계가 엔티티 주석과 코드에 반영됨.
 - **발주 승인·직원 재고 사용·재고 실사 조정**: `findByIdWithLock`으로 **재고 변경 직렬화**가 이미 적용됨.
-- **주문·결제**: `OrderRequestRepository.findByIdForUpdate` / `findByIdForUpdateWithDetails`, 예치금 `findByUserIdForUpdate`로 **상태 전이·잔액 경쟁** 완화.
+- **주문·결제**: `OrderRequestRepository.findByIdForUpdate`, 예치금 `findByUserIdForUpdate`로 **상태 전이·잔액 경쟁** 완화.
 - **배송 상태 변경**: `findByOrderIdForUpdate`로 **동시 배송 처리**에 대비.
 - **일괄 승인**: `REQUIRES_NEW`로 **부분 실패 격리** + 재고 부족 시 자동 반려 등 운영 친화적 패턴.
 

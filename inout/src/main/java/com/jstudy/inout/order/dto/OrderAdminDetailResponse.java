@@ -31,6 +31,8 @@ public class OrderAdminDetailResponse {
     private LocalDate deliveryDueDate;
     /** 기안을 확인하고 결제(또는 반려)한 점주. 점주·직원 상세에서만 채운다 */
     private String processedByName;
+    /** 점주가 결제하지 않고 반려한 기안인가. false인 반려는 본사가 한 것이다. 점주·직원 상세에서만 채운다 */
+    private boolean rejectedByOwner;
     /** 받는 사람·연락처·주소. 점주·직원 상세에서만 채운다 */
     private String receiverName;
     private String receiverPhone;
@@ -58,7 +60,7 @@ public class OrderAdminDetailResponse {
     private List<ItemDto> items;
 
     /** 점주·직원이 보는 발주 상세. 본사 재고와 본사 입고 정보는 넣지 않는다 */
-    public static OrderAdminDetailResponse forStore(OrderRequest order) {
+    public static OrderAdminDetailResponse forStore(OrderRequest order, boolean rejectedByOwner) {
         return OrderAdminDetailResponse.builder()
                 .orderRequestId(order.getId())
                 .requestDate(order.getRequestDate())
@@ -69,6 +71,7 @@ public class OrderAdminDetailResponse {
                 .rejectReason(order.getRejectReason())
                 .deliveryDueDate(order.getDeliveryDueDate())
                 .processedByName(order.getProcessUser() == null ? null : UserDisplayNames.displayName(order.getProcessUser()))
+                .rejectedByOwner(rejectedByOwner)
                 .receiverName(order.getReceiverName())
                 .receiverPhone(order.getReceiverPhone())
                 .destinationAddress(order.getDestinationAddress())
