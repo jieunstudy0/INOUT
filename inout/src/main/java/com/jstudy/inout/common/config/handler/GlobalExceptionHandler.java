@@ -1,6 +1,11 @@
 package com.jstudy.inout.common.config.handler;
 
 import java.util.List;
+import org.apache.catalina.connector.ClientAbortException;
+import org.springframework.web.HttpMediaTypeNotAcceptableException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
+import org.springframework.web.multipart.MultipartException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.security.access.AccessDeniedException;
@@ -108,7 +113,10 @@ public class GlobalExceptionHandler {
             MissingServletRequestParameterException.class,
             MethodArgumentTypeMismatchException.class,
             HttpMessageNotReadableException.class,
-            MissingServletRequestPartException.class
+            MissingServletRequestPartException.class,
+            HttpMediaTypeNotSupportedException.class,
+            HttpMediaTypeNotAcceptableException.class,
+            MultipartException.class
     })
     public ResponseEntity<?> handleBadRequestFormat(Exception exception) {
         String field = "본문";
@@ -123,6 +131,12 @@ public class GlobalExceptionHandler {
     public ResponseEntity<?> handleMethodNotSupported(HttpRequestMethodNotSupportedException exception) {
         log.info("잘못된 요청: {} ({})", ErrorCode.METHOD_NOT_ALLOWED.name(), exception.getMethod());
         return ResponseResult.fail(ErrorCode.METHOD_NOT_ALLOWED);
+    }
+
+    /** 답을 받는 도중에 창을 닫거나 연결이 끊긴 경우. 답을 받을 곳이 없고 고칠 것도 없다. */
+    @ExceptionHandler({ClientAbortException.class, AsyncRequestNotUsableException.class})
+    public void handleDisconnected(Exception exception) {
+        log.debug("연결이 끊겨 답을 보내지 못함: {}", exception.getClass().getSimpleName());
     }
 
     /** 없는 주소나 없는 사진 파일. 다른 실패와 같은 모양으로 답한다. */

@@ -374,6 +374,7 @@ docker compose down -v                # ⚠️ 전체 중지 + 볼륨 삭제 (DB
 | `NAVER_CLIENT_ID` / `NAVER_CLIENT_SECRET` | 선택 (`:not-configured` 기본값 있음) | Naver OAuth2 앱 키 — 검수 통과 전까지는 비워둬도 기동됨. 검수 통과 후 채우고 `LoginPage.jsx`의 enabled를 true로 전환 | 콘솔에서 발급 |
 | `VAPID_PRIVATE_KEY` | 선택 | 휴대폰 알림(Web Push) 서명용 개인 키. 만드는 명령은 `.env.example`. 바꾸면 알림을 켠 기기가 모두 다시 켜야 한다 | 미설정 시 휴대폰 알림만 꺼짐 |
 | `PUSH_CONTACT` | 선택 | 브라우저 회사가 문제를 알릴 곳 (`https://` 또는 `mailto:`) | 서비스의 https 주소 |
+| `SLACK_WEBHOOK_URL` | 선택 | 서버 오류를 알릴 슬랙 채널의 주소 (§13) | 미설정 시 알리지 않음 |
 | `UPLOAD_PATH` | 선택 | 컨테이너 내부 업로드 경로 (볼륨 마운트 대상, 변경 불필요) | `/app/uploads` |
 
 > "필수 (기본값 없음)"으로 표시된 변수는 `.env`에서 누락되면 컨테이너가 기동 즉시 에러를 내며 재시작을 반복한다 (§4.2 참고). 이는 의도된 동작이다 — 값이 없는 채로 조용히 잘못된 기본값(예: `localhost`)으로 기동되는 것을 막기 위함이다.
@@ -764,9 +765,9 @@ IAM → 역할 → 역할 생성 → **웹 자격 증명** → 위 공급자, �
 | Secret | `EC2_INSTANCE_ID` | `i-`로 시작하는 인스턴스 ID |
 | Variable | `AWS_REGION` | 서버가 있는 리전 (예: `ap-northeast-2`) |
 
-**5) 이미지를 공개로 바꾸기**
+**5) 이미지가 공개인지 확인하기**
 
-[배포]를 처음 누르면 이미지가 비공개로 만들어져 서버가 받지 못하고 멈춘다(서버는 그대로다). GitHub 프로필 → Packages → `inout-backend`, `inout-frontend` → Package settings → Change visibility → **Public**으로 바꾸고 다시 누른다. 이미지에는 공개된 코드만 들어 있고 `.env` 값은 없다.
+2026-12-30 첫 배포에서는 이미지가 처음부터 공개여서 할 일이 없었다. "이미지를 받지 못했습니다"로 멈추면(서버는 그대로다) GitHub 프로필 → Packages → `inout-backend`, `inout-frontend` → Package settings → Change visibility → **Public**으로 바꾸고 다시 누른다. 이미지에는 공개된 코드만 들어 있고 `.env` 값은 없다.
 
 ### 12.2 배포가 실패했을 때
 
@@ -776,3 +777,28 @@ IAM → 역할 → 역할 생성 → **웹 자격 증명** → 위 공급자, �
 | 이미지를 받지 못했습니다 | 이미지가 Public인지, `df -h`로 디스크가 남았는지 본다 |
 | 직접 고친 파일이 있습니다 | 서버에서 `git status`로 보고, 필요 없으면 `git checkout -- <파일>` |
 | 이전 버전으로 되돌렸고 사이트가 열립니다 | 서버의 `~/backups/deploy-log-*.txt`에서 이유를 찾아 고친 뒤 다시 배포한다 |
+
+---
+
+## 13. 서버 오류를 슬랙으로 받기
+
+ERROR 기록이 생기면 슬랙으로 알린다(`SlackErrorAlert`). 잔액 부족, 비밀번호 틀림 같은 정상 거절은 WARN·INFO라 보내지 않는다.
+
+**준비하기**
+
+1. [api.slack.com/apps](https://api.slack.com/apps) → Create New App → From scratch → 이름과 워크스페이스 선택
+2. Incoming Webhooks → On → Add New Webhook → 알림을 받을 채널 선택 → 주소 복사
+3. 서버의 `.env`에 `SLACK_WEBHOOK_URL=<복사한 주소>`를 넣고 `docker compose up -d backend`
+4. 슬랙에 "✅ INOUT 서버가 켜졌습니다"가 오면 끝난 것이다. 오지 않으면 `docker compose logs backend | grep "슬랙 알림"`
+
+**알림을 받으면**
+
+알림에 있는 요청 번호로 서버 기록을 찾는다. 예외 내용과 입력한 값은 개인정보가 섞일 수 있어 슬랙에 보내지 않는다.
+
+```bash
+docker compose logs backend 2>&1 | grep -A 30 "<요청 번호>"
+```
+
+- 같은 오류는 처음 한 번만 바로 오고, 10분 동안 더 난 횟수는 "🔁 N번 더"로 한 번에 온다.
+- **서버가 꺼지거나 켜지다 실패하면 알림이 오지 않는다.** 보내는 것이 서버 자신이기 때문이다. 배포하다 실패한 것은 GitHub Actions에서 확인한다.
+- 주소가 알려졌다면 슬랙 앱 화면에서 그 웹훅을 지우고 새로 만든다.
