@@ -1,0 +1,56 @@
+# ================================================================
+# INOUT Nginx HTTPS 설정 — PWA(홈 화면 설치·서비스 워커·푸시)는 HTTPS에서만 동작한다.
+#
+# docker-compose.https.yml이 이 파일을 넣어 준다. nginx 이미지가 켜질 때 ${DOMAIN}을 .env의 값으로 바꿔
+# default.conf 자리에 쓴다. 적용 방법은 DEPLOY.md "10. HTTPS 적용".
+# ================================================================
+
+upstream inout_backend {
+    server backend:8080;
+}
+
+# ── HTTP(80): 인증서 갱신용 경로만 열고 나머지는 도메인의 HTTPS로 보낸다 (IP로 들어온 것도) ──
+server {
+    listen 80 default_server;
+    server_name ${DOMAIN};
+
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/www/certbot;
+    }
+
+    location / {
+        return 301 https://${DOMAIN}$request_uri;
+    }
+}
+
+# ── 서버 안에서 상태를 확인하는 주소 (컨테이너 헬스체크, 배포 뒤 curl http://localhost/...) ──
+server {
+    listen 80;
+    server_name localhost 127.0.0.1;
+
+    location /actuator/health {
+        proxy_pass http://inout_backend;
+        proxy_set_header Host $host;
+    }
+
+    location / {
+        default_type text/plain;
+        return 200 "ok";
+    }
+}
+
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name ${DOMAIN};
+
+    ssl_certificate     /etc/letsencrypt/live/${DOMAIN}/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/${DOMAIN}/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_session_cache shared:SSL:10m;
+
+    # 브라우저가 앞으로 이 도메인은 HTTPS로만 접속하게 한다 (처음 적용 후 문제없음을 확인하고 max-age를 늘린다)
+    add_header Strict-Transport-Security "max-age=86400" always;
+
+    include /etc/nginx/inout/app.conf;
+}

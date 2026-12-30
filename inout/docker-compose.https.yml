@@ -1,0 +1,72 @@
+# ================================================================
+# HTTPS로 열 때 docker-compose.yml에 덧붙이는 설정 (DEPLOY.md "10. HTTPS 적용")
+#
+# .env에 아래를 적으면 평소처럼 docker compose up -d 만 해도 함께 적용된다.
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.https.yml
+#   DOMAIN=<이름>.duckdns.org
+#   DUCKDNS_TOKEN=<DuckDNS 화면의 token>
+# ================================================================
+
+services:
+  frontend:
+    environment:
+      DOMAIN: ${DOMAIN:?.env에 DOMAIN을 적어 주세요}
+    ports:
+      - "443:443"
+    volumes:
+      - ./nginx/https.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ./nginx/reload-on-renew.sh:/docker-entrypoint.d/90-reload-on-renew.sh:ro
+      - /etc/letsencrypt:/etc/letsencrypt:ro
+      - certbot-web:/var/www/certbot:ro
+
+  # 서버를 껐다 켜면 IP가 바뀐다. 켜질 때와 5분마다 지금 IP를 도메인에 알린다 (ip를 비우면 DuckDNS가 보낸 곳의 IP를 쓴다)
+  duckdns:
+    image: curlimages/curl:8.11.1
+    container_name: inout-duckdns
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN}
+      DUCKDNS_TOKEN: ${DUCKDNS_TOKEN:?.env에 DUCKDNS_TOKEN을 적어 주세요}
+      TZ: Asia/Seoul
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        trap 'exit 0' TERM
+        last=""
+        while :; do
+          # 토큰이 실행 중인 명령 목록에 보이지 않게 주소를 표준 입력으로 넘긴다
+          now=$$(echo "url=https://www.duckdns.org/update?domains=$${DOMAIN%.duckdns.org}&token=$$DUCKDNS_TOKEN&ip=" | curl -s -m 20 -K -) || now="연결 실패"
+          [ "$$now" = "$$last" ] || echo "[DuckDNS] IP 알리기: $$now"
+          last=$$now
+          if [ "$$now" = OK ]; then sleep 300 & else sleep 30 & fi
+          wait $$!
+        done
+    mem_limit: 32m
+    networks:
+      - inout-net
+
+  # 인증서(90일)를 하루 두 번 확인해, 30일보다 적게 남았으면 새로 받는다. 오래 꺼 뒀다 켜도 2분 뒤에 확인한다
+  certbot:
+    image: certbot/certbot:v3.1.0
+    container_name: inout-certbot
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Seoul
+    volumes:
+      - /etc/letsencrypt:/etc/letsencrypt
+      - certbot-web:/var/www/certbot
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        trap 'exit 0' TERM
+        sleep 120 & wait $$!
+        while :; do
+          if certbot renew --webroot -w /var/www/certbot --quiet; then sleep 43200 & else echo "[HTTPS] 인증서 갱신 실패, 1시간 뒤 다시"; sleep 3600 & fi
+          wait $$!
+        done
+    mem_limit: 128m
+    networks:
+      - inout-net
+
+volumes:
+  certbot-web:
