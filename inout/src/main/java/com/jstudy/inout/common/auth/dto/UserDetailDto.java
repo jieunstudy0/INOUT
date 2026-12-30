@@ -60,7 +60,7 @@ public final class UserDetailDto {
                     .isAdmin(roles.contains("ROLE_ADMIN"))
                     .roles(roles)
                     .dailyDepositLimit(u.getDailyDepositLimit())
-                    .todayUsedDeposit(u.getTodayUsedDeposit())
+                    .todayUsedDeposit(u.depositUsedOn(LocalDate.now()))
                     .provider(u.getProvider())
                     .createdAt(u.getCreatedAt())
                     .build();

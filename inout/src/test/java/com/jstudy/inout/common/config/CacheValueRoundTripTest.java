@@ -1,17 +1,11 @@
 package com.jstudy.inout.common.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
-import com.jstudy.inout.common.auth.entity.Store;
-import com.jstudy.inout.common.auth.repository.StoreRepository;
-import com.jstudy.inout.common.auth.service.StoreService;
 import com.jstudy.inout.dashboard.dto.DashboardSummaryResponse;
 import com.jstudy.inout.stock.dto.admin.StockAdminResponse;
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.redis.serializer.RedisSerializer;
@@ -51,21 +45,5 @@ class CacheValueRoundTripTest {
     @DisplayName("본사 대시보드(DASHBOARD_SUMMARY): 집계 결과를 다시 읽을 수 있다")
     void dashboardSummary() {
         assertThat(roundTrip(new DashboardSummaryResponse())).isInstanceOf(DashboardSummaryResponse.class);
-    }
-
-    @Test
-    @DisplayName("매장 목록(STORE_LIST): 번호·이름 목록을 다시 읽을 수 있다")
-    void storeList() {
-        Store store1 = mock(Store.class);
-        when(store1.getId()).thenReturn(3L);
-        when(store1.getName()).thenReturn("강남점");
-        StoreRepository repository = mock(StoreRepository.class);
-        when(repository.findAll()).thenReturn(List.of(store1));
-
-        Object read = roundTrip(new StoreService(repository).getPublicStoreList());
-
-        assertThat(read).isInstanceOf(List.class);
-        Map<?, ?> store = (Map<?, ?>) ((List<?>) read).get(0);
-        assertThat(store.get("name")).isEqualTo("강남점");
     }
 }

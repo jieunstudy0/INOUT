@@ -250,6 +250,18 @@ class ItemLockOrderTest {
     }
 
     @Test
+    @DisplayName("[1일 한도] 어제 한도를 다 썼어도 오늘은 결제되고, 오늘 쓴 금액만 저장된다")
+    void yesterdayUsage_doesNotBlockToday() {
+        User payer = owners.get(0);
+        jdbc.update("UPDATE user SET daily_deposit_limit = ?, today_used_deposit = ?, deposit_used_date = ? WHERE user_id = ?",
+                PRICE * 3, PRICE * 3, LocalDate.now().minusDays(1), payer.getId());
+
+        orderOwnerService.createOwnerOrder(payer.getId(), cart(items.subList(0, 2)));
+
+        assertThat(userRepository.findById(payer.getId()).orElseThrow().depositUsedOn(LocalDate.now())).isEqualTo(PRICE * 2);
+    }
+
+    @Test
     @DisplayName("[수량 변경] 같은 발주의 변경 두 건이 겹쳐도 앞 변경까지 반영한 차액만 결제한다")
     void concurrentQuantityChanges_settleFromLatestQuantity() throws Exception {
         List<Item> lines = items.subList(0, 2);

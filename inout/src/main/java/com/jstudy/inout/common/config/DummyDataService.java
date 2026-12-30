@@ -13,6 +13,7 @@ import com.jstudy.inout.payment.repository.*;
 import com.jstudy.inout.stock.repository.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -58,10 +59,23 @@ public class DummyDataService {
     private final com.jstudy.inout.common.config.demo.DemoDataGenerator demoDataGenerator;
     private final org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
 
+    /** 모두 지우기만 한다. 새로 만들 때는 reset()을 쓴다 */
     @Transactional
     public void clearAllData() {
-        log.info("기존 더미 데이터를 모두 삭제합니다.");
         deleteAllInFkSafeOrder();
+    }
+
+    /**
+     * 데이터를 모두 지우고 데모 데이터를 새로 만든다. 지우기와 만들기를 한 트랜잭션으로 묶어,
+     * 만들다 실패하면 지운 것까지 되돌린다 (따로 커밋하면 계정도 없는 빈 사이트가 남는다).
+     * 부른 쪽은 이어서 settleDemoNotifications()를 부른다.
+     */
+    @Transactional
+    public void reset() {
+        log.info("[데모 데이터] 기존 데이터를 지우고 새로 만듭니다.");
+        deleteAllInFkSafeOrder();
+        demoDataGenerator.generate();
+        log.info("더미 데이터 세팅이 완료되었습니다! (3역할: ADMIN / OWNER / EMPLOYEE)");
     }
 
     /**
@@ -129,25 +143,14 @@ public class DummyDataService {
         }
     }
 
-    @Transactional
-    public void resetUsersOnly() {
-        log.info("사용자 관련 더미 데이터를 초기화합니다.");
-        deleteAllInFkSafeOrder();
-        generateDummyData();
-    }
-
-    @Transactional
-    public void generateDummyData() {
-        log.info("데모용 더미 데이터를 새롭게 생성합니다...");
-        demoDataGenerator.generate();
-        log.info("더미 데이터 세팅이 완료되었습니다! (3역할: ADMIN / OWNER / EMPLOYEE)");
-    }
-
     /**
+     * 캐시를 비우고 알림을 정리한다. 캐시는 먼저 비운다 — 그대로 두면 본사 대시보드(5분)와 재고 알림(3분)에 지운 데이터가 나온다.
      * 알림 정리. 알림은 커밋 이후 다른 스레드에서 저장되므로, 저장이 끝나기를 잠깐 기다린 뒤
      * 생성 시각을 지난 7일 안으로 흩고 사람마다 최근 3건만 안 읽음으로 남긴다 (모두 "방금 전"으로 보이지 않게).
-     * 트랜잭션 밖에서 불러야 한다 (generateDummyData 커밋 이후).
+     * 트랜잭션 밖에서 불러야 한다 (reset 커밋 이후).
      */
+    @CacheEvict(value = {CacheConfig.STOCK_ALERTS, CacheConfig.DASHBOARD_SUMMARY},
+            allEntries = true, beforeInvocation = true)
     public void settleDemoNotifications() {
         long last = -1;
         for (int i = 0; i < 30; i++) {

@@ -12,6 +12,7 @@ import com.jstudy.inout.payment.entity.*;
 import com.jstudy.inout.payment.repository.*;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
+import java.time.LocalDate;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -106,7 +107,7 @@ public class DepositService {
         User payer = getUser(payerId);
         entityManager.refresh(payer, LockModeType.PESSIMISTIC_WRITE);
         try {
-            payer.consumeDailyDeposit(amount);
+            payer.consumeDailyDeposit(amount, LocalDate.now());
         } catch (IllegalStateException e) {
             throw new InoutException(ErrorCode.DAILY_DEPOSIT_LIMIT_EXCEEDED);
         }

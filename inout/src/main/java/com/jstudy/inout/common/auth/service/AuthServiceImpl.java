@@ -1,5 +1,6 @@
 package com.jstudy.inout.common.auth.service;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Optional;
 import java.util.UUID;
@@ -308,6 +309,7 @@ public class AuthServiceImpl implements AuthService {
                 .locked(locked)
                 .build();
 
+        LocalDate today = LocalDate.now();
         Page<OwnerUserDto.UserListItem> users = userPage.map(u -> OwnerUserDto.UserListItem.builder()
                 .id(u.getId())
                 .name(u.getName())
@@ -321,7 +323,7 @@ public class AuthServiceImpl implements AuthService {
                 .roleName(resolvePrimaryRoleName(u))
                 .createdAt(u.getCreatedAt())
                 .dailyDepositLimit(u.getDailyDepositLimit())
-                .todayUsedDeposit(u.getTodayUsedDeposit() != null ? u.getTodayUsedDeposit() : 0L)
+                .todayUsedDeposit(u.depositUsedOn(today))
                 .build());
 
         return OwnerUserDto.ListResponse.builder().summary(summary).users(users).build();

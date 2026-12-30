@@ -194,6 +194,14 @@ docker compose logs backend | grep "원래 건"
 - 다시 시작해도 비어 있는 거래만 채우므로 두 번째부터는 할 일이 없다.
 - `mysql`·`backend`는 `docker-compose.yml`의 서비스 이름, `$MYSQL_DATABASE`는 `.env`의 DB 이름이다 (기본 `inout`). `.env`를 불러온 셸에서 실행하거나 DB 이름을 직접 적는다.
 
+**하루 결제 한도의 날짜** (`user.deposit_used_date`)
+
+```bash
+docker compose exec mysql mysql -u root -p "$MYSQL_DATABASE" -e "ALTER TABLE user ADD COLUMN deposit_used_date DATE NULL;"
+```
+
+- 비어 있어도 된다. 예전에 쌓인 `today_used_deposit`은 날짜가 없어 오늘 쓴 금액으로 보지 않는다.
+
 **도착 예정일과 휴대폰 알림** (`delivery.expected_date`, `push_subscription`)
 
 ```bash

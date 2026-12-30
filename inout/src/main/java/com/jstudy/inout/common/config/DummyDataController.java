@@ -34,8 +34,7 @@ public class DummyDataController {
                     """)
     @PostMapping("/reset")
     public ResponseEntity<?> resetDummyData() {
-        dummyDataService.clearAllData();
-        dummyDataService.generateDummyData();
+        dummyDataService.reset();
         dummyDataService.settleDemoNotifications();
         return ResponseResult.successWithMessage("더미 데이터가 성공적으로 초기화 및 생성되었습니다.");
     }
@@ -65,7 +64,7 @@ public class DummyDataController {
                     """)
     @PostMapping("/reset-users")
     public ResponseEntity<?> resetUsersOnly() {
-        dummyDataService.resetUsersOnly();
+        dummyDataService.reset();
         dummyDataService.settleDemoNotifications();
         return ResponseResult.successWithMessage(
                 "상품·매장은 유지한 채 유저·권한이 3역할 구조로 재초기화되었습니다.");
