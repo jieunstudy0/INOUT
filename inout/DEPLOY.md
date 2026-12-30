@@ -238,8 +238,8 @@ tail -1 ~/backups/inout-$(date +%Y%m%d).sql   # -- Dump completed on ... 이면 
 |---|---|---|
 | `SPRING_PROFILES_ACTIVE` | `prod,demo` | 운영 설정은 그대로 두고 데모 데이터 생성기만 켠다 |
 | `DEMO_PASSWORD` | 공개 저장소에 없는 비밀번호 | README의 로컬 비밀번호(`inout1234!`) 그대로거나 비어 있으면 앱이 켜지지 않는다 (`DemoPassword`) |
-| `GEMINI_API_KEY` | 줄을 지운다 | 비밀번호를 아는 사람이 AI 기능을 불러 API 요금이 나가지 않게 한다. AI 기능 3개만 꺼진다 |
-| `SPRING_MAIL_PASSWORD` | 아무 값(예: `disabled`) | 데모 계정 메일은 `@test.com`(남의 도메인)이라 실제로 보내지 않는다. 운영 설정에서 필수라 줄을 지우면 앱이 켜지지 않는다 |
+| `GEMINI_API_KEY` | 켜려면 **무료 등급** 키, 끄려면 줄을 지운다 | 비밀번호를 아는 사람은 AI 기능을 부를 수 있다. 결제가 연결된 키면 요금이 나갈 수 있고, 무료 등급이면 한도를 넘을 때 AI만 멈춘다 |
+| `SPRING_MAIL_PASSWORD` | 켜려면 메일 앱 비밀번호, 끄려면 아무 값(예: `disabled`) | 데모 계정 주소(`@test.com`)는 실제로 있는 남의 도메인이라, 켜도 그 주소로는 보내지 않는다(`MailComponent`). 운영 설정에서 필수라 줄을 지우면 앱이 켜지지 않는다 |
 
 **2) DB를 비우고 표와 데모 데이터를 한 번에 만들기**
 
