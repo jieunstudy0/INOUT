@@ -31,6 +31,7 @@ import com.jstudy.inout.common.auth.repository.StoreRepository;
 import com.jstudy.inout.common.auth.repository.UserRepository;
 import com.jstudy.inout.common.auth.repository.UserRoleRepository;
 import com.jstudy.inout.common.auth.util.UserDisplayNames;
+import com.jstudy.inout.common.config.demo.DemoAccounts;
 import com.jstudy.inout.common.exception.ErrorCode;
 import com.jstudy.inout.common.exception.InoutException;
 import com.jstudy.inout.common.exception.UserNotFoundException;
@@ -53,6 +54,7 @@ public class AuthServiceImpl implements AuthService {
     private final EmailVerificationService emailVerificationService;
     private final SignupRequestService signupRequestService;
     private final ApplicationEventPublisher eventPublisher;
+    private final DemoAccounts demoAccounts;
 
     @Value("${app.server-url:http://localhost:8080}")
     private String serverUrl;
@@ -106,6 +108,7 @@ public class AuthServiceImpl implements AuthService {
 
         User user = optionalUser
             .orElseThrow(() -> new InoutException(ErrorCode.USER_NOT_FOUND));
+        demoAccounts.requirePasswordChangeable(user.getEmail());
         String passwordResetKey = UUID.randomUUID().toString();
         user.setPasswordResetInfo(passwordResetKey);
         userRepository.save(user);
@@ -146,7 +149,7 @@ public class AuthServiceImpl implements AuthService {
     @Transactional
     public void loginFailed(String email) {
         userRepository.findByEmail(email).ifPresent(user -> {
-            if (user.isLocked()) return;
+            if (user.isLocked() || demoAccounts.isShared(email)) return;
             user.increaseFailedAttempt();
             if (user.isLocked()) {
                 // 비밀번호를 계속 넣어 보는 시도를 알아챌 수 있게, 잠긴 순간은 WARN으로 남긴다

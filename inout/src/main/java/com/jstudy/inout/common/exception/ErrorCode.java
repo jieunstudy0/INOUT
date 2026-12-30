@@ -33,6 +33,7 @@ public enum ErrorCode {
     AUTH_401(401, "인증 정보가 유효하지 않습니다. 로그인이 필요합니다."),
     AUTH_403(403, "접근 권한이 없습니다."),
     CURRENT_PASSWORD_MISMATCH(400, "현재 비밀번호가 일치하지 않습니다."),
+    DEMO_PASSWORD_LOCKED(403, "여러 사람이 함께 쓰는 데모 계정이라 비밀번호를 바꿀 수 없습니다."),
     DUPLICATE_EMAIL(409, "이미 사용 중인 이메일입니다."),
     EXPIRED_LINK(400, "링크 유효 시간(30분)이 만료되었습니다. 다시 시도해 주세요."),
     INVALID_LINK(400, "유효하지 않은 재설정 링크입니다."),

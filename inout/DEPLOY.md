@@ -261,7 +261,8 @@ docker compose logs -f backend   # "데모 데이터를 새로 만듭니다" →
 docker compose logs backend 2>&1 | grep -E "Started Inout|APPLICATION FAILED|Schema-validation" | tail -3
 ```
 
-- 데모 계정은 로컬과 같고(`admin1@test.com`, `owner1@test.com`, `emp1@test.com` …) 비밀번호만 `DEMO_PASSWORD`다. 이 비밀번호는 저장소가 아니라 포트폴리오 문서에만 적는다.
+- 데모 계정은 로컬과 같고(`admin1@test.com`, `owner1@test.com`, `emp1@test.com` …) 비밀번호만 `DEMO_PASSWORD`다. README에 공개하는 값이므로 다른 곳에서 쓰지 않는 비밀번호로 정한다.
+- 여러 사람이 함께 쓰므로 `demo` 프로필에서는 데모 계정(`@test.com`)이 비밀번호를 틀려도 잠기지 않고, 비밀번호 변경·재설정도 막힌다 (`DemoAccounts`). 일반 가입 계정은 5번 틀리면 잠긴다.
 - `demo`를 켜면 서버가 켜져 있는 날 **매일 밤 12시(한국 시각)에 데모 데이터를 그날 날짜로 새로 만든다** (`DummyDataScheduler`). 누가 데이터를 바꿔도 다음 날 원래대로 돌아온다. 바로 되돌리려면 본사 관리자로 `POST /api/dummy/reset`.
 - 비밀번호를 아는 사람은 본사 관리자로 들어올 수 있다. 시연할 때만 서버를 켜고, 끝나면 중지한다.
 

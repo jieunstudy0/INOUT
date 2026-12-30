@@ -31,6 +31,7 @@ import com.jstudy.inout.common.auth.repository.UserRepository;
 import com.jstudy.inout.common.auth.service.AuthService;
 import com.jstudy.inout.common.dto.ResponseError;
 import com.jstudy.inout.common.dto.ResponseResult;
+import com.jstudy.inout.common.config.demo.DemoAccounts;
 import com.jstudy.inout.common.exception.ErrorCode;
 import com.jstudy.inout.common.exception.InoutException;
 import com.jstudy.inout.common.exception.UserNotFoundException;
@@ -54,6 +55,7 @@ public class UserController {
 	private final AuthService authService;
 	private final UserRepository userRepository;
 	private final PasswordEncoder passwordEncoder;
+	private final DemoAccounts demoAccounts;
 
 	@PostMapping("/register")
 	public ResponseEntity<?> addUser(@Valid @RequestBody UserInput userInput) {
@@ -152,6 +154,8 @@ public class UserController {
 	    User user = userRepository.findById(id)
 	            .orElseThrow(() -> new UserNotFoundException("사용자 정보를 찾을 수 없습니다."));
 
+	    demoAccounts.requirePasswordChangeable(user.getEmail());
+
 	    if (!passwordEncoder.matches(userInputPassword.getPassword(), user.getPassword())) {
 	        log.info("[회원] 비밀번호 변경 거절: {}", ErrorCode.CURRENT_PASSWORD_MISMATCH.name());
 	        return ResponseResult.fail(ErrorCode.CURRENT_PASSWORD_MISMATCH);
@@ -199,6 +203,8 @@ public class UserController {
        
         User user = userRepository.findById(principal.getUser().getId())
                 .orElseThrow(() -> new UserNotFoundException("사용자 정보를 찾을 수 없습니다."));
+
+        demoAccounts.requirePasswordChangeable(user.getEmail());
 
         if (!passwordEncoder.matches(request.getPassword(), user.getPassword())) {
             log.info("[회원] 비밀번호 변경 거절: {}", ErrorCode.CURRENT_PASSWORD_MISMATCH.name());
