@@ -80,6 +80,13 @@ public interface OrderRequestRepository extends JpaRepository<OrderRequest, Long
 	 String STAFF_ORDERS = "(:storeId IS NULL OR u.store.id = :storeId) AND (:userId IS NULL OR u.id = :userId) " +
 	         "AND (o.orderType IS NULL OR o.orderType <> com.jstudy.inout.order.entity.OrderType.HQ_PURCHASE)";
 
+	 /** 점주 [발주] 한 쪽에 담을 우리 매장 발주 번호, 최근 순. status가 null이면 전부 */
+	 @Query(value = "SELECT o.id FROM OrderRequest o JOIN o.requestUser u WHERE " + OWNER_ORDERS + " ORDER BY o.requestDate DESC, o.id DESC",
+	        countQuery = "SELECT COUNT(o) FROM OrderRequest o JOIN o.requestUser u WHERE " + OWNER_ORDERS)
+	 Page<Long> findOwnerOrderIds(@Param("storeId") Long storeId, @Param("status") OrderStatus status, Pageable pageable);
+
+	 String OWNER_ORDERS = "u.store.id = :storeId AND (:status IS NULL OR o.status = :status)";
+
 	 @EntityGraph(attributePaths = {"orderDetails", "orderDetails.item", "requestUser", "requestUser.store"})
 	 @Query("SELECT o FROM OrderRequest o WHERE o.id IN :ids")
 	 List<OrderRequest> findAllWithDetailsByIdIn(@Param("ids") Collection<Long> ids);
@@ -214,18 +221,6 @@ public interface OrderRequestRepository extends JpaRepository<OrderRequest, Long
 
     @Query("SELECT COUNT(o) FROM OrderRequest o JOIN o.requestUser u WHERE u.store.id = :storeId AND o.status = :status")
     long countByStoreIdAndStatus(@Param("storeId") Long storeId, @Param("status") OrderStatus status);
-
-    @EntityGraph(attributePaths = {"orderDetails", "orderDetails.item", "requestUser", "requestUser.store"})
-    @Query("SELECT o FROM OrderRequest o JOIN o.requestUser u WHERE u.store.id = :storeId ORDER BY o.requestDate DESC")
-    org.springframework.data.domain.Page<OrderRequest> findByStoreIdOrderByRequestDateDesc(
-            @Param("storeId") Long storeId, org.springframework.data.domain.Pageable pageable);
-
-    @EntityGraph(attributePaths = {"orderDetails", "orderDetails.item", "requestUser", "requestUser.store"})
-    @Query("SELECT o FROM OrderRequest o JOIN o.requestUser u WHERE u.store.id = :storeId AND o.status = :status ORDER BY o.requestDate DESC")
-    org.springframework.data.domain.Page<OrderRequest> findByStoreIdAndStatusOrderByRequestDateDesc(
-            @Param("storeId") Long storeId,
-            @Param("status") OrderStatus status,
-            org.springframework.data.domain.Pageable pageable);
 
     @Query("SELECT COALESCE(SUM(o.totalPrice), 0) FROM OrderRequest o WHERE o.requestDate >= :startOfDay AND o.status IN :statuses AND (o.orderType IS NULL OR o.orderType <> com.jstudy.inout.order.entity.OrderType.HQ_PURCHASE)")
     Long sumTodayOrderAmount(@Param("startOfDay") java.time.LocalDateTime startOfDay,

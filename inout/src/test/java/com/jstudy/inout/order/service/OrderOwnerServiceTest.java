@@ -14,6 +14,7 @@ import com.jstudy.inout.common.auth.entity.Store;
 import com.jstudy.inout.common.auth.entity.User;
 import com.jstudy.inout.common.auth.repository.UserRepository;
 import com.jstudy.inout.common.exception.InoutException;
+import com.jstudy.inout.order.dto.OrderAdminResponse;
 import com.jstudy.inout.order.dto.OwnerOrderModifyRequest;
 import com.jstudy.inout.order.entity.OrderDetail;
 import com.jstudy.inout.order.entity.OrderDetailStatus;
@@ -34,6 +35,9 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 
 @ExtendWith(MockitoExtension.class)
 class OrderOwnerServiceTest {
@@ -49,6 +53,24 @@ class OrderOwnerServiceTest {
     @Mock private UserRepository userRepository;
     @Mock private ItemRepository itemRepository;
     @Mock private DepositService depositService;
+
+    @Test
+    @DisplayName("점주 발주 목록 - 조회 결과의 순서가 뒤바뀌어도 번호를 나눈 순서대로 보여 준다")
+    void getStoreOrders_keepsOrder() {
+        Store store = Store.builder().id(10L).name("1호점").build();
+        User owner = User.builder().id(5L).name("점주").store(store).build();
+        OrderRequest older = OrderRequest.builder().id(1L).requestUser(owner).status(OrderStatus.ORDERED).orderDetails(new ArrayList<>()).build();
+        OrderRequest newer = OrderRequest.builder().id(3L).requestUser(owner).status(OrderStatus.ORDERED).orderDetails(new ArrayList<>()).build();
+        given(userRepository.findById(5L)).willReturn(Optional.of(owner));
+        given(orderRequestRepository.findOwnerOrderIds(10L, OrderStatus.ORDERED, PageRequest.of(0, 2)))
+                .willReturn(new PageImpl<>(List.of(3L, 1L), PageRequest.of(0, 2), 5));
+        given(orderRequestRepository.findAllWithDetailsByIdIn(List.of(3L, 1L))).willReturn(List.of(older, newer));
+
+        var page = orderOwnerService.getStoreOrders(5L, OrderStatus.ORDERED, PageRequest.of(0, 2, Sort.by("requestDate")));
+
+        assertThat(page.getContent()).extracting(OrderAdminResponse::getOrderRequestId).containsExactly(3L, 1L);
+        assertThat(page.getTotalElements()).isEqualTo(5);
+    }
 
     @Test
     @DisplayName("점주 수정·결제 승인 - 품목 삭제·수량 축소 후 재계산 금액만큼 예치금 차감하고 ORDERED로 전환한다")

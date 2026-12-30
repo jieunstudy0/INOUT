@@ -33,9 +33,12 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -56,10 +59,15 @@ public class OrderOwnerService {
 
     public Page<OrderAdminResponse> getStoreOrders(Long ownerUserId, OrderStatus status, Pageable pageable) {
         Long storeId = requireStoreId(ownerUserId);
-        Page<OrderRequest> page = (status == null)
-                ? orderRequestRepository.findByStoreIdOrderByRequestDateDesc(storeId, pageable)
-                : orderRequestRepository.findByStoreIdAndStatusOrderByRequestDateDesc(storeId, status, pageable);
-        return page.map(this::toListItem);
+        // 번호만 먼저 쪽을 나누고 그 발주들의 내용만 가져온다. 순서는 쿼리가 정하므로 받은 정렬은 넘기지 않는다
+        Page<Long> ids = orderRequestRepository.findOwnerOrderIds(storeId, status,
+                PageRequest.of(pageable.getPageNumber(), pageable.getPageSize()));
+        if (ids.isEmpty()) {
+            return ids.map(id -> null);
+        }
+        Map<Long, OrderRequest> orders = orderRequestRepository.findAllWithDetailsByIdIn(ids.getContent()).stream()
+                .collect(Collectors.toMap(OrderRequest::getId, Function.identity()));
+        return ids.map(id -> toListItem(orders.get(id)));
     }
 
     public OrderAdminDetailResponse getStoreOrderDetail(Long ownerUserId, Long orderId) {
