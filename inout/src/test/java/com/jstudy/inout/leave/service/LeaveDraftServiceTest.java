@@ -36,7 +36,7 @@ import org.springframework.test.context.ActiveProfiles;
 @Import({JpaAuditConfig.class, AnnualLeaveService.class, LeaveDraftService.class})
 class LeaveDraftServiceTest {
 
-    private static final LocalDate DAY = LocalDate.of(2026, 12, 16);
+    private static final LocalDate DAY = LocalDate.now().plusDays(10);
 
     @Autowired
     private TestEntityManager em;
@@ -115,6 +115,17 @@ class LeaveDraftServiceTest {
 
         assertThatThrownBy(() -> service.submit(me, draftId)).isInstanceOf(InoutException.class).hasMessageContaining("겹칩니다");
         assertThat(service.getMyDrafts(me)).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("저장해 둔 사이 날짜가 지나면 신청되지 않고 임시저장은 남는다")
+    void keepsDraftWhenDatePassed() {
+        LocalDate yesterday = LocalDate.now().minusDays(1);
+        Long draftId = service.save(me, form(yesterday, yesterday, LeaveType.ANNUAL, null));
+
+        assertThatThrownBy(() -> service.submit(me, draftId)).isInstanceOf(InoutException.class).hasMessageContaining("병가만");
+        assertThat(service.getMyDrafts(me)).hasSize(1);
+        assertThat(annualLeaveRepository.count()).isZero();
     }
 
     @Test

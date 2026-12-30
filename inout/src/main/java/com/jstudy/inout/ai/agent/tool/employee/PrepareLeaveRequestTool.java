@@ -57,12 +57,7 @@ public class PrepareLeaveRequestTool extends DraftTool {
         LocalDate start = date(args, "startDate");
         LocalDate end = args.has("endDate") ? date(args, "endDate") : start;
         end = end == null ? start : end;
-        if (start.isAfter(end)) {
-            throw new InoutException(ErrorCode.INVALID_LEAVE_PERIOD);
-        }
-        if (type == LeaveType.HALF_DAY && !start.equals(end)) {
-            throw invalid("반차는 하루만 신청할 수 있습니다.");
-        }
+        AnnualLeaveService.requireSubmittable(start, end, type);
         requireFree(ctx.userId(), start, end);
 
         double days = type == LeaveType.HALF_DAY ? 0.5 : ChronoUnit.DAYS.between(start, end) + 1;

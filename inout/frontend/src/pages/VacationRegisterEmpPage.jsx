@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { getLeaveDraft, saveLeaveDraft, submitLeave, submitLeaveDraft } from '../api/vacationEmpApi.js';
 import { Toast } from '../utils/toast.js';
+import { earliestStart, fitHalfDay, leaveDateError } from '../utils/leaveDate.js';
 import { useAppBasePath } from '../utils/appPaths';
 import BackButton from '../components/common/BackButton';
 import Spinner from '../components/common/Spinner';
@@ -44,19 +45,19 @@ function LeaveForm({ prefill, draftId, initial }) {
   const base = useAppBasePath();
   const leaveRoot = base === '/owner' ? '/owner/leaves' : '/emp/leaves';
 
-  const [formData, setFormData] = useState({
+  const [formData, setFormData] = useState(() => fitHalfDay({
     startDate: '',
     endDate: '',
     type: 'ANNUAL',
     reason: '',
     ...prefill,
     ...initial,
-  });
+  }));
   const [submitting, setSubmitting] = useState(false);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
-    setFormData((prev) => ({ ...prev, [name]: value }));
+    setFormData((prev) => fitHalfDay({ ...prev, [name]: value }));
   };
 
   const isValid = () => {
@@ -91,6 +92,8 @@ function LeaveForm({ prefill, draftId, initial }) {
 
   const handleSubmit = (e) => {
     e.preventDefault();
+    const dateError = leaveDateError(formData);
+    if (dateError) { Toast.warning(dateError); return; }
     run(async () => {
       if (!draftId) return submitLeave(formData);
       // 고친 내용을 먼저 저장한다. 날짜가 겹쳐 신청이 안 돼도 고친 내용은 남는다
@@ -124,6 +127,7 @@ function LeaveForm({ prefill, draftId, initial }) {
                 type="date"
                 name="startDate"
                 value={formData.startDate}
+                min={earliestStart(formData.type)}
                 onChange={handleChange}
                 required
                 className="w-full px-4 py-3 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/40 focus:border-indigo-400 focus:bg-white transition-all"
@@ -137,6 +141,7 @@ function LeaveForm({ prefill, draftId, initial }) {
                 value={formData.endDate}
                 min={formData.startDate || undefined}
                 onChange={handleChange}
+                disabled={formData.type === 'HALF_DAY'}
                 required
                 className="w-full px-4 py-3 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/40 focus:border-indigo-400 focus:bg-white transition-all"
               />

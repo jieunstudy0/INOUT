@@ -84,6 +84,11 @@ class AnnualLeaveServiceTest {
         em.clear();
     }
 
+    /** 지난 날짜로는 신청할 수 없으므로 늘 내년 날짜를 쓴다 */
+    private static LocalDate day(int month, int dayOfMonth) {
+        return LocalDate.of(LocalDate.now().getYear() + 1, month, dayOfMonth);
+    }
+
     private AnnualLeaveDto.CreateRequest createRequest(LocalDate start, LocalDate end) {
         return AnnualLeaveDto.CreateRequest.builder()
                 .startDate(start)
@@ -97,7 +102,7 @@ class AnnualLeaveServiceTest {
     @DisplayName("연차 신청 성공 - PENDING 상태로 저장된다")
     void submitLeave_success() {
         Long leaveId = annualLeaveService.submitLeave(
-                employee.getId(), createRequest(LocalDate.of(2026, 8, 3), LocalDate.of(2026, 8, 5)));
+                employee.getId(), createRequest(day(8, 3), day(8, 5)));
 
         AnnualLeave saved = annualLeaveRepository.findById(leaveId).orElseThrow();
         assertThat(saved.getStatus()).isEqualTo(LeaveStatus.PENDING);
@@ -106,10 +111,35 @@ class AnnualLeaveServiceTest {
     }
 
     @Test
+    @DisplayName("지난 날짜는 병가만 신청할 수 있고, 반차는 하루만 된다. 오늘은 모두 신청할 수 있다")
+    void submitLeave_checksDate() {
+        LocalDate today = LocalDate.now();
+
+        assertRefused(today.minusDays(1), today.minusDays(1), LeaveType.ANNUAL, "병가만");
+        assertRefused(today.minusDays(1), today.plusDays(1), LeaveType.ANNUAL, "병가만");
+        assertRefused(today.minusDays(1), today.minusDays(1), LeaveType.HALF_DAY, "병가만");
+        assertRefused(today.plusDays(1), today.plusDays(2), LeaveType.HALF_DAY, "하루만");
+        assertThat(annualLeaveRepository.count()).isZero();
+
+        assertThat(submit(today.minusDays(3), today.minusDays(2), LeaveType.SICK)).isNotNull();
+        assertThat(submit(today, today, LeaveType.ANNUAL)).isNotNull();
+        assertThat(submit(today.plusDays(1), today.plusDays(1), LeaveType.HALF_DAY)).isNotNull();
+    }
+
+    private Long submit(LocalDate start, LocalDate end, LeaveType type) {
+        return annualLeaveService.submitLeave(employee.getId(),
+                AnnualLeaveDto.CreateRequest.builder().startDate(start).endDate(end).type(type).build());
+    }
+
+    private void assertRefused(LocalDate start, LocalDate end, LeaveType type, String message) {
+        assertThatThrownBy(() -> submit(start, end, type)).isInstanceOf(InoutException.class).hasMessageContaining(message);
+    }
+
+    @Test
     @DisplayName("연차 신청 실패 - 시작일이 종료일보다 늦으면 예외가 발생한다")
     void submitLeave_fail_invalidPeriod() {
         assertThatThrownBy(() -> annualLeaveService.submitLeave(
-                employee.getId(), createRequest(LocalDate.of(2026, 8, 10), LocalDate.of(2026, 8, 5))))
+                employee.getId(), createRequest(day(8, 10), day(8, 5))))
                 .isInstanceOf(InoutException.class)
                 .hasMessageContaining("시작일은 종료일보다 늦을 수 없습니다.");
     }
@@ -118,10 +148,10 @@ class AnnualLeaveServiceTest {
     @DisplayName("연차 신청 실패 - 기존 신청 기간과 겹치면 예외가 발생한다")
     void submitLeave_fail_overlapping() {
         annualLeaveService.submitLeave(
-                employee.getId(), createRequest(LocalDate.of(2026, 8, 3), LocalDate.of(2026, 8, 7)));
+                employee.getId(), createRequest(day(8, 3), day(8, 7)));
 
         assertThatThrownBy(() -> annualLeaveService.submitLeave(
-                employee.getId(), createRequest(LocalDate.of(2026, 8, 5), LocalDate.of(2026, 8, 9))))
+                employee.getId(), createRequest(day(8, 5), day(8, 9))))
                 .isInstanceOf(InoutException.class)
                 .hasMessageContaining("이미 신청된 연차 기간과 겹칩니다.");
     }
@@ -130,14 +160,14 @@ class AnnualLeaveServiceTest {
     @DisplayName("연차 신청 성공 - 반려된 기존 신청 기간과는 겹쳐도 허용된다")
     void submitLeave_success_overlapWithRejectedIsAllowed() {
         Long leaveId = annualLeaveService.submitLeave(
-                employee.getId(), createRequest(LocalDate.of(2026, 9, 1), LocalDate.of(2026, 9, 3)));
+                employee.getId(), createRequest(day(9, 1), day(9, 3)));
         AnnualLeave leave = annualLeaveRepository.findById(leaveId).orElseThrow();
         leave.reject(admin, "일정 조율 불가");
         em.flush();
         em.clear();
 
         Long newLeaveId = annualLeaveService.submitLeave(
-                employee.getId(), createRequest(LocalDate.of(2026, 9, 1), LocalDate.of(2026, 9, 3)));
+                employee.getId(), createRequest(day(9, 1), day(9, 3)));
 
         assertThat(newLeaveId).isNotNull();
     }
@@ -146,7 +176,7 @@ class AnnualLeaveServiceTest {
     @DisplayName("연차 처리 실패 - 반려 처리 시 반려 사유가 없으면 예외가 발생한다")
     void processLeave_fail_rejectReasonRequired() {
         Long leaveId = annualLeaveService.submitLeave(
-                employee.getId(), createRequest(LocalDate.of(2026, 8, 3), LocalDate.of(2026, 8, 5)));
+                employee.getId(), createRequest(day(8, 3), day(8, 5)));
 
         AnnualLeaveDto.ProcessRequest request = AnnualLeaveDto.ProcessRequest.builder()
                 .status(LeaveStatus.REJECTED)
@@ -161,7 +191,7 @@ class AnnualLeaveServiceTest {
     @DisplayName("연차 처리 성공 - 반려 사유와 함께 반려 처리된다")
     void processLeave_success_reject() {
         Long leaveId = annualLeaveService.submitLeave(
-                employee.getId(), createRequest(LocalDate.of(2026, 8, 3), LocalDate.of(2026, 8, 5)));
+                employee.getId(), createRequest(day(8, 3), day(8, 5)));
 
         AnnualLeaveDto.ProcessRequest request = AnnualLeaveDto.ProcessRequest.builder()
                 .status(LeaveStatus.REJECTED)
@@ -178,7 +208,7 @@ class AnnualLeaveServiceTest {
     @DisplayName("연차 처리 성공 - 승인 처리된다")
     void processLeave_success_approve() {
         Long leaveId = annualLeaveService.submitLeave(
-                employee.getId(), createRequest(LocalDate.of(2026, 8, 3), LocalDate.of(2026, 8, 5)));
+                employee.getId(), createRequest(day(8, 3), day(8, 5)));
 
         AnnualLeaveDto.ProcessRequest request = AnnualLeaveDto.ProcessRequest.builder()
                 .status(LeaveStatus.APPROVED)
@@ -193,7 +223,7 @@ class AnnualLeaveServiceTest {
     @DisplayName("연차 보류 실패 - 보류 사유가 없으면 HOLD_REASON_REQUIRED이고 대기 상태 그대로다")
     void processLeave_hold_requiresReason() {
         Long leaveId = annualLeaveService.submitLeave(
-                employee.getId(), createRequest(LocalDate.of(2026, 8, 3), LocalDate.of(2026, 8, 5)));
+                employee.getId(), createRequest(day(8, 3), day(8, 5)));
 
         assertThatThrownBy(() -> annualLeaveService.processLeave(leaveId, admin.getId(),
                 AnnualLeaveDto.ProcessRequest.builder().status(LeaveStatus.HOLD).holdReason("  ").build()))
@@ -206,7 +236,7 @@ class AnnualLeaveServiceTest {
     @DisplayName("연차 보류 → 승인 - 보류 사유가 남았다가 승인하면 지워진다")
     void processLeave_hold_thenApprove() {
         Long leaveId = annualLeaveService.submitLeave(
-                employee.getId(), createRequest(LocalDate.of(2026, 8, 3), LocalDate.of(2026, 8, 5)));
+                employee.getId(), createRequest(day(8, 3), day(8, 5)));
 
         AnnualLeaveDto.DetailResponse held = annualLeaveService.processLeave(leaveId, admin.getId(),
                 AnnualLeaveDto.ProcessRequest.builder().status(LeaveStatus.HOLD).holdReason(" 그 주 인원 확인 중 ").build());
@@ -223,7 +253,7 @@ class AnnualLeaveServiceTest {
     @DisplayName("본사 연차 현황 - 연차를 쓴 매장이 함께 나오고, 직원이 다른 매장으로 옮겨도 그대로다. 매장으로 거를 수 있다")
     void hqList_showsStoreWhereLeaveWasUsed() {
         Long leaveId = annualLeaveService.submitLeave(
-                employee.getId(), createRequest(LocalDate.of(2026, 8, 3), LocalDate.of(2026, 8, 5)));
+                employee.getId(), createRequest(day(8, 3), day(8, 5)));
         Store other = Store.builder().name("다른매장").address("부산").build();
         em.persist(other);
         // 직원이 다른 매장으로 옮겼다
@@ -255,7 +285,7 @@ class AnnualLeaveServiceTest {
 
     private Long leave(User u, LeaveType type, int day) {
         return annualLeaveService.submitLeave(u.getId(), AnnualLeaveDto.CreateRequest.builder()
-                .startDate(LocalDate.of(2026, 10, day)).endDate(LocalDate.of(2026, 10, day)).type(type).reason("사유").build());
+                .startDate(day(10, day)).endDate(day(10, day)).type(type).reason("사유").build());
     }
 
     @Test
@@ -308,7 +338,7 @@ class AnnualLeaveServiceTest {
     @DisplayName("예전 연차 신청(매장 비어 있음)은 시작할 때 직원의 지금 매장으로 채운다")
     void backfillRunner_fillsEmptyStore() throws Exception {
         Long leaveId = annualLeaveService.submitLeave(
-                employee.getId(), createRequest(LocalDate.of(2026, 9, 1), LocalDate.of(2026, 9, 1)));
+                employee.getId(), createRequest(day(9, 1), day(9, 1)));
         em.getEntityManager().createQuery("UPDATE AnnualLeave a SET a.store = null WHERE a.id = :id")
                 .setParameter("id", leaveId).executeUpdate();
         em.clear();
@@ -323,7 +353,7 @@ class AnnualLeaveServiceTest {
     @DisplayName("연차 처리 실패 - 이미 처리된 신청은 다시 처리할 수 없다")
     void processLeave_fail_alreadyProcessed() {
         Long leaveId = annualLeaveService.submitLeave(
-                employee.getId(), createRequest(LocalDate.of(2026, 8, 3), LocalDate.of(2026, 8, 5)));
+                employee.getId(), createRequest(day(8, 3), day(8, 5)));
 
         annualLeaveService.processLeave(leaveId, admin.getId(),
                 AnnualLeaveDto.ProcessRequest.builder().status(LeaveStatus.APPROVED).build());
@@ -338,7 +368,7 @@ class AnnualLeaveServiceTest {
     @DisplayName("내 연차 신청 상세 조회 실패 - 타인의 신청 조회 시 예외가 발생한다")
     void getMyLeaveDetail_fail_forbidden() {
         Long leaveId = annualLeaveService.submitLeave(
-                employee.getId(), createRequest(LocalDate.of(2026, 8, 3), LocalDate.of(2026, 8, 5)));
+                employee.getId(), createRequest(day(8, 3), day(8, 5)));
 
         assertThatThrownBy(() -> annualLeaveService.getMyLeaveDetail(admin.getId(), leaveId))
                 .isInstanceOf(InoutException.class)
@@ -349,9 +379,9 @@ class AnnualLeaveServiceTest {
     @DisplayName("연차 목록 조회 - 상태 필터로 PENDING 건만 조회된다")
     void getLeaveList_filterByStatus() {
         annualLeaveService.submitLeave(
-                employee.getId(), createRequest(LocalDate.of(2026, 8, 3), LocalDate.of(2026, 8, 5)));
+                employee.getId(), createRequest(day(8, 3), day(8, 5)));
         Long approvedId = annualLeaveService.submitLeave(
-                employee.getId(), createRequest(LocalDate.of(2026, 10, 3), LocalDate.of(2026, 10, 5)));
+                employee.getId(), createRequest(day(10, 3), day(10, 5)));
         annualLeaveService.processLeave(approvedId, admin.getId(),
                 AnnualLeaveDto.ProcessRequest.builder().status(LeaveStatus.APPROVED).build());
 
@@ -373,7 +403,7 @@ class AnnualLeaveServiceTest {
         em.persist(otherStore);
 
         Long leaveId = annualLeaveService.submitLeave(
-                employee.getId(), createRequest(LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 2)));
+                employee.getId(), createRequest(day(11, 1), day(11, 2)));
 
         // when & then
         assertThatThrownBy(() -> annualLeaveService.getLeaveDetailByStore(otherStore.getId(), leaveId))
@@ -397,7 +427,7 @@ class AnnualLeaveServiceTest {
         em.flush();
 
         Long leaveId = annualLeaveService.submitLeave(
-                employee.getId(), createRequest(LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 2)));
+                employee.getId(), createRequest(day(12, 1), day(12, 2)));
 
         // when & then
         assertThatThrownBy(() -> annualLeaveService.processLeave(leaveId, hqAdmin.getId(),

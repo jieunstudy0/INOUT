@@ -335,6 +335,10 @@ class AgentDraftToolsTest {
         assertThat(refused(employee, "prepareLeaveRequest", "{\"startDate\": \"" + LocalDate.now().plusDays(11) + "\"}")).contains("겹칩니다");
         refused(employee, "prepareLeaveRequest", "{\"startDate\": \"%s\", \"endDate\": \"%s\"}".formatted(day, day.minusDays(1)));
         refused(employee, "prepareLeaveRequest", "{\"startDate\": \"2026-02-30\"}");
+        LocalDate yesterday = LocalDate.now().minusDays(1);
+        assertThat(refused(employee, "prepareLeaveRequest", "{\"startDate\": \"" + yesterday + "\"}")).contains("병가만");
+        assertThat(drafted(employee, "prepareLeaveRequest", "{\"leaveType\": \"SICK\", \"startDate\": \"" + yesterday + "\"}")
+                .data().path("warning").asText()).contains("지난 날짜");
         refused(owner, "prepareLeaveRequest", "{\"startDate\": \"" + day + "\"}");
         assertThat(count("AnnualLeave")).isEqualTo(before);
     }

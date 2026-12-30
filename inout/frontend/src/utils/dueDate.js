@@ -15,6 +15,8 @@ export const isDueDateValid = (s) => { const { min, max } = dueRange(); return !
 /** 도착 예정일을 고를 수 있는 범위: 오늘부터 30일 안 (서버 Delivery.EXPECTED_DATE_MAX_DAYS). 처음 값은 내일 */
 export const expectedRange = () => ({ min: format(today()), max: format(after(EXPECTED_MAX_DAYS)), initial: format(after(1)) });
 
+export const todayText = () => format(today());
+
 export const formatDue = (s) => parse(s).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric', weekday: 'short' });
 
 /** 오늘까지 며칠 남았나 (지났으면 음수) */
