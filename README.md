@@ -16,6 +16,19 @@
 | 외부 연동 | 토스페이먼츠, Gemini API |
 | Infra | Docker Compose, Nginx, AWS EC2, GitHub Actions |
 
+## 바로 써 보기
+
+**https://in0ut.duckdns.org**
+
+| 역할 | 아이디 | 소속 |
+|------|--------|------|
+| 본사 | `admin1@test.com` | 인아웃 본사 |
+| 점주 | `owner1@test.com` | 인아웃 합정점 |
+| 직원 | `emp5@test.com` | 인아웃 합정점 |
+
+- 비밀번호는 모두 같습니다: `wldms3434!`
+- 자유롭게 눌러 보셔도 됩니다. 데모 데이터는 매일 밤 12시에 새로 만들어지고, 카드 충전은 테스트 결제라 실제로 돈이 나가지 않습니다.
+
 ## 핵심 결과
 
 - 발주 100건을 동시에 승인해도 재고가 정확히 100개만 차감되고, 동시성 오류는 0건입니다. ([테스트](inout/src/test/java/com/jstudy/inout/stock/service/StockConcurrencyTest.java))
