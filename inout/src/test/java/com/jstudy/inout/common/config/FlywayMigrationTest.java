@@ -69,6 +69,16 @@ class FlywayMigrationTest {
         assertThat(db.queryForObject("SELECT type FROM flyway_schema_history WHERE version = '1'", String.class)).isEqualTo("BASELINE");
     }
 
+    @Test
+    @DisplayName("배포를 되돌려 이전 앱이 더 새로운 DB 기록을 만나도 켜진다")
+    void olderApp_ignoresNewerHistory() {
+        flyway.migrate();
+        db.update("INSERT INTO flyway_schema_history (installed_rank, version, description, type, script, checksum, installed_by, execution_time, success)"
+                + " VALUES (999, '999', 'newer', 'SQL', 'V999__newer.sql', 1, 'test', 1, 1)");
+
+        assertThat(flyway.migrate().migrationsExecuted).isZero();
+    }
+
     private java.util.List<String> tables() {
         return db.queryForList("SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE()", String.class);
     }
