@@ -3,7 +3,7 @@
 #
 # ⚠️ 빌드 컨텍스트 주의:
 #   이 Dockerfile은 반드시 "inout/" 프로젝트 루트를 빌드 컨텍스트로 사용해야 한다.
-#   (frontend/ 폴더 단독이 아님 — nginx/default.conf를 함께 복사하기 위함)
+#   (frontend/ 폴더 단독이 아님 — nginx/ 설정을 함께 복사하기 위함)
 #
 # 실행 예시 (inout/ 디렉터리에서 실행):
 #   docker build -f frontend/Dockerfile -t inout-frontend:latest .
@@ -47,11 +47,12 @@ COPY --from=builder /app/dist /usr/share/nginx/html
 
 # 리버스 프록시 설정 — 동일 오리진에서 /api, /uploads, /oauth2 등을 backend 컨테이너로 전달
 COPY nginx/default.conf /etc/nginx/conf.d/default.conf
+COPY nginx/app.conf /etc/nginx/inout/app.conf
 
 EXPOSE 80
 
 # 컨테이너 헬스체크
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-    CMD wget -qO- http://localhost/ || exit 1
+    CMD wget -qO- http://127.0.0.1/ || exit 1
 
 CMD ["nginx", "-g", "daemon off;"]

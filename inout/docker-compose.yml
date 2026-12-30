@@ -111,7 +111,8 @@ services:
     ports:
       - "80:80"
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost/"]
+      # localhost로 적으면 IPv6(::1)로 먼저 접속해, IPv4로만 여는 nginx를 "비정상"으로 볼 수 있다
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/"]
       interval: 15s
       timeout: 5s
       retries: 6

@@ -5,7 +5,7 @@
 이 문서만 따라 하면 별도 시행착오 없이 배포가 완료되도록 작성했다.
 
 - 백엔드: Spring Boot 3.5.7 (Java 17) — `Dockerfile`
-- 프론트엔드: React 19 + Vite → Nginx 정적 서빙 + 리버스 프록시 — `frontend/Dockerfile`, `nginx/default.conf`
+- 프론트엔드: React 19 + Vite → Nginx 정적 서빙 + 리버스 프록시 — `frontend/Dockerfile`, `nginx/`
 - 오케스트레이션: `docker-compose.yml` (mysql, redis, backend, frontend 4개 컨테이너)
 - 로컬 개발(`dev`)과 운영(`prod`)은 완전히 분리된 프로파일이며, 서로 설정이 섞이지 않는다 (§6 참고).
 
@@ -280,6 +280,8 @@ docker compose logs backend 2>&1 | grep -E "Started Inout|APPLICATION FAILED|Sch
 
 **바뀌는 것: 퍼블릭 IP** — 탄력적 IP를 붙이지 않아 켤 때마다 바뀐다.
 
+> **HTTPS를 적용했다면(§10) 1·2·4번만 한다.** 새 IP는 `inout-duckdns`가 도메인에 알리므로 `.env`를 고치지 않는다. 켜고 몇 분 뒤 `https://<이름>.duckdns.org`로 들어간다. SSH는 `ec2-user@<이름>.duckdns.org`로도 된다.
+
 1. AWS 콘솔 → EC2 → 인스턴스 → [인스턴스 시작]. 상태 검사가 통과하면 **새 퍼블릭 IPv4 주소**를 확인한다.
 2. 내 PC에서 새 IP로 접속한다. 접속이 안 되면(`Connection timed out`) 보안 그룹의 22번 소스를 [내 IP]로 다시 고른다.
    ```powershell
@@ -330,7 +332,7 @@ docker stats                          # 컨테이너별 실시간 CPU/메모리 
 | `backend`가 `unhealthy`인데 앱 로그는 정상처럼 보임 | `docker compose ps` + `docker compose logs backend` + `docker compose exec backend wget -qO- http://localhost:8080/actuator/health/liveness` | 헬스체크 기준은 `/actuator/health/liveness`가 맞다. (`docker-compose.yml`과 동일: `test: ["CMD", "wget", "-qO-", "http://localhost:8080/actuator/health/liveness"]`) `/actuator/health`는 readiness 의존성(DB/Redis 등) 상태에 따라 503을 반환할 수 있으므로 생존 확인 기준으로 사용하지 않는다. |
 | `backend`가 계속 재시작(`Restarting`) | `docker compose logs backend` 에서 `PlaceholderResolutionException` 또는 `Unsatisfied dependency` 검색 | `.env`에 필수 값(JWT_SECRET, SPRING_DATASOURCE_* 등) 누락 — §5 표 재확인 |
 | `backend`가 `Schema-validation` 에러로 재시작 | 로그에 `Missing table` 문구 | §3.4(최초 스키마 생성)를 아직 안 함 |
-| 이미지가 안 뜸(404) | 브라우저 개발자도구 Network 탭에서 `/uploads/...` 응답 코드 확인 | `nginx/default.conf`의 `/uploads/` 프록시 설정과 `WebConfig`의 `permitAll()` 매핑이 맞는지 확인 |
+| 이미지가 안 뜸(404) | 브라우저 개발자도구 Network 탭에서 `/uploads/...` 응답 코드 확인 | `nginx/app.conf`의 `/uploads/` 프록시 설정과 `WebConfig`의 `permitAll()` 매핑이 맞는지 확인 |
 | 소셜 로그인 콜백 실패 | `docker compose logs backend`에서 `redirect_uri_mismatch` 검색 | OAuth2 콘솔에 등록한 콜백 URI와 `APP_FRONTEND_URL`이 일치하는지 확인 (§6) |
 | `mysql`/`redis`가 `unhealthy` | `docker compose logs mysql` / `docker compose logs redis` | 비밀번호에 특수문자로 인한 파싱 오류 여부, 볼륨 권한 문제 확인 |
 | 메모리 부족으로 컨테이너가 죽음(OOMKilled) | `docker compose ps` 후 `docker inspect <container> --format='{{.State.OOMKilled}}'` | §2.3 스왑 설정 여부 확인, 필요 시 `t3.medium`으로 업그레이드 |
@@ -381,7 +383,7 @@ docker compose down -v                # ⚠️ 전체 중지 + 볼륨 삭제 (DB
 
 ## 6. Nginx / OAuth2 설정 참고 사항
 
-- 별도 환경 변수는 없으며, `frontend/Dockerfile` 빌드 시 `nginx/default.conf`가 이미지에 정적으로 포함된다.
+- 별도 환경 변수는 없으며, `frontend/Dockerfile` 빌드 시 `nginx/default.conf`(HTTP)와 `nginx/app.conf`(화면·백엔드 연결, HTTPS와 같이 씀)가 이미지에 포함된다. HTTPS 설정은 §10.
 - `backend` 서비스명이 `docker-compose.yml`과 일치해야 한다 (`upstream inout_backend { server backend:8080; }`).
 - 프론트(`apiClient.js`)는 `baseURL='/api'` 상대경로를 사용하므로, 프론트 정적 파일과 백엔드 API가 **반드시 동일 오리진**으로 노출되어야 한다 — 이 Nginx 설정이 그 역할(리버스 프록시)을 담당한다.
 - 도메인을 붙이고 HTTPS(TLS)를 적용하려면 `server_name`을 실제 도메인으로 바꾸고, 443 리스너 + 인증서(예: `certbot --nginx` 또는 ACM+ALB)를 추가해야 한다. 현재 설정은 HTTP(80)만 처리한다.
@@ -503,37 +505,44 @@ docker compose logs -f backend | grep -E "AI (CS 자동화|자동 발주)"
 
 ## 10. HTTPS 적용 (PWA 설치·알림에 필요)
 
-PWA(홈 화면 설치, 서비스 워커)는 **HTTPS 주소에서만** 동작한다. IP 주소(`http://1.2.3.4`)로는 설치 안내가 뜨지 않는다.
-설정 예시는 `nginx/https.conf.example`에 있다. 백엔드는 이미 준비되어 있다
-(`server.forward-headers-strategy=framework`로 HTTPS 여부를 인식하고, 리프레시 토큰 쿠키의 `Secure`가 그에 맞춰 붙는다).
+PWA(홈 화면 설치, 서비스 워커)와 휴대폰 알림은 **HTTPS 주소에서만** 동작한다. IP 주소(`http://1.2.3.4`)로는 설치 안내가 뜨지 않는다.
+무료 도메인(DuckDNS)과 무료 인증서(Let's Encrypt)를 쓴다. `.env`에 `COMPOSE_FILE`을 적으면 `docker-compose.https.yml`이 덧붙어 아래가 함께 켜진다.
 
-1. **도메인 연결**: 도메인 DNS에 A 레코드로 EC2 탄력적 IP를 등록한다.
-2. **보안 그룹**: 인바운드 443(HTTPS)을 연다.
-3. **인증서 발급** (EC2에서, frontend 컨테이너를 잠시 멈추고 80 포트를 비운 상태):
+| 컨테이너 | 하는 일 |
+|---|---|
+| `inout-frontend` | 443으로 열고, 80으로 온 접속은 HTTPS로 보낸다 (`nginx/https.conf.template`) |
+| `inout-duckdns` | 켜질 때와 5분마다 지금 IP를 도메인에 알린다. 서버를 껐다 켜도 주소가 그대로다 |
+| `inout-certbot` | 하루 두 번 인증서(90일)를 확인해, 30일보다 적게 남으면 새로 받는다. nginx는 1분 안에 새 인증서를 읽는다 |
+
+1. **도메인**: [DuckDNS](https://www.duckdns.org)에서 이름을 만들고 `current ip`를 서버의 퍼블릭 IP로 바꾼다. 화면의 `token`은 비밀번호처럼 다룬다.
+2. **보안 그룹**: 인바운드 443(HTTPS)을 `0.0.0.0/0`으로 연다. 80도 열어 둔다(인증서 발급·갱신에 쓴다).
+3. **새 코드로 빌드**: §3.6처럼 `git pull` 하고 빌드한다. **화면 이미지를 꼭 새로 만들어야 한다** (HTTPS 설정이 쓰는 `app.conf`가 이미지에 들어 있다).
+4. **인증서 발급**: 80 포트를 잠시 비우고 받는다. **인증서가 없으면 nginx가 켜지지 않으니 5번보다 먼저 한다.**
    ```bash
-   sudo apt-get install -y certbot          # Amazon Linux: sudo dnf install -y certbot
    docker compose stop frontend
-   sudo certbot certonly --standalone -d <도메인> --agree-tos -m <관리자 메일> --no-eff-email
+   docker run --rm -p 80:80 -v /etc/letsencrypt:/etc/letsencrypt certbot/certbot:v3.1.0 \
+     certonly --standalone -d <이름>.duckdns.org --agree-tos -m <관리자 메일> --no-eff-email
    ```
-4. **Nginx 설정 교체**: `nginx/https.conf.example`을 `nginx/default.conf`로 복사하고 `${DOMAIN}`을 실제 도메인으로 바꾼다.
-5. **docker-compose.yml frontend 서비스 수정**:
-   ```yaml
-   ports:
-     - "80:80"
-     - "443:443"
-   volumes:
-     - /etc/letsencrypt:/etc/letsencrypt:ro
-     - /var/www/certbot:/var/www/certbot:ro
-   ```
-6. **재기동**: `docker compose up -d --build frontend`
-7. **OAuth2 콜백 주소**를 각 개발자 콘솔에서 `https://<도메인>/login/oauth2/code/{google|kakao|naver}`로 바꾼다.
-8. **인증서 자동 갱신**(90일): 갱신은 80 포트의 `/.well-known/acme-challenge/`로 받는다.
+   실패하면 `docker compose start frontend`로 되돌리고 443·80 포트와 도메인의 IP를 확인한다. 여러 번 실패하면 한동안 발급이 막히니 원인을 먼저 찾는다.
+5. **`.env` 고치기**: 주소 세 줄(`APP_SERVER_URL`, `APP_FRONTEND_URL`, `CORS_ALLOWED_ORIGINS`)을 `https://<이름>.duckdns.org`로 바꾸고 아래를 더한다.
    ```bash
-   sudo certbot renew --webroot -w /var/www/certbot --deploy-hook "docker exec inout-frontend nginx -s reload"
+   COMPOSE_FILE=docker-compose.yml:docker-compose.https.yml
+   DOMAIN=<이름>.duckdns.org
+   DUCKDNS_TOKEN=<DuckDNS 화면의 token>
    ```
-   이 명령을 `sudo crontab -e`에 하루 두 번 실행되게 등록한다 (예: `0 3,15 * * *`).
+6. **켜고 확인하기**
+   ```bash
+   docker compose up -d
+   docker compose ps                                                 # 6개, 앞의 4개는 healthy
+   docker compose logs duckdns | tail -3                             # IP 알리기: OK  (KO면 token이나 이름이 틀림)
+   curl -s -o /dev/null -w "HTTPS: %{http_code}\n" https://<이름>.duckdns.org/   # 200
+   ```
+7. **OAuth2 콜백 주소**를 각 개발자 콘솔에서 `https://<이름>.duckdns.org/login/oauth2/code/{google|kakao|naver}`로 바꾼다.
 
-확인: 휴대폰 크롬으로 `https://<도메인>`에 접속하면 "INOUT을 앱처럼 설치해 두세요" 안내와 [설치] 버튼이 보인다.
+**HTTP로 되돌리기**: `.env`의 `COMPOSE_FILE` 줄을 지우고 주소 세 줄을 `http://<퍼블릭 IP>`로 바꾼 뒤 `docker compose up -d --remove-orphans`.
+한 번 HTTPS로 들어온 브라우저는 하루 동안 그 도메인을 HTTPS로만 연다(`Strict-Transport-Security`). 그동안은 IP 주소로 확인한다.
+
+확인: 휴대폰 크롬으로 `https://<이름>.duckdns.org`에 접속하면 "INOUT을 앱처럼 설치해 두세요" 안내와 [설치] 버튼이 보인다.
 아이폰은 사파리 공유 → "홈 화면에 추가"로 설치한다.
 
 ---
