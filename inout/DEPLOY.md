@@ -119,27 +119,23 @@ docker compose up -d --build
 docker compose ps
 ```
 
-`STATUS` 컬럼이 모두 `Up (healthy)`로 표시되어야 한다. `backend`가 계속 재시작 중이라면 §3.4(최초 스키마 생성)를 아직 하지 않았을 가능성이 높다 — §4 로그 확인으로 원인을 먼저 특정한다.
+`STATUS` 컬럼이 모두 `Up (healthy)`로 표시되어야 한다. `backend`가 계속 재시작 중이라면 DB 접속 정보가 틀렸거나 테이블이 코드와 맞지 않을 수 있다 — §4 로그 확인으로 원인을 먼저 특정한다.
 
-### 3.4 최초 1회 DB 스키마 생성 (필수)
+### 3.4 DB 테이블은 Flyway가 만든다
 
-운영 기본값은 `spring.jpa.hibernate.ddl-auto=validate`이므로, 테이블이 없는 최초 배포 상태에서는
-스키마 검증에 실패하며 `backend` 컨테이너가 재시작을 반복한다. **최초 1회만** 아래처럼 스키마를 생성한다.
+따로 할 일은 없다. 앱이 켜질 때 Flyway가 `src/main/resources/db/migration`의 SQL 파일 중 **아직 실행하지 않은 것만 번호 순서대로** 실행하고, 그다음 하이버네이트가 코드와 테이블이 맞는지 확인한다(`validate`). 다르면 앱이 켜지지 않는다.
+
+| DB 상태 | 하는 일 |
+|---|---|
+| 빈 DB | V1부터 모두 실행 |
+| Flyway를 쓰기 전에 만든 DB (테이블은 있고 기록은 없음) | V1까지 끝난 것으로 표시하고(`BASELINE`) V2부터 실행. 데이터는 그대로 |
+| 기록이 있는 DB | 새 파일만 실행 |
+
+어디까지 실행했는지 보기:
 
 ```bash
-docker compose stop backend
-docker compose run --rm -e DDL_AUTO=update backend
+docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -u root "$MYSQL_DATABASE" -e "SELECT version, description, type, success, installed_on FROM flyway_schema_history ORDER BY installed_rank;"'
 ```
-
-- 로그에서 `Hibernate: create table ...` 및 `Started InoutApplication`(정상 기동)을 확인한 뒤 `Ctrl+C`로 종료한다.
-- 확인 후 반드시 아래처럼 원복(validate)하고 정상 기동한다.
-
-```bash
-docker compose up -d backend
-```
-
-> ⚠️ `DDL_AUTO=update`를 원복하지 않으면 이후 엔티티 변경 시 운영 DB 스키마가 의도치 않게 자동 변경될 수 있다.
-> 운영이 안정화된 뒤에는 Flyway/Liquibase 같은 마이그레이션 도구 도입을 권장한다.
 
 ### 3.5 배포 확인
 
@@ -162,16 +158,19 @@ docker compose up -d --build       # 변경된 서비스만 재빌드 후 교체
 docker image prune -f              # 이전 dangling 이미지 정리 (디스크 절약)
 ```
 
-### 3.7 DB에 칸을 더하는 버전을 배포할 때
+### 3.7 DB를 바꾸는 버전을 만들고 배포할 때
 
-운영은 `ddl-auto=validate`라 새 칸이 DB에 없으면 앱이 뜨지 않는다. **칸을 먼저 만들고**(빈 칸이라 예전 앱도 그대로 돈다) 새 코드를 배포한다.
+1. `db/migration`에 다음 번호로 파일을 만든다. 예: `V2__add_delivery_memo.sql`에 `ALTER TABLE delivery ADD COLUMN memo VARCHAR(100) NULL;`
+2. 엔티티도 함께 고친다. 테이블이나 칸이 빠지면 테스트에서 앱이 켜지지 않아 합치기 전에 알 수 있다.
+   - `V1__init.sql`에서 `enum(...)`인 칸(10개)에 값을 더할 때는 칸을 바꾸는 파일도 만든다. 값 목록이 다른 것은 켜질 때 확인하지 않으므로, 새 값을 저장하는 테스트를 함께 쓴다.
+3. 배포 전에 DB를 백업하고 평소처럼 배포한다(§3.6). 서버에서 `ALTER TABLE`을 직접 실행하지 않는다.
 
-> **오래 배포하지 않은 서버라면** (예: 2026-08-28 배포 뒤 처음 다시 올릴 때) 빠진 것이 칸 하나가 아니다.
-> 2026-12-15 로컬 Docker로 8월 DB에 지금 코드를 올려 보니 표가 21개뿐(지금 코드는 40개)이라 `validate`에서 멈췄다.
-> 이때는 아래 ALTER 대신 §3.4처럼 `DDL_AUTO=update`로 **한 번** 켜서 빠진 표·칸을 모두 만들고, `validate`로 되돌려 다시 켠다.
-> 그 전에 `.env`에 8월 뒤 생긴 값을 채운다 (`.env.example`과 비교):
-> - `PERSONAL_DATA_KEY` — 없으면 앱이 시작하다 멈춘다 (`Could not resolve placeholder 'PERSONAL_DATA_KEY'`). `openssl rand -base64 32`로 만들고 잃어버리지 않게 보관한다.
-> - `TOSS_CLIENT_KEY`, `TOSS_SECRET_KEY` — 없으면 앱은 뜨지만 카드 충전이 막힌다 (`결제 키가 없어 카드 충전을 막습니다`). 시험 서버는 토스 테스트 키를 넣는다.
+- **한 번 배포한 파일은 고치지 않는다.** 내용이 달라지면 Flyway가 알아채고 앱을 켜지 않는다. 바꿀 것이 있으면 새 번호로 만든다.
+- 칸을 지우거나 이름을 바꿀 때는 두 번에 나눈다. 먼저 그 칸을 쓰지 않는 코드를 배포하고, 다음 배포에서 지운다. 그래야 이전 코드로 되돌릴 수 있다.
+- MySQL은 `ALTER TABLE`을 되돌리지 못한다. 파일 하나에는 변경을 하나씩 넣는다. 도중에 실패하면 반영된 것을 손으로 정리하고 `flyway_schema_history`의 실패한 줄을 지운 뒤 다시 켠다.
+
+> 아래는 **Flyway를 넣기 전**에 더한 칸의 기록이다. Flyway를 처음 배포하기 전에 모두 있어야 한다(V1을 건너뛰므로 빠진 칸을 채워 주지 않는다).
+> 2026-12-30에 배포한 서버에는 모두 들어 있다. 더 오래된 DB라면 데이터를 백업하고 빠진 칸을 아래 SQL로 먼저 맞춘다.
 
 **예치금 거래의 원래 건 칸** (`deposit_history.source_type`, `source_id`)
 
@@ -242,23 +241,21 @@ tail -1 ~/backups/inout-$(date +%Y%m%d).sql   # -- Dump completed on ... 이면 
 | `GEMINI_API_KEY` | 켜려면 **무료 등급** 키, 끄려면 줄을 지운다 | 비밀번호를 아는 사람은 AI 기능을 부를 수 있다. 결제가 연결된 키면 요금이 나갈 수 있고, 무료 등급이면 한도를 넘을 때 AI만 멈춘다 |
 | `SPRING_MAIL_PASSWORD` | 켜려면 메일 앱 비밀번호, 끄려면 아무 값(예: `disabled`) | 데모 계정 주소(`@test.com`)는 실제로 있는 남의 도메인이라, 켜도 그 주소로는 보내지 않는다(`MailComponent`). 운영 설정에서 필수라 줄을 지우면 앱이 켜지지 않는다 |
 
-**2) DB를 비우고 표와 데모 데이터를 한 번에 만들기**
+**2) DB를 비우고 다시 켜기**
 
 ```bash
 docker compose stop backend
 docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -u root -e "DROP DATABASE \`$MYSQL_DATABASE\`; CREATE DATABASE \`$MYSQL_DATABASE\`;"'
-docker compose run -d --name inout-backend-ddl -e DDL_AUTO=update backend
-docker logs -f inout-backend-ddl   # "데모 데이터를 새로 만듭니다" → "Started InoutApplication" 이 보이면 Ctrl+C
+docker compose up -d
+docker compose logs -f backend   # "데모 데이터를 새로 만듭니다" → "Started InoutApplication" 이 보이면 Ctrl+C
 ```
 
-- 비어 있는 DB라 표를 만든 뒤 `DummyDataInitializer`가 데모 데이터를 만든다. 몇 분 걸릴 수 있다.
+- 비어 있는 DB라 Flyway가 테이블을 만든 뒤 `DummyDataInitializer`가 데모 데이터를 만든다. 몇 분 걸릴 수 있다.
 - DB를 다시 만들어도 앱 계정(`MYSQL_USER`)의 권한은 DB 이름에 걸려 있어 그대로 남는다.
 
-**3) 원래 설정으로 켜기**
+**3) 확인하기**
 
 ```bash
-docker stop inout-backend-ddl && docker rm inout-backend-ddl
-docker compose up -d
 docker compose logs backend 2>&1 | grep -E "Started Inout|APPLICATION FAILED|Schema-validation" | tail -3
 ```
 
@@ -360,7 +357,6 @@ docker compose down -v                # ⚠️ 전체 중지 + 볼륨 삭제 (DB
 | `MYSQL_ROOT_PASSWORD` | 필수 | MySQL root 비밀번호 | 강력한 비밀번호로 교체 |
 | `SPRING_DATASOURCE_URL` | 필수 (기본값 없음) | JDBC 접속 URL (compose 내부망: `jdbc:mysql://mysql:3306/inout?...`) | `.env.example` 기본값 그대로 사용 가능 |
 | `SPRING_DATASOURCE_USERNAME` / `SPRING_DATASOURCE_PASSWORD` | 필수 (기본값 없음) | 위 `MYSQL_USER`/`MYSQL_PASSWORD`와 동일 값 | - |
-| `DDL_AUTO` | 선택 (평소 미설정) | 최초 스키마 생성 시에만 `update`로 1회 주입 (§3.4) | 미설정 시 `validate` |
 | `JWT_SECRET` | 필수 (기본값 없음) | JWT 서명 키 (Base64 32바이트 이상 또는 hex 64자 이상) | `openssl rand -base64 32` |
 | `PERSONAL_DATA_KEY` | 필수 (기본값 없음) | 계좌번호 암호화 키 (Base64 32바이트). 한 번 정하면 바꾸지 않고 DB와 다른 곳에 백업한다. 잃어버리면 저장된 계좌번호를 읽을 수 없다 | `openssl rand -base64 32` |
 | `REDIS_HOST` | 필수 (기본값 없음) | Redis 접속 호스트 — compose 내부망에서는 반드시 서비스명 `redis` | `redis` |
@@ -550,7 +546,7 @@ PWA(홈 화면 설치, 서비스 워커)와 휴대폰 알림은 **HTTPS 주소�
 
 ## 11. 매장 재고·알림·수정 요청 배포 시 (DB 스키마 추가)
 
-이번 변경으로 테이블과 칼럼이 추가된다. 운영은 `DDL_AUTO=validate`라서 **한 번은 `DDL_AUTO=update`로 띄워** 만들어야 한다 (§3.4와 같은 방법).
+이번 변경으로 테이블과 칼럼이 추가된다. (Flyway를 넣기 전의 기록이다. 지금은 `V1__init.sql`에 모두 들어 있다.)
 
 - 새 테이블: `store_stock`, `store_stock_history`, `stock_count_sheet`, `stock_count_line`, `notification`, `change_request`
 - 새 칼럼: `delivery.received_at`, `delivery.received_by`, `order_detail.received_quantity`, `change_request.issue_type` (배송 이상 세부 종류), `item.image_url` (상품 사진), `user.profile_image_url` (직원 사진), `change_request.amount` (예치금 충전 요청 금액), `charge_request.reason` (충전 사유), `charge_request.change_request_id` (직원 요청 연결)

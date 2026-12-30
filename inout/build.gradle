@@ -64,6 +64,9 @@ dependencies {
 
     // Database
     runtimeOnly 'com.mysql:mysql-connector-j'
+    // DB 변경을 번호가 붙은 SQL 파일로 관리한다 (resources/db/migration)
+    implementation 'org.flywaydb:flyway-core'
+    runtimeOnly 'org.flywaydb:flyway-mysql'
 
     // Testing
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
