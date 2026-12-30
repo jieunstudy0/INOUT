@@ -6,7 +6,6 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
-import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -40,9 +39,6 @@ public interface UserRepository extends JpaRepository<User, Long>{
     @org.springframework.data.jpa.repository.EntityGraph(attributePaths = "requestedStore")
     java.util.List<User> findAllByStatusAndDeletedFalseOrderByIdAsc(com.jstudy.inout.common.auth.entity.UserStatus status);
 
-    @Modifying(clearAutomatically = true, flushAutomatically = true)
-    @Query("UPDATE User u SET u.todayUsedDeposit = 0")
-    int resetAllTodayUsedDeposit();
     
     long countByStatus(UserStatus status);
     long countByIsLockedTrue();

@@ -27,8 +27,6 @@ public class CacheConfig implements CachingConfigurer {
 
     public static final String STOCK_ALERTS      = "stockAlerts";
 
-    public static final String STORE_LIST        = "storeList";
-
     
     private final RedisConnectionFactory redisConnectionFactory;
     private final RedisSerializer<Object> redisJsonSerializer;
@@ -41,7 +39,6 @@ public class CacheConfig implements CachingConfigurer {
         Map<String, RedisCacheConfiguration> cacheConfigs = new HashMap<>();
         cacheConfigs.put(DASHBOARD_SUMMARY, buildDefaultConfig(Duration.ofMinutes(5)));
         cacheConfigs.put(STOCK_ALERTS,      buildDefaultConfig(Duration.ofMinutes(3)));
-        cacheConfigs.put(STORE_LIST,        buildDefaultConfig(Duration.ofHours(1)));
 
         CacheManager redisCacheManager = RedisCacheManager.builder(redisConnectionFactory)
                 .cacheDefaults(defaultConfig)

@@ -18,8 +18,7 @@ public class DummyDataScheduler {
     public void resetDummyDataEveryMidnight() {
         log.info("⏰ 매일 밤 12시 정기 작업: 데모 데이터 리셋을 시작합니다.");
         try {
-            dummyDataService.clearAllData();      
-            dummyDataService.generateDummyData(); 
+            dummyDataService.reset();
             dummyDataService.settleDemoNotifications();
             log.info("✅ 정기 데이터 리셋이 완료되었습니다.");
         } catch (Exception e) {

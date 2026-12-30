@@ -8,6 +8,7 @@ import java.util.List;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -114,10 +115,16 @@ public class User extends BaseTimeEntity {
     @Column(name = "daily_deposit_limit")
     private Long dailyDepositLimit;
 
-    /** 오늘 사용한 예치금 누적액 */
+    /** depositUsedDate에 쓴 예치금. 오늘 쓴 금액이 아닐 수 있어 getter를 두지 않는다 — depositUsedOn(날짜)으로 읽는다 */
+    @Getter(AccessLevel.NONE)
     @Column(name = "today_used_deposit", nullable = false)
     @Builder.Default
     private Long todayUsedDeposit = 0L;
+
+    /** 예치금을 마지막으로 쓴 날. 비어 있으면 아직 쓴 적이 없거나 이 칸이 생기기 전 기록이다 */
+    @Getter(AccessLevel.NONE)
+    @Column(name = "deposit_used_date")
+    private LocalDate depositUsedDate;
     
     public void increaseFailedAttempt() {
         this.loginFailCount++; 
@@ -239,41 +246,25 @@ public class User extends BaseTimeEntity {
         this.dailyDepositLimit = dailyDepositLimit;
     }
 
-    /** 잔여 1일 한도 (무제한이면 Long.MAX_VALUE) */
-    public long remainingDailyDepositLimit() {
-        if (this.dailyDepositLimit == null) {
-            return Long.MAX_VALUE;
-        }
-        long used = this.todayUsedDeposit != null ? this.todayUsedDeposit : 0L;
-        return Math.max(0L, this.dailyDepositLimit - used);
+    /** 그날 쓴 예치금. 마지막으로 쓴 날이 그날이 아니면 0원이다 (밤 12시에 0으로 되돌리는 작업이 필요 없다) */
+    public long depositUsedOn(LocalDate day) {
+        return day.equals(this.depositUsedDate) ? this.todayUsedDeposit : 0L;
     }
 
     /**
-     * 결제 전 1일 한도 검증.
+     * 1일 한도를 검사하고 그날 사용액에 더한다. 날이 바뀌었으면 0원부터 다시 센다.
      * @throws IllegalStateException 한도 초과 시
      */
-    public void assertCanUseDeposit(long amount) {
+    public void consumeDailyDeposit(long amount, LocalDate day) {
         if (amount < 0) {
             throw new IllegalArgumentException("사용 금액은 0 이상이어야 합니다.");
         }
-        if (this.dailyDepositLimit == null) {
-            return;
-        }
-        long used = this.todayUsedDeposit != null ? this.todayUsedDeposit : 0L;
-        if (used + amount > this.dailyDepositLimit) {
+        long used = depositUsedOn(day) + amount;
+        if (this.dailyDepositLimit != null && used > this.dailyDepositLimit) {
             throw new IllegalStateException("1일 예치금 사용 한도를 초과했습니다");
         }
+        this.todayUsedDeposit = used;
+        this.depositUsedDate = day;
     }
 
-    /** 1일 한도 검증 후 오늘 사용액 누적 */
-    public void consumeDailyDeposit(long amount) {
-        assertCanUseDeposit(amount);
-        long used = this.todayUsedDeposit != null ? this.todayUsedDeposit : 0L;
-        this.todayUsedDeposit = used + amount;
-    }
-
-    public void resetTodayUsedDeposit() {
-        this.todayUsedDeposit = 0L;
-    }
-    
 }

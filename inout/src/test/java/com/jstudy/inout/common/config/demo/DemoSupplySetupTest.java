@@ -182,8 +182,7 @@ class DemoSupplySetupTest {
             em.persist(WorkContract.draft(worker, terms, first));
         });
 
-        dummyDataService.clearAllData();
-        dummyDataService.generateDummyData();
+        dummyDataService.reset();
 
         assertThat(em.createQuery("select count(c) from CardCharge c", Long.class).getSingleResult()).isZero();
         assertThat(em.createQuery("select count(c) from WorkContract c", Long.class).getSingleResult()).isZero();

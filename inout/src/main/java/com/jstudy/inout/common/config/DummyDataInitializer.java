@@ -30,8 +30,7 @@ public class DummyDataInitializer implements CommandLineRunner {
         }
 
         log.info("[데모 데이터] DB가 비어 있어 데모 데이터를 새로 만듭니다.");
-        dummyDataService.clearAllData(); // 사용자 외 테이블에 남은 찌꺼기 정리
-        dummyDataService.generateDummyData();
+        dummyDataService.reset();
         dummyDataService.settleDemoNotifications();
     }
 }

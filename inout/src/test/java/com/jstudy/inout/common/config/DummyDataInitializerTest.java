@@ -32,15 +32,14 @@ class DummyDataInitializerTest {
     }
 
     @Test
-    @DisplayName("DB가 비어 있으면 정리 → 생성 → 알림 정리 순서로 데모 데이터를 만든다")
+    @DisplayName("DB가 비어 있으면 데모 데이터를 만든 뒤 알림을 정리한다")
     void seed_whenEmpty() {
         given(userRepository.count()).willReturn(0L);
 
         initializer.run();
 
         InOrder order = inOrder(dummyDataService);
-        order.verify(dummyDataService).clearAllData();
-        order.verify(dummyDataService).generateDummyData();
+        order.verify(dummyDataService).reset();
         order.verify(dummyDataService).settleDemoNotifications();
     }
 }

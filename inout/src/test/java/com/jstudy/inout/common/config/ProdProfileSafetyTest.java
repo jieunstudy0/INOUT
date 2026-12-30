@@ -58,12 +58,11 @@ class ProdProfileSafetyTest {
     }
 
     @Test
-    @DisplayName("application-prod.properties는 ddl validate 및 AI/예치금 스케줄러 기본 OFF")
+    @DisplayName("application-prod.properties는 ddl validate 및 AI 스케줄러 기본 OFF")
     void prodPropertiesAreSafeDefaults() throws IOException {
         String content = loadMainResourceUtf8("application-prod.properties");
         assertThat(content).contains("spring.jpa.hibernate.ddl-auto=${DDL_AUTO:validate}");
         assertThat(content).contains("ai.scheduler.enabled=${AI_SCHEDULER_ENABLED:false}");
-        assertThat(content).contains("deposit.scheduler.enabled=${DEPOSIT_SCHEDULER_ENABLED:false}");
         assertThat(content).contains("springdoc.swagger-ui.enabled=false");
         assertThat(content).contains("spring.jpa.properties.hibernate.show_sql=false");
     }
