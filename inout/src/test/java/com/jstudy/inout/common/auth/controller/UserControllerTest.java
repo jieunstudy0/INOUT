@@ -17,6 +17,10 @@ import java.util.Optional;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import static org.mockito.BDDMockito.willThrow;
+import static org.assertj.core.api.Assertions.assertThat;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.ParameterizedTest;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
@@ -37,6 +41,9 @@ import com.jstudy.inout.common.auth.dto.CustomUserDetails;
 import com.jstudy.inout.common.auth.entity.User;
 import com.jstudy.inout.common.auth.repository.UserRepository;
 import com.jstudy.inout.common.auth.service.AuthService;
+import com.jstudy.inout.common.config.demo.DemoAccounts;
+import com.jstudy.inout.common.exception.ErrorCode;
+import com.jstudy.inout.common.exception.InoutException;
 
 @WebMvcTest(UserController.class)
 @AutoConfigureMockMvc(addFilters = false) // 단위 테스트이므로 Spring Security 필터 비활성화
@@ -51,6 +58,7 @@ class UserControllerTest {
     @MockBean private AuthService authService;
     @MockBean private UserRepository userRepository;
     @MockBean private PasswordEncoder passwordEncoder;
+    @MockBean private DemoAccounts demoAccounts;
 
     private UsernamePasswordAuthenticationToken mockPrincipal(Long userId) {
         User user = User.builder().id(userId).email("test@test.com").name("테스터").build();
@@ -142,6 +150,29 @@ class UserControllerTest {
                 .andExpect(jsonPath("$.header.message").value("비밀번호가 성공적으로 변경되었습니다."))
                 .andExpect(jsonPath("$.body").value(nullValue()));
         
+        SecurityContextHolder.clearContext();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/api/user/1/password", "/api/user/profile/password"})
+    @DisplayName("비밀번호 수정 API 두 곳 모두 - 데모 계정이면 현재 비밀번호가 맞아도 403으로 거절한다")
+    void updatePassword_demoAccount_refused(String url) throws Exception {
+        User user = User.builder().id(1L).email("test@test.com").password("encodedOldPass").build();
+        given(userRepository.findById(1L)).willReturn(Optional.of(user));
+        given(passwordEncoder.matches("oldPass", "encodedOldPass")).willReturn(true);
+        willThrow(new InoutException(ErrorCode.DEMO_PASSWORD_LOCKED))
+                .given(demoAccounts).requirePasswordChangeable("test@test.com");
+        SecurityContext context = SecurityContextHolder.createEmptyContext();
+        context.setAuthentication(mockPrincipal(1L));
+        SecurityContextHolder.setContext(context);
+
+        mockMvc.perform(patch(url)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(new UserInputPassword("oldPass", "newPass123"))))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.header.resultCode").value("DEMO_PASSWORD_LOCKED"));
+
+        assertThat(user.getPassword()).isEqualTo("encodedOldPass");
         SecurityContextHolder.clearContext();
     }
 }

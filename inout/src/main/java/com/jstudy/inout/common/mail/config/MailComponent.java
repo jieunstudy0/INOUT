@@ -10,7 +10,7 @@ import com.jstudy.inout.common.auth.entity.User;
 import com.jstudy.inout.order.entity.OrderRequest;
 import com.jstudy.inout.order.entity.OrderStatus;
 import jakarta.mail.internet.InternetAddress;
-import java.util.Locale;
+import com.jstudy.inout.common.config.demo.DemoAccounts;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
@@ -19,15 +19,12 @@ import lombok.extern.slf4j.Slf4j;
 @Component
 public class MailComponent {
 
-    /** 데모 계정의 메일 도메인. 실제로 있는 남의 도메인이라 메일을 보내면 안 된다 */
-    private static final String DEMO_DOMAIN = "@test.com";
-
     private final JavaMailSender javaMailSender;
 
     /** @return 보냈으면 true, 데모 주소라 보내지 않았으면 false. 발송에 실패하면 예외를 던진다 */
     public boolean send(String fromEmail, String fromName, String toEmail, String toName, String title, String contents) {
 
-        if (toEmail != null && toEmail.trim().toLowerCase(Locale.ROOT).endsWith(DEMO_DOMAIN)) {
+        if (DemoAccounts.hasDemoDomain(toEmail)) {   // 실제로 있는 남의 도메인이라 메일을 보내면 안 된다
             log.info("데모 주소라 메일을 보내지 않습니다: title={}", title);
             return false;
         }

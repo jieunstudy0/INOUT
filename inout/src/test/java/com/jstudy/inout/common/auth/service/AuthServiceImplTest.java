@@ -6,6 +6,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.willThrow;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 import java.time.LocalDate;
@@ -35,6 +37,7 @@ import com.jstudy.inout.common.auth.repository.RoleRepository;
 import com.jstudy.inout.common.auth.repository.StoreRepository;
 import com.jstudy.inout.common.auth.repository.UserRepository;
 import com.jstudy.inout.common.auth.repository.UserRoleRepository;
+import com.jstudy.inout.common.config.demo.DemoAccounts;
 import com.jstudy.inout.common.exception.ErrorCode;
 import com.jstudy.inout.common.exception.InoutException;
 
@@ -52,6 +55,7 @@ class AuthServiceImplTest {
     @Mock private StoreRepository storeRepository;
     @Mock private EmailVerificationService emailVerificationService;
     @Mock private SignupRequestService signupRequestService;
+    @Mock private DemoAccounts demoAccounts;
 
     @BeforeEach
     void setUp() {
@@ -174,6 +178,50 @@ class AuthServiceImplTest {
                 .hasMessageContaining("만료되었습니다")
                 .extracting("resultCode").isEqualTo("EXPIRED_LINK");
         assertThat(user.getPassword()).isEqualTo("oldPassword");
+    }
+
+    @Test
+    @DisplayName("데모 계정은 비밀번호 재설정을 요청해도 링크를 만들지 않는다")
+    void resetPassword_demoAccount_refused() {
+        UserPasswordResetInput request = new UserPasswordResetInput();
+        request.setEmail("admin1@test.com");
+        request.setName("관리자");
+        request.setPhone("010-1234-5678");
+        User user = User.builder().email("admin1@test.com").name("관리자").build();
+        given(userRepository.findByEmailAndNameAndPhone(request.getEmail(), request.getName(), request.getPhone()))
+                .willReturn(Optional.of(user));
+        willThrow(new InoutException(ErrorCode.DEMO_PASSWORD_LOCKED))
+                .given(demoAccounts).requirePasswordChangeable("admin1@test.com");
+
+        assertThatThrownBy(() -> authService.resetPassword(request))
+                .extracting("resultCode").isEqualTo("DEMO_PASSWORD_LOCKED");
+        assertThat(user.getPasswordResetKey()).isNull();
+        verify(eventPublisher, never()).publishEvent(any());
+    }
+
+    @Test
+    @DisplayName("데모 계정은 비밀번호를 여러 번 틀려도 잠기지 않는다")
+    void loginFailed_demoAccount_neverLocks() {
+        User user = User.builder().email("admin1@test.com").build();
+        given(userRepository.findByEmail("admin1@test.com")).willReturn(Optional.of(user));
+        given(demoAccounts.isShared("admin1@test.com")).willReturn(true);
+
+        for (int i = 0; i < 6; i++) authService.loginFailed("admin1@test.com");
+
+        assertThat(user.isLocked()).isFalse();
+        assertThat(user.getLoginFailCount()).isZero();
+    }
+
+    @Test
+    @DisplayName("일반 계정은 지금처럼 5번 틀리면 잠긴다")
+    void loginFailed_normalAccount_locksAtFive() {
+        User user = User.builder().email("user@example.com").build();
+        given(userRepository.findByEmail("user@example.com")).willReturn(Optional.of(user));
+
+        for (int i = 0; i < 4; i++) authService.loginFailed("user@example.com");
+        assertThat(user.isLocked()).isFalse();
+        authService.loginFailed("user@example.com");
+        assertThat(user.isLocked()).isTrue();
     }
 
     @Test
