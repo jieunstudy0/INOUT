@@ -36,9 +36,7 @@ public class AnnualLeaveService {
 
     @Transactional
     public Long submitLeave(Long userId, AnnualLeaveDto.CreateRequest request) {
-        if (request.getStartDate().isAfter(request.getEndDate())) {
-            throw new InoutException(ErrorCode.INVALID_LEAVE_PERIOD);
-        }
+        requireSubmittable(request.getStartDate(), request.getEndDate(), request.getType());
 
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new InoutException(ErrorCode.USER_NOT_FOUND));
@@ -160,12 +158,7 @@ public class AnnualLeaveService {
         User owner = loadProcessor(ownerId);
         AnnualLeave leave = lockForProcessor(owner, leaveId);
         requireOpen(leave);
-        if (startDate.isAfter(endDate)) {
-            throw new InoutException(ErrorCode.INVALID_LEAVE_PERIOD);
-        }
-        if (type == LeaveType.HALF_DAY && !startDate.equals(endDate)) {
-            throw new InoutException(ErrorCode.INVALID_LEAVE_PERIOD, "반차는 하루만 고를 수 있습니다.");
-        }
+        requirePeriod(startDate, endDate, type);
         if (startDate.equals(leave.getStartDate()) && endDate.equals(leave.getEndDate()) && type == leave.getType()) {
             throw new InoutException(ErrorCode.INVALID_LEAVE_PERIOD, "바꾼 내용이 없습니다. 날짜나 종류를 바꿔 주세요.");
         }
@@ -216,6 +209,23 @@ public class AnnualLeaveService {
         List<AnnualLeave> approved = annualLeaveRepository.findByUserIdAndStatus(userId, LeaveStatus.APPROVED);
         double used = approved.stream().mapToDouble(this::toUsedDays).sum();
         return Math.max(0, DEFAULT_ANNUAL_LEAVE_DAYS - used);
+    }
+
+    /** 직원이 신청할 수 있는 날짜인지 확인한다. 병가는 아픈 뒤에 신청하기도 해서 지난 날짜도 받는다 */
+    public static void requireSubmittable(LocalDate startDate, LocalDate endDate, LeaveType type) {
+        requirePeriod(startDate, endDate, type);
+        if (type != LeaveType.SICK && startDate.isBefore(LocalDate.now())) {
+            throw new InoutException(ErrorCode.INVALID_LEAVE_PERIOD, "지난 날짜는 병가만 신청할 수 있습니다. 날짜를 다시 골라 주세요.");
+        }
+    }
+
+    private static void requirePeriod(LocalDate startDate, LocalDate endDate, LeaveType type) {
+        if (startDate.isAfter(endDate)) {
+            throw new InoutException(ErrorCode.INVALID_LEAVE_PERIOD);
+        }
+        if (type == LeaveType.HALF_DAY && !startDate.equals(endDate)) {
+            throw new InoutException(ErrorCode.INVALID_LEAVE_PERIOD, "반차는 하루만 고를 수 있습니다.");
+        }
     }
 
     private double toUsedDays(AnnualLeave leave) {

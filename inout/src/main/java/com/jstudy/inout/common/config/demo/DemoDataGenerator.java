@@ -782,7 +782,7 @@ public class DemoDataGenerator {
 
     private void leaves(Branch branch, int b) {
         LocalDate today = now.toLocalDate();
-        Long past = leave(branch.emp(b), today.minusDays(9), today.minusDays(9), LeaveType.ANNUAL, "개인 일정", daysAgo(16, 11));
+        Long past = leave(branch.emp(b), today.minusDays(9), today.minusDays(9), LeaveType.SICK, "감기 몸살", daysAgo(8, 11));   // 지난 날짜는 병가만 신청된다
         process(branch, past, LeaveStatus.APPROVED, null);
         Long half = leave(branch.emp(b + 1), today.plusDays(3), today.plusDays(3), LeaveType.HALF_DAY, "병원 진료 (오전 반차)", daysAgo(2, 15));
         process(branch, half, LeaveStatus.APPROVED, null);
