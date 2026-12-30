@@ -33,15 +33,17 @@ public class PushEventListener {
             return;
         }
         try {
-            for (PushSubscription device : repository.findAllOfActiveUsers(event.linkByUser().keySet())) {
-                send(device, event);
-            }
+            var devices = repository.findAllOfActiveUsers(event.linkByUser().keySet());
+            long accepted = devices.stream().filter(device -> send(device, event)).count();
+            // 안 왔다는 문의가 오면 "등록된 기기가 없음 / 보내지 못함 / 보냈는데 휴대폰이 안 띄움"을 여기서 가른다
+            log.info("[휴대폰 알림] {}: 받을 사람 {}명, 기기 {}대 중 {}대 전달", event.title(), event.linkByUser().size(), devices.size(), accepted);
         } catch (Exception e) {
             log.error("[휴대폰 알림] 보낼 기기를 찾지 못함", e);
         }
     }
 
-    private void send(PushSubscription device, PushEvent event) {
+    /** @return 브라우저 회사가 알림을 받아 주었는지 (휴대폰 화면에 떴는지는 알 수 없다) */
+    private boolean send(PushSubscription device, PushEvent event) {
         try {
             int status = client.send(device, toJson(event, event.linkByUser().get(device.getUserId())));
             if (status == 404 || status == 410) {
@@ -49,12 +51,14 @@ public class PushEventListener {
             } else if (status >= 300) {
                 log.warn("[휴대폰 알림] 전송 거절: userId={}, status={}", device.getUserId(), status);
             }
+            return status < 300;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } catch (Exception e) {
             // 기기 주소를 아는 사람은 알림을 보낼 수 있어, 주소가 섞일 수 있는 예외 문구는 남기지 않는다
             log.warn("[휴대폰 알림] 전송 실패: userId={}, {}", device.getUserId(), e.getClass().getSimpleName());
         }
+        return false;
     }
 
     private String toJson(PushEvent event, String link) throws JsonProcessingException {

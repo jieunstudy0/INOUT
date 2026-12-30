@@ -219,6 +219,7 @@ CREATE TABLE push_subscription (
 ```
 
 - 표는 휴대폰 알림을 쓰지 않아도 만들어야 한다 (`validate`가 확인한다).
+- 새 알림 종류(`DELIVERY_ARRIVED`, `STOCK_LOW`)는 예전 DB의 값 제한(`notification_chk_1`)에 막힌다. 서버가 켜질 때 `EnumCheckDropRunner`가 없애므로 따로 할 일은 없다.
 - 휴대폰 알림은 `.env`에 `VAPID_PRIVATE_KEY`를 넣고 **HTTPS 주소로 접속할 때만** 동작한다. IP 주소(http)로 접속하면 켜는 스위치가 보이지 않는다.
 
 ### 3.8 배포 서버에 시연용 데모 데이터 넣기
