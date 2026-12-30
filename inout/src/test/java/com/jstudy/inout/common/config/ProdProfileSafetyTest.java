@@ -61,10 +61,18 @@ class ProdProfileSafetyTest {
     @DisplayName("application-prod.properties는 ddl validate 및 AI 스케줄러 기본 OFF")
     void prodPropertiesAreSafeDefaults() throws IOException {
         String content = loadMainResourceUtf8("application-prod.properties");
-        assertThat(content).contains("spring.jpa.hibernate.ddl-auto=${DDL_AUTO:validate}");
+        assertThat(content).contains("spring.jpa.hibernate.ddl-auto=validate");
         assertThat(content).contains("ai.scheduler.enabled=${AI_SCHEDULER_ENABLED:false}");
         assertThat(content).contains("springdoc.swagger-ui.enabled=false");
         assertThat(content).contains("spring.jpa.properties.hibernate.show_sql=false");
+    }
+
+    @Test
+    @DisplayName("이미 테이블이 있는 배포 DB는 V1을 건너뛰도록 설정돼 있다 (빠지면 배포할 때 앱이 켜지지 않는다)")
+    void existingDatabaseIsBaselined() throws IOException {
+        assertThat(loadMainResourceUtf8("application.properties"))
+                .contains("spring.jpa.hibernate.ddl-auto=validate", "spring.flyway.baseline-on-migrate=true", "spring.flyway.baseline-version=1");
+        assertThat(loadMainResourceUtf8("application-prod.properties")).doesNotContain("spring.flyway");
     }
 
     private static String loadMainResourceUtf8(String name) throws IOException {
