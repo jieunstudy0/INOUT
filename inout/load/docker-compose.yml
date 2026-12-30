@@ -1,0 +1,64 @@
+# 부하 테스트 전용 환경. 배포 서버(t3.small, CPU 2개)와 같은 이미지·메모리 제한을 쓰고, 이름·포트·데이터는 따로 둔다.
+# 실행 방법: load/README.md
+name: inout-load
+
+x-server-cpu: &server-cpu
+  cpuset: "0,1"
+
+services:
+  mysql:
+    <<: *server-cpu
+    image: mysql:8.0
+    command: >
+      --character-set-server=utf8mb4
+      --collation-server=utf8mb4_unicode_ci
+      --default-authentication-plugin=mysql_native_password
+    environment:
+      MYSQL_DATABASE: inout
+      MYSQL_USER: inout
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      TZ: Asia/Seoul
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p$$MYSQL_ROOT_PASSWORD"]
+      interval: 5s
+      retries: 30
+    mem_limit: 512m
+
+  redis:
+    <<: *server-cpu
+    image: redis:7-alpine
+    command: redis-server --requirepass ${REDIS_PASSWORD} --maxmemory 128mb --maxmemory-policy allkeys-lru --save ""
+    mem_limit: 160m
+
+  backend:
+    <<: *server-cpu
+    build:
+      context: ..
+    image: inout-load-backend
+    env_file: ${LOAD_ENV_FILE}
+    environment:
+      TZ: Asia/Seoul
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8080/actuator/health/liveness"]
+      interval: 5s
+      retries: 60
+    mem_limit: 768m
+
+  frontend:
+    <<: *server-cpu
+    build:
+      context: ..
+      dockerfile: frontend/Dockerfile
+    image: inout-load-frontend
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:18080:80"
+    mem_limit: 64m

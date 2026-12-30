@@ -9,6 +9,7 @@ import com.jstudy.inout.common.auth.repository.UserRepository;
 import com.jstudy.inout.common.mail.config.MailComponent;
 import com.jstudy.inout.delivery.service.DeliveryService;
 import com.jstudy.inout.order.dto.CartAddRequest;
+import com.jstudy.inout.order.dto.OrderApproveRequest;
 import com.jstudy.inout.order.dto.OrderCreateRequest;
 import com.jstudy.inout.order.entity.CartDetail;
 import com.jstudy.inout.order.entity.OrderRequest;
@@ -16,7 +17,7 @@ import com.jstudy.inout.order.entity.OrderStatus;
 import com.jstudy.inout.order.repository.CartDetailRepository;
 import com.jstudy.inout.order.repository.OrderRequestRepository;
 import com.jstudy.inout.order.service.CartEmpService;
-import com.jstudy.inout.order.service.OrderApprovalTxService;
+import com.jstudy.inout.order.service.OrderAdmService;
 import com.jstudy.inout.order.service.OrderEmpService;
 import com.jstudy.inout.stock.entity.Item;
 import com.jstudy.inout.stock.entity.ItemCategory;
@@ -49,7 +50,7 @@ class StockConcurrencyTest {
 
     @Autowired private CartEmpService cartEmpService;
     @Autowired private OrderEmpService orderEmpService;
-    @Autowired private OrderApprovalTxService orderApprovalTxService;
+    @Autowired private OrderAdmService orderAdmService;
     @Autowired private StoreRepository storeRepository;
     @Autowired private UserRepository userRepository;
     @Autowired private ItemCategoryRepository itemCategoryRepository;
@@ -120,11 +121,10 @@ class StockConcurrencyTest {
 
         List<Long> approvalOrderIds = new ArrayList<>(orderIds);
         runConcurrently(WORKER_COUNT, index -> {
-            boolean approved = orderApprovalTxService.processSingleOrderApproval(
-                    approvalOrderIds.get(index),
-                    admin.getId(),
-                    tx.execute(s -> orderRequestRepository.findByIdWithDetails(approvalOrderIds.get(index)).orElseThrow().quantityKey()));
-            assertThat(approved).isTrue();
+            Long orderId = approvalOrderIds.get(index);
+            String key = tx.execute(s -> orderRequestRepository.findByIdWithDetails(orderId).orElseThrow().quantityKey());
+            // 화면이 부르는 메서드로 승인한다. 안쪽(OrderApprovalTxService)만 부르면 바깥에서 DB 연결을 하나 더 잡아 멈추는 문제를 놓친다
+            orderAdmService.approveOrder(orderId, admin.getId(), new OrderApproveRequest(key));
         });
 
         Item reloadedItem = itemRepository.findById(item.getItemId()).orElseThrow();

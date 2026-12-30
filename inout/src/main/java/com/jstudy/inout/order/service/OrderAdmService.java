@@ -325,16 +325,11 @@ public class OrderAdmService {
     }
 
     /**
-     * 본사 최종 승인 — ORDERED → APPROVED (재고 차감·배송 생성)
+     * 본사 최종 승인 — ORDERED → APPROVED (재고 차감·배송 생성). 상태는 안쪽에서 발주를 잠근 뒤 확인한다.
+     * 여기에 @Transactional을 붙이지 않는다. 안쪽이 새 트랜잭션을 열어 DB 연결을 두 개 잡게 되고,
+     * 승인이 몰리면 모두 두 번째 연결을 기다리며 멈춘다 (TROUBLESHOOTING 5.43).
      */
-    @Transactional
     public void approveOrder(Long orderId, Long adminId, OrderApproveRequest request) {
-        OrderRequest order = orderRequestRepository.findById(orderId)
-                .orElseThrow(() -> new InoutException(ErrorCode.ORDER_NOT_FOUND));
-        boolean aiDraftBypass = order.isHqPurchase() && order.getStatus() == OrderStatus.REQUESTED;
-        if (!(order.getStatus().isAwaitingHq() || aiDraftBypass)) {
-            throw new InoutException(ErrorCode.INVALID_ORDER_STATUS, "본사 승인 대기 상태의 발주만 승인할 수 있습니다.");
-        }
         boolean ok = orderApprovalTxService.processSingleOrderApproval(orderId, adminId, request == null ? null : request.quantityKey());
         if (!ok) {
             throw new InoutException(ErrorCode.STOCK_SHORTAGE, "재고 부족으로 승인이 거부되었습니다. 발주가 자동 반려·환불 처리되었습니다.");

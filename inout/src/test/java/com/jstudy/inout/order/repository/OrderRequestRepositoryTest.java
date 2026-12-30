@@ -189,6 +189,26 @@ class OrderRequestRepositoryTest {
         assertThat(orderRequestRepository.findStaffOrderIds(null, testUser.getId(), page).getContent()).containsExactly(testOrder.getId());
     }
 
+    @Test
+    @DisplayName("점주 발주 목록: 우리 매장 것만 최근 순으로 쪽을 나누고, 상태를 고르면 그 상태만")
+    void findOwnerOrderIds() {
+        Store store = em.find(User.class, testUser.getId()).getStore();
+        User outsider = em.persist(User.builder().email("out2@user.com").password("x").name("다른 매장").phone("010-5555-7777")
+                .birthday(LocalDate.of(1992, 1, 1)).store(em.persist(Store.builder().name("분점").address("부산").build())).deleted(false).build());
+        LocalDateTime later = LocalDateTime.now().plusHours(1);
+        Long first = orderBy(testUser, later);
+        Long second = orderBy(testUser, later);   // 같은 시각이면 번호가 큰 것부터
+        orderBy(outsider, later);
+
+        var page1 = orderRequestRepository.findOwnerOrderIds(store.getId(), null, org.springframework.data.domain.PageRequest.of(0, 2));
+        assertThat(page1.getContent()).containsExactly(second, first);
+        assertThat(page1.getTotalElements()).isEqualTo(3);
+        assertThat(orderRequestRepository.findOwnerOrderIds(store.getId(), null, org.springframework.data.domain.PageRequest.of(1, 2)).getContent())
+                .containsExactly(testOrder.getId());
+        assertThat(orderRequestRepository.findOwnerOrderIds(store.getId(), OrderStatus.REQUESTED, org.springframework.data.domain.PageRequest.of(0, 2)).getContent())
+                .containsExactly(testOrder.getId());
+    }
+
     private Long orderBy(User user, LocalDateTime at) {
         return orderRequestRepository.save(OrderRequest.builder().requestUser(user).status(OrderStatus.ORDERED).totalPrice(1L)
                 .requestDate(at).receiverName("받는이").receiverPhone("010").destinationAddress("서울").build()).getId();
