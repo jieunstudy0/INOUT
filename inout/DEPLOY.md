@@ -152,6 +152,8 @@ curl -i http://<EC2 퍼블릭 IP>/actuator/health/liveness
 
 ### 3.6 재배포 (코드 업데이트 시)
 
+> 자동 배포를 준비했다면 GitHub의 [배포] 버튼을 누른다 (§12). 아래는 서버에서 직접 할 때의 순서다.
+
 ```bash
 git pull
 docker compose up -d --build       # 변경된 서비스만 재빌드 후 교체
@@ -689,3 +691,88 @@ PWA(홈 화면 설치, 서비스 워커)와 휴대폰 알림은 **HTTPS 주소�
 
 처음 배포하면 모든 매장의 매장 재고가 비어 있다. 점주가 [매장 재고 관리 → 새 상품 등록]으로 처음 수량을 넣거나,
 이후 배송을 [수령 확인]하면 매장 재고가 생긴다. 수령 확인은 배송 중이거나 완료 후 14일 이내인 배송만 받는다.
+
+---
+
+## 12. 자동 배포 (GitHub Actions 버튼)
+
+GitHub 저장소의 [Actions → 배포 → Run workflow]를 누르면 main의 최신 버전이 서버에 올라간다. 합칠 때마다 저절로 올라가지는 않는다(서버를 평소에 꺼 두기 때문).
+
+| 순서 | 어디서 | 하는 일 |
+|---|---|---|
+| 1 | GitHub | 자동 검사(서버·화면)를 통과한 커밋인지 확인 |
+| 2 | GitHub | 이미지를 만들어 GHCR에 올림. 작은 서버에서 빌드하지 않는다 |
+| 3 | AWS | 저장된 키 없이, main에서 실행됐다는 증명(OIDC)으로 잠깐 쓸 권한을 받음 |
+| 4 | 서버 | `scripts/deploy.sh` 실행: 이미지 받기 → DB 백업 → 새 버전 켜기 → 접속 확인 |
+| 5 | 서버 | 열리지 않으면 이전 이미지와 코드로 되돌리고 실패로 표시 |
+
+- 명령은 SSH가 아니라 AWS SSM으로 보낸다. 22번 포트를 GitHub에 열지 않아도 된다.
+- DB 백업과 배포 기록은 서버의 `~/backups/deploy-db-*.sql`, `deploy-log-*.txt`에 최근 5개씩 남는다.
+- **되돌릴 때 DB는 되돌리지 않는다.** 칸을 더한 것은 이전 앱도 그대로 돌지만, 지우거나 이름을 바꾼 것은 아니다. 그래서 두 번에 나눠 배포한다(§3.7).
+- 배포하는 1~2분 동안은 사이트가 열리지 않는다. 앱을 한 개만 띄우기 때문이다.
+
+### 12.1 처음 한 번 준비하기
+
+`<리전>`, `<계정 번호>`, `<인스턴스 ID>`는 AWS 콘솔에서 확인한 값으로 바꾼다. 이 값들을 저장소에 적지 않는다.
+
+**1) 서버가 SSM 명령을 받게 하기**
+
+1. IAM → 역할 → 역할 생성 → AWS 서비스 → **EC2** → 정책 `AmazonSSMManagedInstanceCore` → 이름 `inout-ec2-ssm`
+2. EC2 → 인스턴스 선택 → 작업 → 보안 → **IAM 역할 수정** → `inout-ec2-ssm`
+3. 서버에서 `sudo systemctl restart amazon-ssm-agent` (Amazon Linux 2023에는 이미 설치돼 있다)
+
+**2) GitHub를 믿을 수 있는 곳으로 등록하기**
+
+IAM → 자격 증명 공급자 → 공급자 추가 → OpenID Connect
+- 공급자 URL: `https://token.actions.githubusercontent.com`
+- 대상: `sts.amazonaws.com`
+
+**3) 배포 버튼이 쓸 역할 만들기**
+
+IAM → 역할 → 역할 생성 → **웹 자격 증명** → 위 공급자, 대상 `sts.amazonaws.com`, 조직 `jieunstudy0`, 리포지토리 `INOUT`, 브랜치 `main` → 정책은 고르지 않고 이름 `inout-github-deploy`
+
+만든 뒤 [신뢰 관계]의 조건이 아래와 같은지 확인한다. 브랜치 자리가 `*`이면 다른 브랜치에서도 배포할 수 있으니 고친다.
+
+```json
+"token.actions.githubusercontent.com:sub": "repo:jieunstudy0/INOUT:ref:refs/heads/main"
+```
+
+역할의 [권한 추가 → 인라인 정책 생성 → JSON]에 아래를 넣는다. 이 서버 한 대에 명령을 보내는 것만 허용한다.
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": "ssm:SendCommand",
+      "Resource": [
+        "arn:aws:ec2:<리전>:<계정 번호>:instance/<인스턴스 ID>",
+        "arn:aws:ssm:<리전>::document/AWS-RunShellScript"
+      ]
+    },
+    { "Effect": "Allow", "Action": "ssm:GetCommandInvocation", "Resource": "*" }
+  ]
+}
+```
+
+**4) GitHub에 값 넣기** — 저장소 Settings → Secrets and variables → Actions
+
+| 종류 | 이름 | 값 |
+|---|---|---|
+| Secret | `AWS_DEPLOY_ROLE_ARN` | `inout-github-deploy` 역할의 ARN |
+| Secret | `EC2_INSTANCE_ID` | `i-`로 시작하는 인스턴스 ID |
+| Variable | `AWS_REGION` | 서버가 있는 리전 (예: `ap-northeast-2`) |
+
+**5) 이미지를 공개로 바꾸기**
+
+[배포]를 처음 누르면 이미지가 비공개로 만들어져 서버가 받지 못하고 멈춘다(서버는 그대로다). GitHub 프로필 → Packages → `inout-backend`, `inout-frontend` → Package settings → Change visibility → **Public**으로 바꾸고 다시 누른다. 이미지에는 공개된 코드만 들어 있고 `.env` 값은 없다.
+
+### 12.2 배포가 실패했을 때
+
+| Actions 화면의 글 | 할 일 |
+|---|---|
+| 서버에 연결할 수 없습니다 | 인스턴스를 켜고 몇 분 뒤 다시 누른다 |
+| 이미지를 받지 못했습니다 | 이미지가 Public인지, `df -h`로 디스크가 남았는지 본다 |
+| 직접 고친 파일이 있습니다 | 서버에서 `git status`로 보고, 필요 없으면 `git checkout -- <파일>` |
+| 이전 버전으로 되돌렸고 사이트가 열립니다 | 서버의 `~/backups/deploy-log-*.txt`에서 이유를 찾아 고친 뒤 다시 배포한다 |
