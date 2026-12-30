@@ -12,7 +12,9 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import java.io.IOException;
 import java.util.List;
+import org.apache.catalina.connector.ClientAbortException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -27,6 +29,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartException;
 import org.springframework.web.multipart.MultipartFile;
 
 /**
@@ -94,6 +97,31 @@ class GlobalExceptionHandlerBadRequestTest {
         assertInfo("잘못된 요청: METHOD_NOT_ALLOWED (DELETE)");
     }
 
+    @Test
+    @DisplayName("본문 종류가 다르거나 파일 요청이 깨지면 400")
+    void unsupportedContentType() throws Exception {
+        mvc.perform(post("/save").contentType(MediaType.TEXT_XML).content("<a/>")).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.header.resultCode").value("BAD_REQUEST_FORMAT"));
+        assertInfo("잘못된 요청: BAD_REQUEST_FORMAT (본문)");
+
+        mvc.perform(get("/broken-upload")).andExpect(status().isBadRequest());
+        assertThat(appender.list).extracting(ILoggingEvent::getLevel).containsOnly(Level.INFO);
+    }
+
+    @Test
+    @DisplayName("우리가 줄 수 없는 형식의 답을 요구해도 서버 오류로 남기지 않는다")
+    void notAcceptable() throws Exception {
+        mvc.perform(get("/json").accept(MediaType.TEXT_XML)).andExpect(status().is4xxClientError());
+        assertThat(appender.list).extracting(ILoggingEvent::getLevel).doesNotContain(Level.ERROR);
+    }
+
+    @Test
+    @DisplayName("답을 받는 도중에 창을 닫은 것은 서버 오류로 남기지 않는다")
+    void clientDisconnected() throws Exception {
+        mvc.perform(get("/disconnected"));
+        assertThat(appender.list).isEmpty();
+    }
+
     private void assertInfo(String message) {
         assertThat(appender.list).hasSize(1);
         assertThat(appender.list.get(0).getLevel()).isEqualTo(Level.INFO);
@@ -109,6 +137,21 @@ class GlobalExceptionHandlerBadRequestTest {
         @GetMapping("/list")
         String list(@RequestParam(name = "stage") List<Stage> stages) {
             return "ok";
+        }
+
+        @GetMapping("/json")
+        Body json() {
+            return new Body("a");
+        }
+
+        @GetMapping("/broken-upload")
+        String brokenUpload() {
+            throw new MultipartException("Failed to parse multipart servlet request");
+        }
+
+        @GetMapping("/disconnected")
+        String disconnected() throws IOException {
+            throw new ClientAbortException("Broken pipe");
         }
 
         @PostMapping("/save")
