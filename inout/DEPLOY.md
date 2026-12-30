@@ -39,9 +39,12 @@
 - Git
 - EC2 키페어(`.pem`) 파일
 
----
+### 1.4 인스턴스를 만들 때 확인할 것
 
-### 1.4 인스턴스 생성 후 연결
+- 인스턴스는 콘솔 오른쪽 위에 **선택된 리전**에 만들어진다. 만들기 전에 리전부터 고른다. 지금 서버는 시드니(`ap-southeast-2`)에 있다.
+- 콘솔에 인스턴스가 보이지 않으면 다른 리전을 보고 있는 것이다.
+
+---
 
 ## 2. EC2 초기 세팅
 
@@ -67,8 +70,15 @@ curl -SL https://github.com/docker/compose/releases/latest/download/docker-compo
   -o $DOCKER_CONFIG/cli-plugins/docker-compose
 chmod +x $DOCKER_CONFIG/cli-plugins/docker-compose
 
+# buildx 플러그인 설치 — Amazon Linux 2023의 docker에는 없어서, 빠지면 "compose build requires buildx"로 빌드되지 않는다
+V=$(curl -s https://api.github.com/repos/docker/buildx/releases/latest | grep -o '"tag_name": *"[^"]*"' | cut -d'"' -f4)
+curl -fSL "https://github.com/docker/buildx/releases/download/$V/buildx-$V.linux-amd64" \
+  -o $DOCKER_CONFIG/cli-plugins/docker-buildx
+chmod +x $DOCKER_CONFIG/cli-plugins/docker-buildx
+
 docker --version
 docker compose version
+docker buildx version
 ```
 
 ### 2.3 스왑 설정 (필수 권장)
